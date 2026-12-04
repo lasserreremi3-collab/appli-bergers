@@ -173,7 +173,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#tresorerie' ? '#bureau' : route === '#memo' ? '#entraineur' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#tresorerie' || route === '#convocations' ? '#bureau' : route === '#memo' ? '#entraineur' : route;
   const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -295,9 +295,14 @@ async function screenAccueil() {
     evenement: futurs.filter((e) => e.type === 'evenement'),
     repondre: aRepondreL
   };
+  // Réunions : le bureau les voit toutes ; chacun voit celles où il est convoqué, et peut répondre depuis l'accueil.
+  const toutesReu = (await getDocs(query(collection(db, 'reunions'), orderBy('debut'))).catch(() => ({ docs: [] }))).docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => toDate(x.debut) >= now);
+  const mesConvocs = toutesReu.filter(estConvoque);
+  const mesRepReu = {};
+  await Promise.all(mesConvocs.slice(0, 6).map(async (r) => { const x = await getDoc(doc(db, 'reunions', r.id, 'reponses', state.user.uid)).catch(() => null); if (x && x.exists()) mesRepReu[r.id] = x.data().vient; }));
+  resumes.reunionsParId = Object.fromEntries(toutesReu.map((r) => [r.id, r]));
   if (isBureau()) {
-    const r = await getDocs(query(collection(db, 'reunions'), orderBy('debut')));
-    resumes.reunions = r.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => toDate(x.debut) >= now);
+    resumes.reunions = toutesReu;
     nbReunions = resumes.reunions.length;
   }
   if (isPresidente()) nbDemandes = (await getDocs(query(collection(db, 'users'), where('statut', '==', 'en_attente')))).size;
@@ -348,6 +353,9 @@ async function screenAccueil() {
       <img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx">
     </section>
     ${extra}
+    ${mesConvocs.length ? `<section class="bloc convocs-accueil"><h3 class="bloc-titre">📨 Vous êtes convoqué(e)</h3>${mesConvocs.slice(0, 6).map((r) => { const dd = toDate(r.debut), v = mesRepReu[r.id];
+      return `<div class="convoc-ligne"><div class="date t-reunion"><b>${dd.getDate()}</b><small>${fmtMois(dd)}</small></div><div class="grow"><b>${esc(r.titre)}</b><span class="muted">${esc(fmtDate(dd))}, ${fmtHeure(dd)}${r.lieu ? ' · ' + esc(r.lieu) : ''}</span>
+        <div class="row wrap"><button class="btn petit rep-oui ${v === true ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="1">✅ Je viens</button><button class="btn petit rep-non ${v === false ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="0">❌ Je ne viens pas</button>${r.lettre ? `<button class="btn petit secondaire" data-action="voir-lettre" data-id="${esc(r.id)}">📄 La lettre</button>` : ''}</div></div></div>`; }).join('')}</section>` : ''}
     <section class="bloc"><h3 class="bloc-titre">📅 Cette semaine <a class="voir" href="#agenda">Tout l’agenda →</a></h3>
     ${jours.length ? `<div class="semaine-liste">${jours.map((j) => `<div class="sj"><div class="sj-nom${Math.round((debutJour(j.d) - debutJour(now)) / 86400e3) <= 0 ? ' auj' : ''}">${esc(nomJour(j.d))}</div>${j.evts.map(ligneRdv).join('')}</div>`).join('')}</div>` : '<div class="vide">🌿 Rien de prévu cette semaine. Profitez-en pour réviser vos pas !</div>'}
     </section>
@@ -813,7 +821,7 @@ async function screenDossier(param) {
       ${choixDossier}
     </section>
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a>${poleDe ? ` › <a href="#bureau/p-${poleDe.id}">${poleDe.emoji} ${esc(poleDe.titre)}</a>` : ''}${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
-    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) : ''}
+    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}
     ${id ? `<section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau" class="vue-col">${contenuDossier(drive, id, !!pole)}</div>` : `<div class="vide">📂 Aucun dossier Drive n’est encore relié à ce pôle.${isPresidente() ? ' Choisissez-le juste au-dessus.' : ' La présidente peut le choisir.'}</div>`}
@@ -839,6 +847,7 @@ async function screenBureau(param) {
   ]);
   const now = new Date(Date.now() - 3 * 3600e3);
   const reunions = reuSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => toDate(r.debut) >= now);
+  resumes.reunionsParId = Object.fromEntries(reunions.map((r) => [r.id, r]));
   const mesRep = {};
   await Promise.all(reunions.map(async (r) => {
     const s = await getDoc(doc(db, 'reunions', r.id, 'reponses', state.user.uid));
@@ -881,37 +890,12 @@ async function screenBureau(param) {
       <div class="row wrap">
         <button class="btn petit rep-oui ${mesRep[r.id] === true ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="1">✅ Je viens</button>
         <button class="btn petit rep-non ${mesRep[r.id] === false ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="0">❌ Je ne viens pas</button>
+        ${r.lettre ? `<button class="btn petit secondaire" data-action="voir-lettre" data-id="${esc(r.id)}">📄 Lettre</button>` : ''}
         ${isSecretariat() ? `<button class="btn danger petit" data-action="del-reunion" data-id="${esc(r.id)}">Supprimer</button>` : ''}
       </div>
     </div>`).join('') || '<p class="muted">Aucune réunion prévue.</p>'}
-    ${isSecretariat() ? `<form class="card" id="form-reunion">
-      <strong class="card-titre">➕ Nouvelle réunion</strong>
-      <label class="field">Titre<input name="titre" required maxlength="120" placeholder="Réunion de bureau"></label>
-      <div class="grid2"><label class="field">Date et heure<input type="datetime-local" name="debut" required></label><label class="field">Lieu<input name="lieu" maxlength="150" placeholder="Visio, au local…"></label></div>
-      <label class="field">Ordre du jour<textarea name="ordreDuJour" rows="3" maxlength="2000"></textarea></label>
-      <span class="muted">Convoqués</span>
-      <div class="chips">
-        <label class="check"><input type="checkbox" name="convoques" value="bureau" checked>Bureau</label>
-        <label class="check"><input type="checkbox" name="convoques" value="echasses">Échasses</label>
-        <label class="check"><input type="checkbox" name="convoques" value="sol">Au sol</label>
-        <label class="check"><input type="checkbox" name="convoques" value="membre">Membres</label>
-      </div>
-      <button class="btn" type="submit">Créer la réunion</button>
-    </form>` : ''}
+    ${isSecretariat() ? '<a class="btn" href="#convocations">📨 Faire une convocation</a>' : ''}
   `);
-  const fr = document.getElementById('form-reunion');
-  if (fr) fr.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const fd = new FormData(ev.target);
-    safe(async () => {
-      await addDoc(collection(db, 'reunions'), {
-        titre: String(fd.get('titre')).trim(), debut: Timestamp.fromDate(new Date(fd.get('debut'))), lieu: String(fd.get('lieu') || '').trim(),
-        ordreDuJour: String(fd.get('ordreDuJour') || '').trim(), convoques: fd.getAll('convoques'), creePar: state.profil ? state.profil.nom : ''
-      });
-      toast('Réunion créée');
-      render();
-    });
-  });
   if (drive) brancherRecherche(drive, drive.items.filter((x) => !exclus.has(x.i)));
 }
 
@@ -1308,6 +1292,178 @@ async function screenMemo(id) {
   });
 }
 
+// ---------- Convocations (Espace Bureau › Secrétariat, comme Folk'ondres) ----------
+// La lettre se fabrique toute seule (type de réunion, date, lieu, ordre du jour, signature) ;
+// « Convoquer » crée la réunion dans l'appli : les convoqués la voient à l'accueil et répondent. Brouillon gardé dans l'appareil.
+const ASSO = 'Les Bergers du Seignanx';
+const CV_TYPES = [
+  { k: 'bureau', t: 'Réunion du Bureau', dest: 'Aux membres du Bureau', conv: ['bureau'], intro: `Vous êtes convoqué(e) à la réunion du Bureau de l’association ${ASSO}`, odj: ['Approbation du compte rendu de la dernière réunion', 'Point financier', 'Préparation des prochaines sorties et événements', 'Questions diverses'] },
+  { k: 'ca', t: 'Réunion du Conseil d’administration', dest: 'Aux membres du Conseil d’administration', conv: ['bureau'], intro: `Vous êtes convoqué(e) à la réunion du Conseil d’administration de l’association ${ASSO}`, odj: ['Approbation du compte rendu du dernier Conseil d’administration', 'Point financier', 'Bilan des dernières sorties', 'Projets et événements à venir', 'Questions diverses'], excuse: true },
+  { k: 'ago', t: 'Assemblée générale ordinaire', dest: 'À l’ensemble des adhérents de l’association', conv: ['tous'], intro: `Conformément aux statuts, vous êtes convoqué(e) à l’Assemblée générale ordinaire de l’association ${ASSO}`, odj: ['Rapport moral de la Présidente', 'Rapport d’activité', 'Rapport financier et approbation des comptes', 'Vote du budget prévisionnel', 'Fixation du montant de la cotisation', 'Renouvellement des membres du Conseil d’administration', 'Questions diverses'], ag: true },
+  { k: 'age', t: 'Assemblée générale extraordinaire', dest: 'À l’ensemble des adhérents de l’association', conv: ['tous'], intro: `Conformément aux statuts, vous êtes convoqué(e) à l’Assemblée générale extraordinaire de l’association ${ASSO}`, odj: ['Modification des statuts', 'Questions diverses'], ag: true },
+  { k: 'danseurs', t: 'Réunion des danseurs', dest: 'À l’ensemble des danseurs du groupe', conv: ['echasses', 'sol'], intro: `Vous êtes invité(e) à la réunion des danseurs de l’association ${ASSO}`, odj: ['Programme des prochaines sorties', 'Costumes et matériel', 'Questions diverses'] },
+  { k: 'commission', t: 'Réunion de commission', dest: 'Aux membres de la commission', conv: [], intro: 'Vous êtes invité(e) à la réunion de la commission', odj: ['Point sur les actions en cours', 'Organisation des prochaines échéances', 'Questions diverses'] },
+  { k: 'autre', t: 'Autre réunion', dest: '', conv: [], intro: 'Vous êtes invité(e) à la réunion', odj: ['Questions diverses'] }
+];
+const GROUPES_CONV = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['echasses', '🦩 Échasses'], ['sol', '💃 Au sol'], ['entraineur', '🎯 Entraîneurs'], ['membre', '💙 Membres']];
+const libConv = (c, comms) => (c.startsWith('commission:') ? '🧩 ' + ((comms || []).find((x) => 'commission:' + x.id === c) || { titre: 'Commission' }).titre : (GROUPES_CONV.find((g) => g[0] === c) || [c, c === 'bureau' ? 'Bureau' : roleLabel(c)])[1]);
+// Suis-je convoqué(e) à cette réunion ?
+function estConvoque(r) {
+  const cs = r.convoques || [];
+  return cs.includes('tous') || (cs.includes('bureau') && isBureau()) || cs.some((c) => hasRole(c)) || cs.some((c) => c.startsWith('commission:') && mesCommissions().includes(c.slice(11)));
+}
+const cvCharger = () => { try { return JSON.parse(localStorage.getItem('bergers-convoc') || 'null'); } catch { return null; } };
+const cvGarder = (d) => { try { localStorage.setItem('bergers-convoc', JSON.stringify(d)); } catch { /* plein */ } };
+function cvDefaut(k) {
+  const ty = CV_TYPES.find((x) => x.k === k) || CV_TYPES[0];
+  return { type: ty.k, titre: ty.t, dest: ty.dest, intro: ty.intro, date: '', debut: '', fin: '', lieu: '', visio: '', odj: ty.odj.join('\n'), extra: '', pouvoir: !!ty.ag, ville: 'Ondres', signe: `Le Secrétariat des ${ASSO.replace(/^Les /, '')}`, nomSigne: '', convoques: [...ty.conv] };
+}
+const cvDateLongue = (iso) => (iso ? new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '…');
+const cvHeure = (h) => (h ? h.replace(':', 'h') : '');
+function cvLettre(d, faiteLe) {
+  const ty = CV_TYPES.find((x) => x.k === d.type) || CV_TYPES[0];
+  const points = String(d.odj || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const quand = cvDateLongue(d.date) + (d.debut ? ' à ' + cvHeure(d.debut) : '') + (d.fin ? ' (fin prévue vers ' + cvHeure(d.fin) + ')' : '');
+  const le = (faiteLe || new Date()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  return `<div class="cv-lettre"><div class="cv-in">
+    <div class="cv-entete"><img src="/logo.png" alt=""><div><b>${esc(ASSO)}</b><span>Association de danses folkloriques · Ondres</span></div></div>
+    <div class="cv-haut"><div class="cv-ville">${esc(d.ville || 'Ondres')}, le ${esc(le)}</div>${d.dest ? `<div class="cv-dest">${esc(d.dest)}</div>` : ''}</div>
+    <div class="cv-objet"><b>Objet :</b> Convocation – ${esc(d.titre || ty.t)}</div>
+    <p>Madame, Monsieur,</p>
+    <p>${esc(d.intro || ty.intro)} qui se tiendra le <b>${esc(quand)}</b>${d.lieu ? ` à <b>${esc(d.lieu)}</b>` : ''}.</p>
+    ${d.visio ? `<p>Il sera possible d’y participer en visioconférence : ${esc(d.visio)}</p>` : ''}
+    <div class="cv-odj"><b>Ordre du jour :</b><ol>${points.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>
+    ${d.extra ? `<p class="cv-extra">${esc(d.extra)}</p>` : ''}
+    ${ty.ag ? '<p>Seuls les adhérents à jour de leur cotisation pourront prendre part aux votes. En cas d’empêchement, vous pouvez vous faire représenter par un autre adhérent au moyen du pouvoir ci-dessous.</p>' : ty.excuse ? '<p>En cas d’empêchement, merci de prévenir le secrétariat au plus tôt.</p>' : ''}
+    <p>Comptant sur votre présence, nous vous prions d’agréer, Madame, Monsieur, l’expression de nos salutations associatives.</p>
+    <div class="cv-signe"><span>${esc(d.signe || 'Le Secrétariat')}</span>${d.nomSigne ? `<b>${esc(d.nomSigne)}</b>` : ''}</div>
+    ${ty.ag && d.pouvoir ? `<div class="cv-pouvoir"><b>✂ POUVOIR</b><p>Je soussigné(e) ………………………………………………, adhérent(e) de l’association ${esc(ASSO)}, donne pouvoir à ……………………………………………… pour me représenter et voter en mon nom lors de l’${esc(d.titre || ty.t)} du ${esc(cvDateLongue(d.date))}.</p><p>Fait à ……………………, le ……………………    Signature (précédée de « Bon pour pouvoir ») :</p></div>` : ''}
+  </div></div>`;
+}
+// Le texte doit tenir sur une page A4 : on réduit la police jusqu'à ce que tout rentre.
+function cvAjuster(L) {
+  if (!L || !L.isConnected) return;
+  let k = 1; L.style.setProperty('--k', k);
+  const I = L.querySelector('.cv-in');
+  while (I.scrollHeight > I.clientHeight + 1 && k > 0.55) { k = Math.round((k - 0.03) * 100) / 100; L.style.setProperty('--k', k); }
+}
+function cvImprimer(html, titre) {
+  document.querySelectorAll('.fiche-print').forEach((x) => x.remove());
+  const f = document.createElement('div');
+  f.className = 'fiche-print cv-print';
+  f.innerHTML = html;
+  document.body.appendChild(f);
+  cvAjuster(f.querySelector('.cv-lettre'));
+  const t = document.title;
+  document.title = titre.replace(/[\\/:*?"<>|]/g, '-');
+  setTimeout(() => { window.print(); document.title = t; }, 200);
+}
+async function carteConvocs() {
+  return `<a class="treso-carte convoc-carte" href="#convocations"><span class="pole-ico" aria-hidden="true">📨</span><span class="grow"><strong>Convocations</strong><span class="muted">Bureau, CA, AG, danseurs, commission… la lettre se fait toute seule</span></span><span class="fleche">→</span></a>`;
+}
+
+let cvBrouillon = null;
+async function screenConvocations() {
+  if (!isSecretariat()) { location.hash = '#bureau'; return; }
+  cvBrouillon = cvBrouillon || cvCharger() || cvDefaut('bureau');
+  const d = cvBrouillon;
+  const [drive, reuSnap] = await Promise.all([chargerDrive().catch(() => null), getDocs(query(collection(db, 'reunions'), orderBy('debut'))).catch(() => null)]);
+  const comms = listeCommissions(drive);
+  const ty = CV_TYPES.find((x) => x.k === d.type) || CV_TYPES[0];
+  const envoyees = reuSnap ? reuSnap.docs.map((x) => ({ id: x.id, ...x.data() })).filter((r) => toDate(r.debut) >= new Date(Date.now() - 86400e3)) : [];
+  const reps = {};
+  await Promise.all(envoyees.map(async (r) => { const s = await getDocs(collection(db, 'reunions', r.id, 'reponses')).catch(() => null); reps[r.id] = s ? s.docs.map((x) => x.data()) : []; }));
+  const champ = (k, label, attrs = '') => `<label class="field">${label}<input data-cv="${k}" value="${esc(d[k] || '')}" ${attrs}></label>`;
+  layout('Convocations', `
+    <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a> › <a href="#bureau/p-secretariat">🗒️ Secrétariat</a> › Convocations</nav>
+    <section class="pole-tete secretariat">
+      <span class="surtitre">Espace Bureau · Secrétariat</span>
+      <h2><span aria-hidden="true">📨</span> Convocations</h2>
+      <p>Choisissez la réunion, complétez la date, l’heure et l’ordre du jour : la lettre se fabrique toute seule. « Convoquer » l’envoie dans l’appli aux personnes choisies, qui répondent si elles viennent.</p>
+    </section>
+    <div class="cv-grille">
+      <form id="form-cv" class="vue-col" novalidate>
+        <section class="bloc"><h3 class="bloc-titre">1. Quelle réunion ?</h3>
+          <div class="chips">${CV_TYPES.map((x) => `<button type="button" class="chip ${d.type === x.k ? 'on' : ''}" data-cvtype="${x.k}">${esc(x.t)}</button>`).join('')}</div>
+          ${champ('titre', 'Titre de la réunion', 'maxlength="120"')}
+          ${champ('dest', 'Destinataires (dans la lettre)', 'maxlength="160" placeholder="Ex. Aux membres de la commission Couture"')}
+          <span class="muted">Qui reçoit la convocation dans l’appli ?</span>
+          <div class="chips">${[...GROUPES_CONV, ...comms.map((c) => ['commission:' + c.id, '🧩 ' + c.titre])].map(([k, l]) => `<label class="check"><input type="checkbox" data-cvconv value="${esc(k)}" ${(d.convoques || []).includes(k) ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div>
+        </section>
+        <section class="bloc"><h3 class="bloc-titre">2. Quand et où ?</h3>
+          <div class="grid3">${champ('date', 'Date', 'type="date"')}${champ('debut', 'Heure de début', 'type="time"')}${champ('fin', 'Fin (facultatif)', 'type="time"')}</div>
+          ${champ('lieu', 'Lieu', 'maxlength="160" placeholder="Ex. Salle des fêtes, Ondres"')}
+          ${champ('visio', 'Lien visio (facultatif)', 'maxlength="300" placeholder="https://meet.google.com/…"')}
+        </section>
+        <section class="bloc"><h3 class="bloc-titre">3. Ordre du jour</h3>
+          <label class="field">Un point par ligne<textarea data-cv="odj" rows="7" maxlength="3000">${esc(d.odj)}</textarea></label>
+          <label class="field">Mot complémentaire (facultatif)<textarea data-cv="extra" rows="2" maxlength="600" placeholder="Ex. Un pot de l’amitié suivra la réunion.">${esc(d.extra)}</textarea></label>
+          ${ty.ag ? `<label class="check"><input type="checkbox" id="cv-pouvoir" ${d.pouvoir ? 'checked' : ''}> Ajouter le pouvoir (procuration) en bas de la lettre</label>` : ''}
+        </section>
+        <section class="bloc"><h3 class="bloc-titre">4. Signature</h3>
+          <div class="grid2">${champ('signe', 'Signé', 'maxlength="80"')}${champ('nomSigne', 'Nom (facultatif)', 'maxlength="80" placeholder="Prénom Nom"')}</div>
+        </section>
+        <p class="erreur" role="alert"></p>
+        <div class="cv-actions">
+          <button class="btn" type="submit">📣 Convoquer dans l’appli</button>
+          <button class="btn secondaire" type="button" id="cv-print">🖨️ Imprimer / PDF</button>
+          <button class="btn secondaire petit" type="button" id="cv-raz">↺ Repartir de zéro</button>
+        </div>
+      </form>
+      <section class="bloc cv-apercu"><h3 class="bloc-titre">👀 Aperçu de la lettre</h3><div id="cv-prev"></div></section>
+    </div>
+    <section class="bloc"><h3 class="bloc-titre">📬 Convocations envoyées</h3>
+      ${envoyees.length ? `<div class="liste">${envoyees.map((r) => { const l = reps[r.id] || [], oui = l.filter((x) => x.vient), non = l.filter((x) => !x.vient); const dd = toDate(r.debut);
+        return `<div class="item cv-envoi"><div class="date t-reunion"><b>${dd.getDate()}</b><small>${fmtMois(dd)}</small></div><div class="grow"><b>${esc(r.titre)}</b><div class="muted">${esc(fmtDate(dd))}, ${fmtHeure(dd)}${r.lieu ? ' · ' + esc(r.lieu) : ''}</div><div class="muted">Convoqués : ${esc((r.convoques || []).map((c) => libConv(c, comms)).join(', ') || '—')}</div>
+          <div class="cv-reps"><span class="chip-nom">✅ ${oui.length} viennent</span><span class="chip-nom non">❌ ${non.length} excusés</span></div>${l.length ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary><p class="muted"><b>Viennent :</b> ${oui.map((x) => esc(x.nom)).join(', ') || 'personne'}</p><p class="muted"><b>Ne viennent pas :</b> ${non.map((x) => esc(x.nom)).join(', ') || 'personne'}</p></details>` : ''}</div>
+          ${r.lettre ? `<button class="btn petit secondaire" data-action="voir-lettre" data-id="${esc(r.id)}">📄 Lettre</button>` : ''}</div>`; }).join('')}</div>` : '<p class="muted">Aucune convocation à venir.</p>'}
+    </section>
+  `, { back: true });
+  resumes.reunionsParId = Object.fromEntries(envoyees.map((r) => [r.id, r]));
+  const f = document.getElementById('form-cv'), prev = document.getElementById('cv-prev');
+  const maj = () => { cvGarder(d); prev.innerHTML = cvLettre(d); requestAnimationFrame(() => cvAjuster(prev.querySelector('.cv-lettre'))); };
+  maj();
+  f.addEventListener('input', (ev) => { const k = ev.target.dataset.cv; if (k) { d[k] = ev.target.value; maj(); } });
+  f.addEventListener('change', (ev) => {
+    if (ev.target.hasAttribute('data-cvconv')) d.convoques = [...f.querySelectorAll('[data-cvconv]:checked')].map((x) => x.value);
+    if (ev.target.id === 'cv-pouvoir') d.pouvoir = ev.target.checked;
+    maj();
+  });
+  f.querySelectorAll('[data-cvtype]').forEach((b) => b.addEventListener('click', () => {
+    const garde = { date: d.date, debut: d.debut, fin: d.fin, lieu: d.lieu, visio: d.visio, nomSigne: d.nomSigne, signe: d.signe, ville: d.ville };
+    cvBrouillon = { ...cvDefaut(b.dataset.cvtype), ...garde }; cvGarder(cvBrouillon); render();
+  }));
+  document.getElementById('cv-raz').addEventListener('click', () => { if (confirm('Effacer la lettre en cours ?')) { cvBrouillon = cvDefaut('bureau'); cvGarder(cvBrouillon); render(); } });
+  document.getElementById('cv-print').addEventListener('click', () => cvImprimer(cvLettre(d), `${d.date || ''} Convocation ${d.titre || 'réunion'}`));
+  f.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const err = f.querySelector('.erreur');
+    if (!d.titre.trim()) { err.textContent = 'Indiquez le titre de la réunion.'; return; }
+    if (!d.date || !d.debut) { err.textContent = 'Indiquez la date et l’heure de début.'; return; }
+    if (!(d.convoques || []).length) { err.textContent = 'Choisissez qui reçoit la convocation dans l’appli.'; return; }
+    const debut = new Date(`${d.date}T${d.debut}`);
+    safe(async () => {
+      await addDoc(collection(db, 'reunions'), {
+        titre: d.titre.trim(), debut: Timestamp.fromDate(debut), fin: d.fin ? Timestamp.fromDate(new Date(`${d.date}T${d.fin}`)) : null, lieu: d.lieu.trim(),
+        ordreDuJour: d.odj.trim(), convoques: d.convoques, creePar: state.profil ? state.profil.nom : '', creeLe: serverTimestamp(),
+        lettre: { type: d.type, dest: d.dest, intro: d.intro, visio: d.visio, extra: d.extra, pouvoir: !!d.pouvoir, ville: d.ville, signe: d.signe, nomSigne: d.nomSigne, date: d.date, debut: d.debut, fin: d.fin, faiteLe: new Date().toISOString() }
+      });
+      confettis(ev.submitter);
+      toast('📣 Convocation envoyée dans l’appli');
+      render();
+    });
+  });
+}
+const lettreDeReunion = (r) => ({ ...r.lettre, titre: r.titre, lieu: r.lieu, odj: r.ordreDuJour || '' });
+function voirLettre(r) {
+  if (!r || !r.lettre) return;
+  const html = cvLettre(lettreDeReunion(r), r.lettre.faiteLe ? new Date(r.lettre.faiteLe) : null);
+  fenetre('📨 Convocation', `<div class="cv-fenetre">${html}</div><button class="btn secondaire" type="button" id="cv-print-r">🖨️ Imprimer / PDF</button>`);
+  const L = document.querySelector('.fenetre .cv-lettre');
+  requestAnimationFrame(() => cvAjuster(L));
+  document.getElementById('cv-print-r').addEventListener('click', () => cvImprimer(html, `${r.lettre.date || ''} Convocation ${r.titre}`));
+}
+
 async function screenCotisations() {
   if (!isBureau()) { location.hash = '#accueil'; return; }
   const [membres, cotSnap] = await Promise.all([loadMembres(), getDocs(collection(db, 'cotisations'))]);
@@ -1421,6 +1577,7 @@ const actions = {
     await setDoc(doc(db, 'reunions', el.dataset.id, 'reponses', state.user.uid), { vient: el.dataset.v === '1', nom: state.profil ? state.profil.nom : '' });
     render();
   }),
+  'voir-lettre': (el) => voirLettre((resumes.reunionsParId || {})[el.dataset.id]),
   'treso-tab': (el) => { treso.tab = el.dataset.k; render(); },
   'treso-ev': (el) => { Object.assign(treso, { tab: 'ops', ev: el.dataset.ev, q: '', bud: '', cpt: '', sens: '' }); render(); },
   'treso-effacer': () => { Object.assign(treso, { q: '', ev: '', bud: '', cpt: '', sens: '' }); render(); },
@@ -1448,7 +1605,7 @@ async function render() {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), editer: () => screenEditer(param),
       membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, tresorerie: screenTresorerie, profil: screenProfil,
-      entraineur: screenEntraineur, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
+      entraineur: screenEntraineur, convocations: screenConvocations, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };
     if (seq !== renderSeq) return;
     await (screens[route] || screenAccueil)();
