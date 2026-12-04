@@ -24,8 +24,8 @@ if (useEmulators) {
 
 // ---------- Rôles ----------
 export const ROLES = [
-  { id: 'presidente', label: 'Présidente', emoji: '👑' },
-  { id: 'vice_president', label: 'Vice-président', emoji: '🎖️' },
+  { id: 'presidente', label: 'Présidente', emoji: '🥇' },
+  { id: 'vice_president', label: 'Vice-président', emoji: '🥇' },
   { id: 'secretaire', label: 'Secrétaire', emoji: '🖋️' },
   { id: 'tresoriere', label: 'Trésorière', emoji: '💰' },
   { id: 'bureau', label: 'Membre du bureau', emoji: '🗂️' },
@@ -52,7 +52,7 @@ const roleBadgesCourts = (rs, petit) => {
   return [...(grade ? [grade.id] : []), ...pratique].map((r) => roleBadge(r, petit)).join('');
 };
 const POLES = [
-  { id: 'presidence', emoji: '👑', titre: 'Présidence', detail: 'Décisions, représentation, courriers officiels', qui: 'Présidente, Vice-président', roles: ['presidente', 'vice_president'] },
+  { id: 'presidence', emoji: '🥇', titre: 'Présidence', detail: 'Décisions, représentation, courriers officiels', qui: 'Présidente, Vice-président', roles: ['presidente', 'vice_president'] },
   { id: 'secretariat', emoji: '🗒️', titre: 'Secrétariat', detail: 'Comptes-rendus, statuts, assemblées, convocations', qui: 'Secrétaire', roles: ['secretaire'] },
   { id: 'tresorerie', emoji: '💶', titre: 'Trésorerie', detail: 'Comptes, budgets, factures, subventions', qui: 'Trésorière', roles: ['tresoriere'] },
   { id: 'projets', emoji: '🤝', titre: 'Projets et partenaires', detail: 'Projets en cours, démarchage des partenaires', qui: 'Tout le bureau', roles: BUREAU }
@@ -1120,7 +1120,7 @@ function iconeFichier(m) {
 }
 function styleDossier(nom) {
   const n = nom.toLowerCase();
-  if (/pr[ée]sid/.test(n)) return { e: '👑', c: 'presidence' };
+  if (/pr[ée]sid/.test(n)) return { e: '🥇', c: 'presidence' };
   if (/secr[ée]t/.test(n)) return { e: '🗒️', c: 'secretariat' };
   if (/tr[ée]so|banque|compta|budget/.test(n)) return { e: '💶', c: 'tresorerie' };
   if (/partenai|projet|commission|sponsor/.test(n)) return { e: '🤝', c: 'projets' };
@@ -1150,7 +1150,7 @@ async function chargerDrive() {
 }
 
 const POLES_DRIVE = [
-  { id: 'presidence', emoji: '👑', titre: 'Présidence', detail: 'Décisions, représentation, courriers officiels', test: /pr[ée]sid/i, couleur: 'presidence' },
+  { id: 'presidence', emoji: '🥇', titre: 'Présidence', detail: 'Décisions, représentation, courriers officiels', test: /pr[ée]sid/i, couleur: 'presidence' },
   { id: 'secretariat', emoji: '🗒️', titre: 'Secrétariat', detail: 'Comptes rendus, statuts, assemblées, courriers', test: /secr[ée]t/i, couleur: 'secretariat' },
   { id: 'tresorerie', emoji: '💶', titre: 'Trésorerie', detail: 'Comptes, budgets, factures, subventions', test: /tr[ée]so/i, couleur: 'tresorerie' }
 ];
@@ -1581,7 +1581,7 @@ async function screenCommissions(param) {
       ${pageHead('Les Bergers', '🧩', 'Commissions', isBureau() ? 'Toutes les commissions de l’association. Touchez une commission pour ouvrir ses dossiers.' : 'Les commissions dont vous faites partie. Touchez-en une pour ouvrir ses dossiers.', enTeteMaj(drive))}
       ${visibles.length ? `<div class="grille-poles">${visibles.map((c) => `<a class="pole-carte commission" href="#commissions/${esc(c.id)}"><span class="pole-ico" aria-hidden="true">${emojiCommission(c.titre)}</span><span class="grow"><strong>${esc(c.titre)}</strong><span class="muted">${mesCommissions().includes(c.id) ? '⭐ Ma commission' : 'Commission'}</span></span><span class="fleche">→</span></a>`).join('')}</div>`
         : `<div class="vide">🧩 ${drive ? 'Aucune commission pour vous pour l’instant. La présidente peut vous ajouter à une commission depuis la page Membres.' : 'Les dossiers des commissions arrivent bientôt.'}</div>`}
-      ${isPresidente() ? '<div class="info-box">👑 Pour ajouter quelqu’un à une commission : Membres › ✨ Rôles › Commissions.</div>' : ''}
+      ${isPresidente() ? '<div class="info-box">🥇 Pour ajouter quelqu’un à une commission : Membres › ✨ Rôles › Commissions.</div>' : ''}
     `);
     return;
   }
@@ -2306,7 +2306,7 @@ async function screenContrats() {
   const champ = (k, label, attrs = '') => `<label class="field">${label}<input data-ct="${k}" value="${esc(d[k] || '')}" ${attrs}></label>`;
   const champA = (k, label, attrs = '') => `<label class="field">${label}<input name="${k}" value="${esc(a[k] || '')}" ${attrs}></label>`;
   layout('Contrats et devis', `
-    <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a> › <a href="#bureau/p-presidence">👑 Présidence</a> › Contrats et devis</nav>
+    <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a> › <a href="#bureau/p-presidence">🥇 Présidence</a> › Contrats et devis</nav>
     <section class="pole-tete presidence">
       <span class="surtitre">Espace Bureau · Présidence</span>
       <h2><span aria-hidden="true">📝</span> Contrats et devis</h2>
