@@ -726,3 +726,6 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 @keyframes refletFond { 0%, 45% { background-position: 150% 0; } 100% { background-position: -50% 0; } }
 .points i.brille { background-image: none; }
 @media (prefers-reduced-motion: reduce) { .brille { animation: none !important; } }
+.raccourci-unique { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 16px; border-radius: 18px; border: 2px solid var(--beige-fonce); background: #fff; box-shadow: var(--ombre); color: var(--bleu); font-weight: 900; font-size: 16px; cursor: pointer; transition: transform .12s, border-color .12s; }
+.raccourci-unique span { font-size: 22px; }
+.raccourci-unique:hover { transform: translateY(-2px); border-color: var(--bleu-vif); }

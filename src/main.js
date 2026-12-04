@@ -265,13 +265,13 @@ async function ouvrirExt(e) {
 }
 const isoJour = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const isoHeure = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-function formExt(e) {
+function formExt(e, pre = {}) {
   const modif = agendasExt.liste.filter(peutModifierAgenda);
   if (!modif.length) { toast('Aucun autre agenda modifiable'); return; }
   const d = e ? toDate(e.debut) : null, f = e ? toDate(e.fin) : null;
   fenetre(e ? '✏️ Modifier' : '➕ Ajouter dans un agenda', `<form id="form-ext" class="vue-col">
-    <label class="field">Agenda<select name="key">${isSecretariat() ? '<option value="__principal">📒 Agenda des Bergers (principal)</option>' : ''}${modif.map((a) => `<option value="${esc(a.key)}" ${e && e.key === a.key ? 'selected' : ''}>📅 ${esc(a.nom)}</option>`).join('')}</select>${e ? '<span class="muted">Choisir un autre agenda y déplace ce rendez-vous.</span>' : ''}</label>
-    <label class="field">Titre<input name="titre" required maxlength="200" value="${esc(e ? e.titre : '')}"></label>
+    <label class="field">Agenda<select name="key">${isSecretariat() ? '<option value="__principal">📒 Agenda des Bergers (principal)</option>' : ''}${modif.map((a) => `<option value="${esc(a.key)}" ${(e ? e.key : pre.key) === a.key ? 'selected' : ''}>📅 ${esc(a.nom)}</option>`).join('')}</select>${e ? '<span class="muted">Choisir un autre agenda y déplace ce rendez-vous.</span>' : ''}</label>
+    <label class="field">Titre<input name="titre" required maxlength="200" value="${esc(e ? e.titre : pre.titre || '')}"></label>
     <div class="grid3"><label class="field">Date<input name="date" type="date" required value="${d ? isoJour(d) : ''}"></label><label class="field">Début<input name="heure" type="time" value="${d && !e.journee ? isoHeure(d) : ''}"></label><label class="field">Fin<input name="heureFin" type="time" value="${f && !e.journee ? isoHeure(f) : ''}"></label></div>
     <label class="check"><input type="checkbox" name="journee" ${e && e.journee ? 'checked' : ''}> Toute la journée</label>
     <label class="field">Lieu<input name="lieu" maxlength="200" value="${esc(e ? e.lieu : '')}"></label>
@@ -500,7 +500,7 @@ async function screenAccueil() {
       </div>
       <img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx">
     </section>
-    ${isPresidence() ? `<nav class="raccourcis" aria-label="Raccourcis de la présidence"><a class="raccourci t-reunion" href="#convocations"><span aria-hidden="true">📨</span>Créer une réunion</a><a class="raccourci t-evenement" href="#editer/nouveau-evenement"><span aria-hidden="true">🎉</span>Créer un événement</a><a class="raccourci t-entrainement" href="#editer/nouveau-entrainement"><span aria-hidden="true">🎯</span>Ajouter un entraînement</a></nav>` : ''}
+    ${isPresidence() ? '<button class="raccourci-unique" data-action="ajout-rapide"><span aria-hidden="true">➕</span> J’ajoute un entraînement, un événement ou une réunion</button>' : ''}
     ${extra}
     ${mesConvocs.length ? `<section class="bloc convocs-accueil"><h3 class="bloc-titre">📨 Vous êtes convoqué(e)</h3>${mesConvocs.slice(0, 6).map((r) => { const dd = toDate(r.debut), v = mesRepReu[r.id];
       return `<div class="convoc-ligne"><div class="date t-reunion"><b>${dd.getDate()}</b><small>${fmtMois(dd)}</small></div><div class="grow"><b>${esc(r.titre)}</b><span class="muted">${esc(fmtDate(dd))}, ${fmtHeure(dd)}${r.lieu ? ' · ' + esc(r.lieu) : ''}</span>
@@ -2011,6 +2011,24 @@ const actions = {
   'open-event': (el) => { const x = el.dataset.id.startsWith('x~') && extParId(el.dataset.id); if (x) { ouvrirExt(x); return; } location.hash = '#evenement/' + el.dataset.id; },
   'ext-editer': (el) => { const x = extParId(el.dataset.id); if (x) formExt(x); },
   'ext-ajouter': () => formExt(null),
+  // Accueil (présidence) : un seul bouton, puis on choisit quoi et dans quel agenda.
+  'ajout-rapide': async () => {
+    const l = (await loadAgendasExt().catch(() => ({ liste: [] }))).liste.filter(peutModifierAgenda);
+    fenetre('➕ J’ajoute…', `<form id="form-ajout" class="vue-col">
+      <span class="muted">Quoi ?</span>
+      <div class="chips">${[['entrainement', '👟 Un entraînement'], ['sortie', '🚌 Une sortie'], ['evenement', '🎉 Un événement'], ['reunion', '📣 Une réunion']].map(([k, t], i) => `<label class="check"><input type="radio" name="quoi" value="${k}" ${i === 0 ? 'checked' : ''}>${t}</label>`).join('')}</div>
+      <label class="field">Dans quel agenda ?<select name="agenda"><option value="">📒 Agenda des Bergers (principal)</option>${l.map((a) => `<option value="${esc(a.key)}">📅 ${esc(a.nom)}</option>`).join('')}</select></label>
+      <span class="muted">Une réunion avec convocation passe par le Secrétariat (lettre et réponses « je viens »). Pour un simple rendez-vous dans un agenda, choisissez l’agenda.</span>
+      <button class="btn" type="submit">Continuer →</button></form>`);
+    document.getElementById('form-ajout').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const v = Object.fromEntries(new FormData(ev.target).entries());
+      fermerFenetre();
+      if (v.quoi === 'reunion' && !v.agenda) { location.hash = '#convocations'; return; }
+      if (v.agenda) { formExt(null, { key: v.agenda, titre: v.quoi === 'reunion' ? 'Réunion' : '' }); return; }
+      location.hash = '#editer/nouveau-' + v.quoi;
+    });
+  },
   'ext-suppr': (el) => {
     const x = extParId(el.dataset.id);
     if (!x || !confirm(`Supprimer « ${x.titre} » de l’agenda ${x.agenda} ?`)) return;
