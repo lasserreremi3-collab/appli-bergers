@@ -8,6 +8,7 @@ import {
   collection, getDocs, query, where, orderBy, Timestamp, serverTimestamp
 } from 'firebase/firestore';
 import { firebaseConfig, OWNER_EMAIL } from './config.js';
+import { initAgendaGoogle, agendaConnecte, connecterAgenda, envoyerVersGoogle, supprimerDeGoogle, synchroniser, derniereSynchro } from './agenda-google.js';
 
 // ---------- Firebase ----------
 const useEmulators = import.meta.env.VITE_USE_EMULATORS === '1';
@@ -20,6 +21,8 @@ if (useEmulators) {
   // Connexion simulée, uniquement pour les essais locaux avec les émulateurs.
   window.__testLogin = (email, name) => signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify({ sub: email, email, email_verified: true, name })));
 }
+
+initAgendaGoogle({ auth, db, calendarId: OWNER_EMAIL });
 
 // ---------- Rôles ----------
 export const ROLES = [
@@ -182,7 +185,7 @@ function eventCard(e, mine) {
   }
   return `<button class="event e-${esc(e.type)}" data-action="open-event" data-id="${esc(e.id)}">
     <div class="date t-${esc(e.type)}"><small>${d ? fmtJour(d) : ''}</small><b>${d ? d.getDate() : ''}</b><small>${d ? fmtMois(d) : ''}</small></div>
-    <div class="info"><span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span><strong>${esc(e.titre)}</strong><span class="muted">${fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span>${statut}</div>
+    <div class="info"><span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span><strong>${esc(e.titre)}</strong><span class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span>${statut}</div>
     <span class="fleche" aria-hidden="true">→</span>
   </button>`;
 }
@@ -276,10 +279,20 @@ async function screenAgenda() {
     const s = await getDoc(doc(db, 'evenements', e.id, 'presences', state.user.uid));
     if (s.exists()) myPres[e.id] = s.data();
   }));
+  let gcal = '';
+  if (isBureau() && !useEmulators) {
+    const derniere = derniereSynchro();
+    if (agendaConnecte() && Date.now() - derniere > 10 * 60e3) {
+      // Synchro automatique discrète à l'ouverture de l'agenda.
+      synchroniser(state.profil ? state.profil.nom : '').then((r) => { if (r.importes || r.misAJour) render(); }).catch((err) => console.warn(err));
+    }
+    gcal = `<div class="gcal"><span class="ico c-bleu" aria-hidden="true">📅</span><div class="grow"><strong>Agenda Google des Bergers</strong><div class="muted">${agendaConnecte() ? 'Connecté. Les événements se synchronisent tout seuls.' : 'Les événements enregistrés ici s’ajoutent à l’agenda Google.'}${derniere ? ' Dernière synchro : ' + new Date(derniere).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '.' : ''}</div></div><button class="btn petit" data-action="gcal-sync">🔄 Synchroniser</button></div>`;
+  }
   const chips = [['tout', '✨ Tout'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['evenement', '🎉 Événements']];
   layout('Agenda', `
     ${pageHead('Agenda du groupe', '🗓️', 'Agenda', 'Sorties, entraînements et événements des Bergers. Touchez un rendez-vous pour dire si vous venez.')}
     <div class="chips">${chips.map(([id, l]) => `<button class="chip ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}</div>
+    ${gcal}
     ${isBureau() ? '<a class="btn pointille" href="#editer">➕ Nouvel événement</a>' : ''}
     ${liste.length ? `<div class="grid-events">${liste.map((e) => eventCard(e, myPres[e.id])).join('')}</div>` : '<div class="vide">Aucun événement pour l\u2019instant.</div>'}
     <button class="btn secondaire petit" data-action="passes">${agendaPasses ? 'Voir les événements à venir' : 'Voir les événements passés'}</button>
@@ -308,12 +321,13 @@ async function screenEvenement(id) {
       <span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span>
       <h2 style="font-size:24px">${esc(e.titre)}</h2>
       <div class="kv">
-        <span>📅 Date</span><span>${esc(fmtDate(d))}, ${fmtHeure(d)}${fin ? ' à ' + fmtHeure(fin) : ''}</span>
+        <span>📅 Date</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin ? ' à ' + fmtHeure(fin) : '')}</span>
         ${e.lieu ? `<span>📍 Lieu</span><span>${esc(e.lieu)}</span>` : ''}
         ${e.rdv ? `<span>⏰ Rendez-vous</span><span>${esc(e.rdv)}</span>` : ''}
         ${e.tenue ? `<span>👗 Tenue</span><span>${esc(e.tenue)}</span>` : ''}
       </div>
       ${e.description ? `<p style="margin:0;white-space:pre-line">${esc(e.description)}</p>` : ''}
+      ${e.googleId ? '<span class="pill t-gcal">📅 Dans l’agenda Google des Bergers</span>' : ''}
       ${isBureau() ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a><button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button></div>` : ''}
     </div>
     ${avecDanseurs ? `<div class="card">
@@ -368,6 +382,8 @@ async function screenEditer(id) {
   `, { back: true });
   document.getElementById('form-event').addEventListener('submit', (ev) => {
     ev.preventDefault();
+    // Demande l'accès à l'agenda Google tout de suite (la fenêtre doit s'ouvrir pendant le clic).
+    const connexion = !useEmulators && !agendaConnecte() ? connecterAgenda().catch((err) => { console.warn(err); return null; }) : null;
     const f = new FormData(ev.target);
     const taches = String(f.get('taches') || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 20).map((l) => {
       const m = l.match(/^(.*?)\s*\((\d+)\)\s*$/);
@@ -380,12 +396,18 @@ async function screenEditer(id) {
       lieu: String(f.get('lieu') || '').trim(), rdv: String(f.get('rdv') || '').trim(), tenue: String(f.get('tenue') || '').trim(),
       description: String(f.get('description') || '').trim(),
       besoinEchasses: Number(f.get('besoinEchasses')) || 0, besoinSol: Number(f.get('besoinSol')) || 0,
-      taches, modifieLe: serverTimestamp(), modifiePar: state.profil ? state.profil.nom : state.user.email
+      taches, modifieLe: serverTimestamp(), modifiePar: state.profil ? state.profil.nom : state.user.email,
+      journee: !!e.journee && /T00:00$/.test(String(f.get('debut')))
     };
     safe(async () => {
       if (id) await updateDoc(doc(db, 'evenements', id), data);
       else { const r = await addDoc(collection(db, 'evenements'), data); id = r.id; }
-      toast('Événement enregistré');
+      if (connexion) await connexion;
+      let gOk = false;
+      if (agendaConnecte()) {
+        try { await envoyerVersGoogle(id, { ...data, googleId: e.googleId }); gOk = true; } catch (err) { console.warn(err); }
+      }
+      toast(gOk ? '✅ Enregistré, et ajouté à l’agenda Google' : 'Événement enregistré (agenda Google pas mis à jour)');
       location.hash = '#evenement/' + id;
     });
   });
@@ -636,7 +658,33 @@ const actions = {
     await setDoc(ref, { taches, nom: state.profil ? state.profil.nom : '' });
     render();
   }),
-  'del-event': (el) => { if (confirm('Supprimer cet événement ?')) safe(async () => { await deleteDoc(doc(db, 'evenements', el.dataset.id)); location.hash = '#agenda'; }); },
+  'del-event': (el) => {
+    if (!confirm('Supprimer cet événement ? Il sera aussi retiré de l’agenda Google.')) return;
+    const connexion = !useEmulators && !agendaConnecte() ? connecterAgenda().catch(() => null) : null;
+    safe(async () => {
+      const ref = doc(db, 'evenements', el.dataset.id);
+      const s = await getDoc(ref);
+      if (connexion) await connexion;
+      if (s.exists() && s.data().googleId && agendaConnecte()) {
+        try { await supprimerDeGoogle(s.data()); } catch (err) { console.warn(err); toast('Retiré de l’appli, mais pas de l’agenda Google'); }
+      }
+      await deleteDoc(ref);
+      location.hash = '#agenda';
+    });
+  },
+  'gcal-sync': (el) => {
+    const connexion = agendaConnecte() ? Promise.resolve() : connecterAgenda();
+    el.disabled = true;
+    el.textContent = '⏳ Synchronisation…';
+    safe(async () => {
+      try {
+        await connexion;
+        const r = await synchroniser(state.profil ? state.profil.nom : '');
+        confettis(el);
+        toast(`🔄 Agenda synchronisé : ${r.envoyes} envoyé(s), ${r.importes} importé(s), ${r.misAJour} mis à jour`);
+      } finally { render(); }
+    });
+  },
   'del-doc': (el) => { if (confirm('Retirer ce document de la liste ? (le fichier du Drive n’est pas supprimé)')) safe(async () => { await deleteDoc(doc(db, 'documents', el.dataset.id)); render(); }); },
   'del-reunion': (el) => { if (confirm('Supprimer cette réunion ?')) safe(async () => { await deleteDoc(doc(db, 'reunions', el.dataset.id)); render(); }); },
   reunion: (el) => safe(async () => {

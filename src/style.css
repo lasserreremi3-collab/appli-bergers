@@ -289,3 +289,6 @@ label.check input { width: 20px; height: 20px; accent-color: var(--bleu-vif); }
 @media (min-width: 900px) { .poles { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
 details.ajout summary { cursor: pointer; font-weight: 800; color: var(--bleu-vif); font-size: 14px; padding: 4px 0; }
 details.ajout form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.t-gcal { background: var(--bleu-clair); color: var(--bleu); align-self: flex-start; }
+.gcal { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid #dfe4fb; border-radius: 16px; padding: 12px 14px; box-shadow: var(--ombre); }
+@media (max-width: 520px) { .gcal { flex-wrap: wrap; } .gcal .btn { width: 100%; } }
