@@ -1941,17 +1941,17 @@ async function calcParticipation(debut) {
     const c = e.externe ? genreExt(e) || 'autre' : (TYPES[e.type] ? e.type : 'evenement');
     totaux[c]++;
     const sn = await getDocs(collection(db, ...evPath(e.id), presColl(e.id))).catch(() => null);
-    let n = 0;
-    if (sn) sn.docs.forEach((d) => { const v = d.data(); if (v.reponse === 'oui') { ligne(d.id, v.nom)[c]++; n++; } });
-    liste.push({ c, titre: e.titre, debut: toDate(e.debut), agenda: e.externe ? e.agenda : '', n });
+    let n = 0; const rep = {};
+    if (sn) sn.docs.forEach((d) => { const v = d.data(); if (v.reponse === 'oui') { ligne(d.id, v.nom)[c]++; n++; } if (v.reponse === 'oui' || v.reponse === 'non') { rep[d.id] = v.reponse; ligne(d.id, v.nom); } });
+    liste.push({ c, titre: e.titre, debut: toDate(e.debut), agenda: e.externe ? e.agenda : '', n, rep });
   }));
   const reus = reuSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => dans(r.debut));
   await Promise.all(reus.map(async (r) => {
     totaux.reunion++;
     const sn = await getDocs(collection(db, 'reunions', r.id, 'reponses')).catch(() => null);
-    let n = 0;
-    if (sn) sn.docs.forEach((d) => { const v = d.data(); if (v.vient) { ligne(d.id, v.nom).reunion++; n++; } });
-    liste.push({ c: 'reunion', titre: r.titre, debut: toDate(r.debut), agenda: '', n });
+    let n = 0; const rep = {};
+    if (sn) sn.docs.forEach((d) => { const v = d.data(); if (v.vient) { ligne(d.id, v.nom).reunion++; n++; } rep[d.id] = v.vient ? 'oui' : 'non'; ligne(d.id, v.nom); });
+    liste.push({ c: 'reunion', titre: r.titre, debut: toDate(r.debut), agenda: '', n, rep });
   }));
   const lignes = Object.entries(par).map(([uid, l]) => ({ uid, ...l, total: PART_COLS.reduce((a, [k]) => a + l[k], 0) }))
     .filter((l) => l.nom || l.total).sort((a, b) => b.total - a.total || String(a.nom).localeCompare(String(b.nom), 'fr'));
@@ -2022,6 +2022,19 @@ function tableauParticipation(D) {
   t.push(['Rendez-vous de la saison', ...D.cols.map(([k]) => D.totaux[k]), D.cols.reduce((a, [k]) => a + D.totaux[k], 0)]);
   return t;
 }
+// Détail (demande de Rémi) : une ligne par membre, une colonne par rendez-vous, « Présent » / « Absent » / vide si pas de réponse.
+function tableauDetail(D) {
+  const evs = [...D.liste].sort((a, b) => a.debut - b.debut);
+  const lib = (k) => (PART_COLS.find((c) => c[0] === k) || [k, '', k])[2].replace(/s$/, '');
+  const jj = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  const t = [['Membre', ...evs.map((e) => `${jj(e.debut)} · ${lib(e.c)} · ${e.titre || '?'}${e.agenda ? ' (' + e.agenda + ')' : ''}`), 'Présences', 'Absences', 'Sans réponse']];
+  [...D.lignes].sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr')).forEach((l) => {
+    const cells = evs.map((e) => (e.rep && e.rep[l.uid] === 'oui' ? 'Présent' : e.rep && e.rep[l.uid] === 'non' ? 'Absent' : ''));
+    t.push([l.nom || '?', ...cells, cells.filter((x) => x === 'Présent').length, cells.filter((x) => x === 'Absent').length, cells.filter((x) => !x).length]);
+  });
+  t.push(['Présents', ...evs.map((e) => e.n), '', '', '']);
+  return t;
+}
 // Le script Google de la Gmail des Bergers (celui des contrats) remplit l'onglet de la saison dans le Google Sheets « Participation des membres ».
 function extraireParticipation() {
   const D = partDonnees;
@@ -2031,7 +2044,8 @@ function extraireParticipation() {
     const brut = arch && !D.liste.length ? JSON.parse((arch.onglets[0] || {}).valeurs || '[]').filter((l) => l.some((c) => String(c).trim())) : null;
     const w = brut && brut.length ? Math.max(...brut.map((l) => l.length)) : 0;
     const tableau = w ? brut.map((l) => Array.from({ length: w }, (_, i) => l[i] ?? '')) : tableauParticipation(D);
-    await setDoc(doc(db, 'presidence', 'participation'), { etat: 'demande', saison: libSaison(D.debut), tableau: JSON.stringify(tableau), demandeLe: serverTimestamp(), par: (state.profil && state.profil.nom) || '' }, { merge: true });
+    const onglets = w ? [{ nom: 'Saison ' + libSaison(D.debut), valeurs: tableau }] : [{ nom: 'Détail par rendez-vous', valeurs: tableauDetail(D) }, { nom: 'Résumé', valeurs: tableau }];
+    await setDoc(doc(db, 'presidence', 'participation'), { etat: 'demande', saison: libSaison(D.debut), tableau: JSON.stringify(tableau), onglets: JSON.stringify(onglets), demandeLe: serverTimestamp(), par: (state.profil && state.profil.nom) || '' }, { merge: true });
     toast('📤 Envoyé : le Google Sheets se remplit d’ici 5 minutes');
     suivreSheet();
   });
@@ -2052,7 +2066,7 @@ function telechargerParticipation() {
   const D = partDonnees;
   if (!D) { toast('Patientez, le calcul est en cours'); return; }
   const cel = (x) => { const v = String(x); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const csv = '\ufeff' + tableauParticipation(D).map((l) => l.map(cel).join(';')).join('\r\n');
+  const csv = '\ufeff' + tableauDetail(D).map((l) => l.map(cel).join(';')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   a.download = `Participation des membres ${libSaison(D.debut)}.csv`;
