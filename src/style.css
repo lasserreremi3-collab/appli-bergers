@@ -681,3 +681,12 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .leg.t-externe { --ext: #5b8def; }
 .ag-ligne { border-top: 1px dashed var(--beige-fonce); padding-top: 8px; }
 .ag-reglages summary { cursor: pointer; }
+
+/* ---------- Entraînements et sorties qui scintillent partout ---------- */
+.brille { position: relative; overflow: hidden; isolation: isolate; }
+.brille::after { content: ""; position: absolute; top: -50%; bottom: -50%; width: 40%; left: -60%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .8), transparent); transform: skewX(-20deg); animation: reflet 3.4s ease-in-out infinite; pointer-events: none; z-index: 1; }
+.brille.t-entrainement, .brille.t-sortie, .brille.t-externe { box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent), 0 0 10px color-mix(in srgb, currentColor 25%, transparent); }
+.pill.brille::before, .date.brille::before { content: "✦"; position: absolute; right: 3px; top: 0; font-size: 8px; color: currentColor; opacity: 0; animation: etincelle 2.6s ease-in-out infinite; pointer-events: none; }
+.points i.brille { animation: pop 1.8s ease-in-out infinite; overflow: visible; }
+.points i.brille::after { display: none; }
+@media (prefers-reduced-motion: reduce) { .brille::after, .brille::before, .points i.brille { animation: none; } }

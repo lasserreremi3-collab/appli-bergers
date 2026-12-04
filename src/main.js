@@ -111,7 +111,7 @@ window.addEventListener('hashchange', fermerFenetre);
 function resumeEvt(e) {
   const d = toDate(e.debut), fin = toDate(e.fin);
   return `<div class="resume">
-    <span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span>
+    <span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span>
     <h3>${esc(e.titre)}</h3>
     <div class="kv">
       <span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>
@@ -134,7 +134,7 @@ function listeResume(evts) {
   if (!evts.length) return '<p class="muted">Rien de prévu pour l’instant.</p>';
   return `<div class="resume-liste">${evts.slice(0, 30).map((e) => {
     const d = toDate(e.debut);
-    const ligne = `<button class="rdv t-${esc(e.type)}"${extStyle(e)} data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-d"><b>${d.getDate()}</b> ${esc(fmtMois(d))}</span><span class="rdv-t">${esc(e.titre)}</span><span class="rdv-h">${e.journee ? '' : fmtHeure(d)}</span></button>`;
+    const ligne = `<button class="rdv t-${esc(e.type)}${brille(e)}"${extStyle(e)} data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-d"><b>${d.getDate()}</b> ${esc(fmtMois(d))}</span><span class="rdv-t">${esc(e.titre)}</span><span class="rdv-h">${e.journee ? '' : fmtHeure(d)}</span></button>`;
     return peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, (resumes.pres || {})[e.id])}</div>` : ligne;
   }).join('')}</div>`;
 }
@@ -232,12 +232,14 @@ async function loadAgendasExt(force) {
   agendasExt = { at: Date.now(), liste, evts };
   return agendasExt;
 }
+// Entraînements et sorties scintillent partout (demande de Rémi), y compris dans les autres agendas Google.
+const brille = (e) => (e && (e.type === 'entrainement' || e.type === 'sortie' || (e.externe && /entra[iî]n|sortie/i.test(e.agenda || ''))) ? ' brille' : '');
 const extStyle = (e) => (e && e.externe ? ` style="--ext:${esc(e.couleur || '#5b8def')}"` : '');
 const libType = (e) => (e.externe ? `📅 ${esc(e.agenda)}` : `${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}`);
 function resumeExt(e) {
   const d = toDate(e.debut), fin = toDate(e.fin);
   return `<div class="resume">
-    <span class="row" style="gap:6px"><span class="pill t-externe"${extStyle(e)}>📅 ${esc(e.agenda)}</span>${compteRebours(d)}</span>
+    <span class="row" style="gap:6px"><span class="pill t-externe${brille(e)}"${extStyle(e)}>📅 ${esc(e.agenda)}</span>${compteRebours(d)}</span>
     <h3>${esc(e.titre)}</h3>
     <div class="kv"><span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>${e.lieu ? `<span>📍 Lieu</span><span>${esc(e.lieu)}</span>` : ''}</div>
     ${e.description ? `<p class="resume-desc">${esc(e.description)}</p>` : ''}
@@ -368,8 +370,8 @@ function eventCard(e, mine) {
     statut = r === 'oui' ? '<span class="statut ok">✓ Présent</span>' : r === 'non' ? '<span class="statut">Absent</span>' : '<span class="statut attente">✋ À répondre</span>';
   }
   return `<button class="event e-${esc(e.type)}" data-action="open-event" data-id="${esc(e.id)}">
-    <div class="date t-${esc(e.type)}"${extStyle(e)}><small>${d ? fmtJour(d) : ''}</small><b>${d ? d.getDate() : ''}</b><small>${d ? fmtMois(d) : ''}</small></div>
-    <div class="info"><span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}"${extStyle(e)}>${libType(e)}</span>${compteRebours(d)}</span><strong>${esc(e.titre)}</strong><span class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span>${statut}</div>
+    <div class="date t-${esc(e.type)}${brille(e)}"${extStyle(e)}><small>${d ? fmtJour(d) : ''}</small><b>${d ? d.getDate() : ''}</b><small>${d ? fmtMois(d) : ''}</small></div>
+    <div class="info"><span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}"${extStyle(e)}>${libType(e)}</span>${compteRebours(d)}</span><strong>${esc(e.titre)}</strong><span class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span>${statut}</div>
     <span class="fleche" aria-hidden="true">→</span>
   </button>`;
 }
@@ -468,7 +470,7 @@ async function screenAccueil() {
   const ligneRdv = (e) => {
     const mine = myPres[e.id];
     const attente = peutRepondre(e) && !mine;
-    const ligne = `<button class="rdv t-${esc(e.type)}"${extStyle(e)} data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente && !peutRepondre(e) ? '<span class="rdv-a">✋ À répondre</span>' : ''}</button>`;
+    const ligne = `<button class="rdv t-${esc(e.type)}${brille(e)}"${extStyle(e)} data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente && !peutRepondre(e) ? '<span class="rdv-a">✋ À répondre</span>' : ''}</button>`;
     return peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, mine)}</div>` : ligne;
   };
   layout('Accueil', `
@@ -521,7 +523,7 @@ function chipEvt(e, mine, compact) {
   const heure = e.journee || long ? '' : fmtHeure(d);
   const attente = peutRepondre(e) && !mine;
   const ok = mine && mine.reponse === 'oui';
-  return `<button class="ev-chip t-${esc(e.type)}${long ? ' bandeau' : ''}"${extStyle(e)} data-action="open-event" data-id="${esc(e.id)}" title="${esc(e.titre)}">
+  return `<button class="ev-chip t-${esc(e.type)}${long ? ' bandeau' : ''}${brille(e)}"${extStyle(e)} data-action="open-event" data-id="${esc(e.id)}" title="${esc(e.titre)}">
     ${heure ? `<span class="h">${heure}</span>` : ''}<span class="t">${attente ? '✋ ' : ok ? '✅ ' : ''}${esc(e.titre)}</span>${!compact && e.lieu ? `<span class="l">📍 ${esc(e.lieu)}</span>` : ''}
   </button>`;
 }
@@ -584,7 +586,7 @@ async function screenAgenda() {
       return `<div class="case${hors ? ' hors' : ''}${memeJour(j, auj) ? ' auj' : ''}${choisi ? ' choisi' : ''}" data-action="jour" data-jour="${j.getTime()}">
         <span class="num">${j.getDate()}</span>
         <div class="case-evts">${l.slice(0, 3).map((e) => chipEvt(e, myPres[e.id], true)).join('')}${l.length > 3 ? `<span class="plus">+${l.length - 3} autre${l.length > 4 ? 's' : ''}</span>` : ''}</div>
-        <div class="points">${l.slice(0, 4).map((e) => `<i class="t-${esc(e.type)}"${extStyle(e)}></i>`).join('')}</div>
+        <div class="points">${l.slice(0, 4).map((e) => `<i class="t-${esc(e.type)}${brille(e)}"${extStyle(e)}></i>`).join('')}</div>
       </div>`;
     }).join('');
     const jourChoisi = agendaJour || (auj.getMonth() === agendaRef.getMonth() ? auj : null);
@@ -643,7 +645,7 @@ async function screenEvenement(id) {
 
   layout(TYPES[e.type] || 'Événement', `
     <div class="card detail e-${esc(e.type)}">
-      <span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span>
+      <span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span>
       <h2 style="font-size:24px">${esc(e.titre)}</h2>
       <div class="kv">
         <span>📅 Date</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin ? ' à ' + fmtHeure(fin) : '')}</span>
@@ -1338,7 +1340,7 @@ async function screenEntraineur() {
     ${hasRole('entraineur') || isSecretariat() ? '<a class="btn petit" href="#editer" style="align-self:flex-start">➕ Nouvel entraînement</a>' : ''}
     <div class="liste">${evts.slice(0, 30).map((e) => {
       const d = toDate(e.debut), m = memos[e.id], n = (m && m.danses || []).length;
-      return `<a class="item memo-ligne" href="#memo/${esc(e.id)}"><div class="date t-${esc(e.type)}"${extStyle(e)}><small>${fmtJour(d)}</small><b>${d.getDate()}</b><small>${fmtMois(d)}</small></div>
+      return `<a class="item memo-ligne" href="#memo/${esc(e.id)}"><div class="date t-${esc(e.type)}${brille(e)}"${extStyle(e)}><small>${fmtJour(d)}</small><b>${d.getDate()}</b><small>${fmtMois(d)}</small></div>
         <div class="grow"><div class="ellipsis"><b>${e.externe ? '📅' : TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</b> ${compteRebours(d)}</div>${e.externe ? `<div class="muted">${esc(e.agenda)}</div>` : ''}<div class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)} · ✅ ${nbOui[e.id] || 0} présent${(nbOui[e.id] || 0) > 1 ? 's' : ''} · ${n ? `🎵 ${n} danse${n > 1 ? 's' : ''} prévue${n > 1 ? 's' : ''}` : '<span class="memo-vide">mémo à préparer</span>'}</div></div><span class="fleche">→</span></a>`;
     }).join('') || '<div class="vide">Aucun entraînement ni sortie dans les semaines à venir.</div>'}</div>
   `);
