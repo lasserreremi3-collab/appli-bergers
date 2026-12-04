@@ -932,25 +932,33 @@ const trUniq = (ops, k) => [...new Set(ops.map((o) => o[k]).filter(Boolean))].so
 // Action à faire seulement si la ligne n'est pas pointée OK et que l'action n'est pas marquée faite.
 const actionOuverte = (o) => o.action && o.point !== 'OK' && !/\b(fait|faite|effectue|ok|regle)\b/.test(plier(o.action));
 const aFaire = (o) => !['OK', 'DI'].includes(o.point) || actionOuverte(o);
-// Budget (onglet Budget A:F) face au réalisé (onglet Synthèse I:N), ligne à ligne.
-function trBudget() {
+// Budget (onglet Budget A:F) face au réalisé, calculé à partir des opérations de l'onglet Détail
+// (colonne « affectation budgétaire »). L'onglet Synthèse ne sert que si aucune affectation ne correspond.
+function trBudget(ops = trOps()) {
   const b = (treso.data && treso.data.budget) || [], s = (treso.data && treso.data.synthese) || [];
-  const cote = (c0) => {
-    const lignes = [], tot = { budget: 0, reel: null };
+  const cote = (c0, champ) => {
+    const somme = {};
+    ops.forEach((o) => { const k = plier(o.budget); if (k && o[champ]) somme[k] = (somme[k] || 0) + o[champ]; });
+    const lignes = [], tot = { budget: 0, reel: ops.reduce((n, o) => n + o[champ], 0) };
+    let groupe = null, trouve = false;
     b.slice(1).forEach((r, i) => {
       const label = String(r[c0] ?? '').trim();
       if (!label) return;
+      const estGroupe = r[c0 + 2] !== '' && r[c0 + 2] != null;
+      const budget = trNum(estGroupe ? r[c0 + 2] : r[c0 + 1]);
+      if (/^total/i.test(label)) { tot.budget = budget; return; }
+      const k = plier(label), direct = somme[k] || 0;
+      if (k in somme) trouve = true;
       const sr = s[i + 1] || [];
-      const groupe = r[c0 + 2] !== '' && r[c0 + 2] != null;
-      const budget = trNum(groupe ? r[c0 + 2] : r[c0 + 1]);
-      const okS = plier(String(sr[c0] ?? '').trim()) === plier(label);
-      const reel = okS ? trNum(groupe ? sr[c0 + 2] : sr[c0 + 1]) : null;
-      if (/^total/i.test(label)) { tot.budget = budget; tot.reel = reel; return; }
-      lignes.push({ label, budget, reel, groupe });
+      const synth = plier(String(sr[c0] ?? '').trim()) === k ? trNum(estGroupe ? sr[c0 + 2] : sr[c0 + 1]) : null;
+      const l = { label, budget, reel: direct, groupe: estGroupe, synth };
+      if (estGroupe) groupe = l; else if (groupe) groupe.reel += direct;
+      lignes.push(l);
     });
+    if (!trouve) { lignes.forEach((l) => { l.reel = l.synth; }); }
     return { lignes, tot };
   };
-  return { dep: cote(0), rec: cote(3) };
+  return { dep: cote(0, 'debit'), rec: cote(3, 'credit') };
 }
 function trLigne(o) {
   const m = o.credit ? o.credit : -o.debit;
@@ -1006,8 +1014,8 @@ async function screenTresorerie() {
     return;
   }
   const attente = treso.ops.filter((x) => x.status !== 'ok' && Date.now() - Date.parse(x.at || 0) < 864e5);
-  const todo = ops.filter(aFaire), evs = trUniq(ops, 'event'), bud = trBudget();
-  const pctBudget = bud.dep.tot.budget && bud.dep.tot.reel != null ? Math.round(bud.dep.tot.reel / bud.dep.tot.budget * 100) + '%' : bud.dep.tot.budget ? Math.round(depT / bud.dep.tot.budget * 100) + '%' : '—';
+  const todo = ops.filter(aFaire), evs = trUniq(ops, 'event'), bud = trBudget(ops);
+  const pctBudget = bud.dep.tot.budget ? Math.round(depT / bud.dep.tot.budget * 100) + '%' : '—';
   const onglets = [
     { k: 'todo', ico: '✅', n: todo.length, l: 'À pointer / à faire', s: 'pointage, actions', c: 'vert' },
     { k: 'budget', ico: '📊', n: pctBudget, l: 'Budget', s: 'dépenses / budget', c: 'or' },
@@ -1035,7 +1043,7 @@ async function screenTresorerie() {
       return `<div class="trbud ${x.groupe ? 'groupe' : ''}"><div class="trbl"><b>${esc(x.label)}</b><small>${x.reel == null ? 'budget ' + trEur(x.budget) : trEur(x.reel) + ' sur ' + trEur(x.budget)}</small></div><div class="trbar ${trop ? 'trop' : ''}"><i style="width:${p}%"></i></div></div>`;
     };
     const cote = (titre, c) => `<section class="bloc"><h3 class="bloc-titre">${titre}</h3>${c.lignes.map(barre).join('') || '<p class="muted">Rien dans l’onglet Budget.</p>'}${c.tot.budget ? `<div class="trbud total"><div class="trbl"><b>Total</b><small>${c.tot.reel != null ? trEur(c.tot.reel) + ' sur ' : 'budget '}${trEur(c.tot.budget)}</small></div></div>` : ''}</section>`;
-    corps = cote('📉 Dépenses', bud.dep) + cote('📈 Recettes', bud.rec) + '<p class="muted">Budget lu dans l’onglet Budget du fichier, réalisé dans l’onglet Synthèse.</p>';
+    corps = cote('📉 Dépenses', bud.dep) + cote('📈 Recettes', bud.rec) + '<p class="muted">Budget lu dans l’onglet Budget du fichier ; réalisé = total des opérations de l’onglet Détail, rangées par affectation budgétaire.</p>';
   } else if (treso.tab === 'events') {
     corps = `<section class="bloc"><div class="trliste">${evs.map((e) => {
       const os = ops.filter((o) => o.event === e), r = os.reduce((n, o) => n + o.credit, 0), d = os.reduce((n, o) => n + o.debit, 0);
