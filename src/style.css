@@ -1000,3 +1000,35 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adju
 @keyframes guirlande-brille { 0%, 100% { filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .25)) brightness(1); } 50% { filter: drop-shadow(0 0 6px rgba(242, 193, 78, .8)) brightness(1.12); } }
 @media (max-width: 400px) { .guirlande-titre { font-size: 14px; padding: 2px 10px; } }
 @media (prefers-reduced-motion: reduce) { .guirlande { animation: none; } }
+
+/* ---------- Espace entraîneur, plus facile et ludique ---------- */
+.coach-score { display: flex; align-items: center; gap: 12px; background: #fff; border-radius: 18px; padding: 12px 16px; box-shadow: var(--ombre); border: 1px solid #d6e8f4; }
+.coach-score .cs-ico { font-size: 32px; animation: flotte 3s ease-in-out infinite; }
+.coach-score .bar { margin-top: 6px; }
+.memo-ligne { position: relative; border-left: 5px solid #d6e8f4; }
+.memo-ligne.em-pret { border-left-color: var(--vert); }
+.memo-ligne.em-encours { border-left-color: var(--or); }
+.memo-ligne.em-afaire { border-left-color: #e8742a; }
+.memo-ligne.prochain { box-shadow: 0 0 0 2px var(--or), var(--ombre); background: linear-gradient(135deg, #fff8df, #fff); }
+.memo-ligne .tile-proche { top: -9px; right: 12px; }
+.coach-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.cc { font-size: 12.5px; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: var(--bleu-clair); color: var(--bleu); }
+.cc.etat-pret { background: var(--vert-clair); color: #145c3c; }
+.cc.etat-encours { background: var(--or-clair); color: #8a5a00; }
+.cc.etat-afaire { background: #ffe6d4; color: #a24e00; }
+.memo-etapes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.me-etape { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; padding: 5px 11px 5px 5px; border-radius: 999px; background: #fff; border: 2px dashed #c8d9ea; color: var(--gris); }
+.me-etape i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; background: #e3edf7; color: var(--gris); font-size: 12px; }
+.me-etape.ok { border-style: solid; border-color: var(--vert); color: #145c3c; background: var(--vert-clair); }
+.me-etape.ok i { background: var(--vert); color: #fff; }
+.me-bravo { font-weight: 900; color: #145c3c; animation: rebond .8s ease 2; }
+.chip-vite { background: var(--or-clair) !important; color: #8a5a00 !important; border-color: #f2d27a !important; font-weight: 800; }
+.memo-connues { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.memo-barre { position: sticky; bottom: 10px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: rgba(255, 255, 255, .96); border-radius: 18px; box-shadow: 0 6px 22px rgba(27, 58, 156, .22); border: 1px solid #d6e8f4; backdrop-filter: blur(6px); }
+.memo-barre .btn { flex: 0 0 auto; }
+.memo-sauve { flex: 1; font-size: 13px; font-weight: 800; color: #145c3c; }
+.memo-sauve.pas { color: #a24e00; animation: clignote 1.6s ease-in-out infinite; }
+@keyframes clignote { 50% { opacity: .55; } }
+.memo-danse.edit { border-left: 5px solid var(--bleu-vif); }
+@media (max-width: 400px) { .memo-barre { padding: 8px; gap: 6px; } .memo-barre .btn { padding-left: 12px; padding-right: 12px; } .me-etape { font-size: 12px; } }
+@media print { .memo-barre, .memo-etapes, .coach-score { display: none !important; } }

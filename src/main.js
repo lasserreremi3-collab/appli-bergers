@@ -1660,20 +1660,26 @@ async function screenEntraineur() {
   // Entraînements et sorties de l'appli, plus les rendez-vous des agendas Google ouverts aux danseurs ou aux entraîneurs.
   // Seulement les sorties et les entraînements (demande de Rémi) : pas les événements, y compris ceux des agendas Google reliés.
   const evts = (await loadEvents()).filter((e) => ['entrainement', 'sortie'].includes(e.externe ? genreExt(e) : e.type) && toDate(e.debut) >= now && toDate(e.debut) < fin);
-  const memos = {}, nbOui = {}, nbMus = {};
+  const memos = {}, nbOui = {}, nbMus = {}, nbCat = {};
   await Promise.all(evts.slice(0, 30).map(async (e) => {
     const [m, p] = await Promise.all([getDoc(memoDoc(e.id)).catch(() => null), getDocs(collection(db, ...evPath(e.id), presColl(e.id))).catch(() => null)]);
     if (m && m.exists()) memos[e.id] = m.data();
     nbOui[e.id] = p ? p.docs.filter((d) => d.data().reponse === 'oui').length : 0;
     nbMus[e.id] = p ? p.docs.filter((d) => d.data().reponse === 'oui' && d.data().categorie === 'musicien').length : 0;
+    nbCat[e.id] = { echasses: p ? p.docs.filter((d) => d.data().reponse === 'oui' && d.data().categorie === 'echasses').length : 0, sol: p ? p.docs.filter((d) => d.data().reponse === 'oui' && d.data().categorie === 'sol').length : 0 };
   }));
+  // État du mémo, pour voir d'un coup d'œil ce qu'il reste à faire (demande de Rémi : plus facile et ludique).
+  const etatMemo = (m) => { const l = (m && m.danses) || []; if (!l.length) return ['afaire', '⚠️ À préparer']; return l.every((x) => (x.danseurs || []).length) ? ['pret', '✅ Prêt'] : ['encours', '✏️ En cours']; };
+  const liste = evts.slice(0, 30), prets = liste.filter((e) => etatMemo(memos[e.id])[0] === 'pret').length;
   layout('Entraîneur', `
-    ${pageHead('Espace entraîneur', '🎯', 'Mémo des danses', 'Préparez les danses de chaque entraînement ou sortie et placez les danseurs qui ont répondu présent.')}
+    ${pageHead('Espace entraîneur', '🎯', 'Mémo des danses', 'Touchez un rendez-vous, ajoutez vos danses, puis touchez les prénoms pour placer les danseurs présents.')}
+    ${liste.length ? `<div class="coach-score"><span class="cs-ico" aria-hidden="true">${prets === liste.length ? '🏆' : prets ? '💪' : '🎯'}</span><div class="grow"><b>${prets} mémo${prets > 1 ? 's' : ''} prêt${prets > 1 ? 's' : ''} sur ${liste.length}</b><div class="bar"><div style="width:${Math.round((prets / liste.length) * 100)}%"></div></div></div></div>` : ''}
     ${hasRole('entraineur') || isSecretariat() ? '<a class="btn petit" href="#editer" style="align-self:flex-start">➕ Nouvel entraînement</a>' : ''}
-    <div class="liste">${evts.slice(0, 30).map((e) => {
-      const d = toDate(e.debut), m = memos[e.id], n = (m && m.danses || []).length;
-      return `<a class="item memo-ligne" href="#memo/${esc(e.id)}"><div class="date t-${esc(e.type)}${brille(e)}"${extStyle(e)}><small>${fmtJour(d)}</small><b>${d.getDate()}</b><small>${fmtMois(d)}</small></div>
-        <div class="grow"><div>${compteRebours(d)}</div><b class="memo-titre">${e.externe ? '📅' : TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</b>${e.externe ? `<div class="muted">${esc(e.agenda)}</div>` : ''}<div class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)} · ✅ ${nbOui[e.id] || 0} présent${(nbOui[e.id] || 0) > 1 ? 's' : ''}${e.besoinMusiciens || nbMus[e.id] ? ` · 🎶 ${nbMus[e.id] || 0} musicien${(nbMus[e.id] || 0) > 1 ? 's' : ''}` : ''} · ${n ? `🎵 ${n} danse${n > 1 ? 's' : ''} prévue${n > 1 ? 's' : ''}` : '<span class="memo-vide">mémo à préparer</span>'}</div></div><span class="fleche">→</span></a>`;
+    <div class="liste">${liste.map((e, idx) => {
+      const d = toDate(e.debut), m = memos[e.id], n = (m && m.danses || []).length, [ek, el] = etatMemo(m), c = nbCat[e.id] || {};
+      return `<a class="item memo-ligne em-${ek}${idx === 0 ? ' prochain' : ''}" href="#memo/${esc(e.id)}">${idx === 0 ? '<span class="tile-proche">⏰ Le prochain</span>' : ''}<div class="date t-${esc(e.type)}${brille(e)}"${extStyle(e)}><small>${fmtJour(d)}</small><b>${d.getDate()}</b><small>${fmtMois(d)}</small></div>
+        <div class="grow"><div>${compteRebours(d)}</div><b class="memo-titre">${e.externe ? '📅' : TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</b>${e.externe ? `<div class="muted">${esc(e.agenda)}</div>` : ''}<div class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)}</div>
+          <div class="coach-chips"><span class="cc">🦩 ${c.echasses || 0}</span><span class="cc">💃 ${c.sol || 0}</span>${e.besoinMusiciens || nbMus[e.id] ? `<span class="cc">🎶 ${nbMus[e.id] || 0}</span>` : ''}<span class="cc">🎵 ${n} danse${n > 1 ? 's' : ''}</span><span class="cc etat-${ek}">${el}</span></div></div><span class="fleche">→</span></a>`;
     }).join('') || '<div class="vide">Aucun entraînement ni sortie dans les semaines à venir.</div>'}</div>
   `);
 }
@@ -1706,6 +1712,7 @@ async function screenMemo(id) {
       <p>${esc(fmtDate(d))}${e.journee ? '' : ', ' + fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p>
       ${e.externe ? '' : `<a class="lien-drive" href="#evenement/${esc(id)}">Voir la fiche →</a>`}
     </section>
+    <div id="memo-etapes" class="memo-etapes"></div>
     ${blocMusiciens}
     <section class="bloc"><h3 class="bloc-titre">🙋 Réponses des danseurs</h3>
       <div class="memo-rep"><b>✅ Présents (${groupe('oui').length})</b>${parCat(groupe('oui'), (g) => `<span class="chip-nom">${esc(g.nom)}</span>`) || '<span class="muted">personne pour l’instant</span>'}</div>
@@ -1718,8 +1725,9 @@ async function screenMemo(id) {
       <section class="bloc"><h3 class="bloc-titre">🎵 Danses à faire</h3>
         <div id="memo-danses" class="vue-col"></div>
         <div class="row wrap"><input id="memo-nouvelle" class="champ" maxlength="120" placeholder="Nom de la danse (ex. Rondeau)" aria-label="Nom de la danse"><button class="btn petit secondaire" type="button" id="memo-ajout">➕ Ajouter la danse</button></div>
+        <div id="memo-connues" class="memo-connues"></div>
       </section>
-      <div class="grid2"><button class="btn" type="submit">💾 Enregistrer le mémo</button><button class="btn secondaire" type="button" id="memo-pdf">🖨️ Imprimer / PDF</button></div>
+      <div class="memo-barre"><span id="memo-sauve" class="memo-sauve">✔ À jour</span><button class="btn" type="submit">💾 Enregistrer</button><button class="btn secondaire" type="button" id="memo-pdf">🖨️ PDF</button></div>
     </form>
   `, { back: true });
   const zone = document.getElementById('memo-danses');
@@ -1747,34 +1755,53 @@ async function screenMemo(id) {
         <button type="button" class="nav-btn" data-m="haut" aria-label="Monter" ${i ? '' : 'disabled'}>↑</button><button type="button" class="nav-btn" data-m="bas" aria-label="Descendre" ${i < danses.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="nav-btn" data-m="suppr" aria-label="Retirer la danse">✕</button></div>
       <input class="champ" data-k="notes" value="${esc(x.notes)}" maxlength="300" placeholder="Notes (formation, musique, nombre de danseurs…)" aria-label="Notes">
       <div class="chips genre-danse">${[['echasses', '🦩 Échasses'], ['sol', '💃 Au sol'], ['tous', '🦩💃 Les deux']].map(([k, l]) => `<button type="button" class="chip ${x.genre === k ? 'on' : ''}" data-g="${k}">${l}</button>`).join('')}</div>
-      ${!x.genre && !x.danseurs.length ? '<span class="muted">👆 Choisissez d’abord échasses ou sol : seules les bonnes personnes seront proposées.</span>' : `<span class="muted">Placer les danseurs : ${CATS.map(([k, t]) => { const n = x.danseurs.filter((u) => deCat(candidats.filter((g) => g.uid === u), k).length).length; return n ? `${t.split(' ')[0]} ${n}` : ''; }).filter(Boolean).join(' · ') || 'personne pour l’instant'}</span>
+      ${!x.genre && !x.danseurs.length ? '<span class="muted">👆 Choisissez d’abord échasses ou sol : seules les bonnes personnes seront proposées.</span>' : `<span class="row wrap" style="gap:6px"><button type="button" class="chip chip-vite" data-tout="1">✨ Tous les présents</button>${x.danseurs.length ? '<button type="button" class="chip chip-vite" data-tout="0">↺ Personne</button>' : ''}</span><span class="muted">Placer les danseurs : ${CATS.map(([k, t]) => { const n = x.danseurs.filter((u) => deCat(candidats.filter((g) => g.uid === u), k).length).length; return n ? `${t.split(' ')[0]} ${n}` : ''; }).filter(Boolean).join(' · ') || 'personne pour l’instant'}</span>
       ${parCat(candidats.filter((g) => !x.genre || x.genre === 'tous' || g.categorie === x.genre || x.danseurs.includes(g.uid)), (g) => `<button type="button" class="chip ${x.danseurs.includes(g.uid) ? 'on' : ''} ${g.reponse === 'peut' ? 'peut' : ''}" data-u="${esc(g.uid)}">${esc(g.nom)}</button>`) || '<span class="muted">Personne de ce groupe n’a encore répondu présent.</span>'}`}
       ${x.danseurs.length ? (x.genre === 'tous' ? formationMixte(x) : formation(x)) : ''}
     </div>`).join('') || '<p class="muted">Aucune danse pour l’instant. Ajoutez-en une ci-dessous.</p>';
   };
-  dessiner();
-  zone.addEventListener('input', (ev) => { const b = ev.target.closest('[data-i]'); if (b && ev.target.dataset.k) danses[Number(b.dataset.i)][ev.target.dataset.k] = ev.target.value; });
+  // Étapes et « modifications non enregistrées » : pour savoir où on en est d'un coup d'œil.
+  let modifie = false;
+  const marquer = (v) => { modifie = v; const el = document.getElementById('memo-sauve'); if (el) { el.textContent = v ? '● Pas encore enregistré' : '✔ À jour'; el.classList.toggle('pas', v); } };
+  const etapes = () => {
+    const el = document.getElementById('memo-etapes'); if (!el) return;
+    const nd = danses.filter((x) => x.nom.trim()).length, places = nd && danses.filter((x) => x.nom.trim()).every((x) => x.danseurs.length);
+    const l = [[candidats.length > 0, '🙋', `${candidats.length} danseur${candidats.length > 1 ? 's' : ''} présent${candidats.length > 1 ? 's' : ''}`], [nd > 0, '🎵', nd ? `${nd} danse${nd > 1 ? 's' : ''}` : 'Ajouter des danses'], [places, '👯', places ? 'Tout le monde est placé' : 'Placer les danseurs'], [places && !modifie, '💾', modifie ? 'À enregistrer' : 'Enregistré']];
+    el.innerHTML = l.map(([ok, ico, t], i) => `<span class="me-etape${ok ? ' ok' : ''}"><i>${ok ? '✔' : i + 1}</i>${ico} ${esc(t)}</span>`).join('') + (l.every((x) => x[0]) ? '<span class="me-bravo">🎉 Mémo prêt !</span>' : '');
+  };
+  const dessinerBase = dessiner;
+  const redessiner = () => { dessinerBase(); etapes(); };
+  // Danses déjà tapées sur cet appareil : un toucher pour les rajouter.
+  const CLE_DANSES = 'bergers-danses-connues';
+  const connues = () => { try { return JSON.parse(localStorage.getItem(CLE_DANSES) || '[]'); } catch { return []; } };
+  const retenir = (l) => { try { localStorage.setItem(CLE_DANSES, JSON.stringify([...new Set([...l, ...connues()])].slice(0, 30))); } catch { /* plein */ } };
+  const dessinerConnues = () => { const z = document.getElementById('memo-connues'); if (!z) return; const deja = danses.map((x) => x.nom.trim().toLowerCase()); const l = connues().filter((n) => !deja.includes(n.toLowerCase())).slice(0, 12); z.innerHTML = l.length ? `<span class="muted">Déjà utilisées :</span> ${l.map((n) => `<button type="button" class="chip" data-connue="${esc(n)}">＋ ${esc(n)}</button>`).join('')}` : ''; };
+  redessiner(); dessinerConnues();
+  document.getElementById('memo-connues').addEventListener('click', (ev) => { const b = ev.target.closest('[data-connue]'); if (!b) return; danses.push({ nom: b.dataset.connue, notes: '', danseurs: [], genre: '', meneurs: 0, tetes: [], file: {} }); marquer(true); redessiner(); dessinerConnues(); });
+  document.querySelector('#form-memo [name=note]').addEventListener('input', () => { marquer(true); etapes(); });
+  zone.addEventListener('input', (ev) => { const b = ev.target.closest('[data-i]'); if (b && ev.target.dataset.k) { danses[Number(b.dataset.i)][ev.target.dataset.k] = ev.target.value; if (!modifie) { marquer(true); etapes(); } } });
   // Où ranger le choix : la danse elle-même, ou la formation d'un groupe (danse mixte).
   const cible = (x, grp) => { if (!grp) return x; x.formations = x.formations || {}; x.formations[grp] = x.formations[grp] || { meneurs: 0, tetes: [], file: {} }; return x.formations[grp]; };
   zone.addEventListener('change', (ev) => {
     const b = ev.target.closest('[data-i]'); if (!b || ev.target.dataset.tete === undefined) return;
     const x = cible(danses[Number(b.dataset.i)], ev.target.dataset.grp), k = Number(ev.target.dataset.tete), v = ev.target.value;
     const t = [...(x.tetes || [])]; t[k] = v; if (v && t[1 - k] === v) t[1 - k] = '';
-    x.tetes = t; dessiner();
+    x.tetes = t; marquer(true); redessiner();
   });
   zone.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-i]'); if (!b) return;
     const i = Number(b.dataset.i), btn = ev.target.closest('button'); if (!btn) return;
-    if (btn.dataset.u) { const l = danses[i].danseurs, u = btn.dataset.u; danses[i].danseurs = l.includes(u) ? l.filter((x) => x !== u) : [...l, u]; }
+    if (btn.dataset.tout !== undefined) { const x = danses[i]; x.danseurs = btn.dataset.tout === '1' ? [...new Set([...x.danseurs, ...candidats.filter((g) => !x.genre || x.genre === 'tous' || g.categorie === x.genre).map((g) => g.uid)])] : []; if (btn.dataset.tout === '1') confettis(btn); }
+    else if (btn.dataset.u) { const l = danses[i].danseurs, u = btn.dataset.u; danses[i].danseurs = l.includes(u) ? l.filter((x) => x !== u) : [...l, u]; }
     else if (btn.dataset.g) { const x = danses[i]; x.genre = btn.dataset.g; if (x.genre !== 'tous') x.danseurs = x.danseurs.filter((u) => (pres[u] || {}).categorie === x.genre); }
     else if (btn.dataset.f !== undefined) cible(danses[i], btn.dataset.grp).meneurs = Number(btn.dataset.f);
     else if (btn.dataset.fi !== undefined) { const c = cible(danses[i], btn.dataset.grp); c.file = { ...(c.file || {}), [btn.dataset.fu]: Number(btn.dataset.fi) }; }
     else if (btn.dataset.m === 'suppr') danses.splice(i, 1);
     else if (btn.dataset.m === 'haut' && i) [danses[i - 1], danses[i]] = [danses[i], danses[i - 1]];
     else if (btn.dataset.m === 'bas' && i < danses.length - 1) [danses[i + 1], danses[i]] = [danses[i], danses[i + 1]];
-    dessiner();
+    marquer(true); redessiner();
   });
-  const ajouter = () => { const c = document.getElementById('memo-nouvelle'); const v = c.value.trim(); if (!v) return; danses.push({ nom: v, notes: '', danseurs: [], genre: '', meneurs: 0, tetes: [], file: {} }); c.value = ''; dessiner(); c.focus(); };
+  const ajouter = () => { const c = document.getElementById('memo-nouvelle'); const v = c.value.trim(); if (!v) return; danses.push({ nom: v, notes: '', danseurs: [], genre: '', meneurs: 0, tetes: [], file: {} }); c.value = ''; marquer(true); redessiner(); dessinerConnues(); c.focus(); };
   document.getElementById('memo-ajout').addEventListener('click', ajouter);
   document.getElementById('memo-nouvelle').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ajouter(); } });
   // Fiche à imprimer ou à enregistrer en PDF (« Enregistrer au format PDF » dans la fenêtre d'impression).
@@ -1805,7 +1832,8 @@ async function screenMemo(id) {
     const propre = danses.filter((x) => x.nom.trim()).slice(0, 40).map((x) => ({ nom: x.nom.trim(), notes: x.notes.trim(), danseurs: x.danseurs, genre: ['echasses', 'sol', 'tous'].includes(x.genre) ? x.genre : '', noms: Object.fromEntries(x.danseurs.map((u) => [u, noms[u] || ''])), meneurs: Math.min(2, Number(x.meneurs) || 0), tetes: (x.tetes || []).slice(0, 2).map((u) => (x.danseurs.includes(u) ? u : '')), file: Object.fromEntries(Object.entries(x.file || {}).filter(([u]) => x.danseurs.includes(u))), formations: formationsSauvees(x) }));
     safe(async () => {
       await setDoc(memoDoc(id), { note, danses: propre, modifieLe: serverTimestamp(), par: (state.profil && state.profil.nom) || '' });
-      confettis(ev.submitter); toast('✅ Mémo enregistré');
+      retenir(propre.map((x) => x.nom)); marquer(false); etapes(); dessinerConnues();
+      confettis(ev.submitter); toast(propre.length && propre.every((x) => x.danseurs.length) ? '🎉 Mémo prêt et enregistré !' : '✅ Mémo enregistré');
     });
   });
 }
