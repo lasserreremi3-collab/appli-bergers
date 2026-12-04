@@ -1973,11 +1973,34 @@ function htmlParticipation(D, imprime) {
     </tbody></table></div>
     ${imprime ? '' : `<details class="part-liste"><summary>📋 Voir les ${D.liste.length} rendez-vous comptés</summary>${D.cols.map(([k, e, t]) => { const l = D.liste.filter((x) => x.c === k); return `<div class="part-groupe"><b>${e} ${t} (${l.length})</b>${l.length ? l.map((x) => `<div class="row between part-rdv"><span>${esc(fmtJour(x.debut))} ${x.debut.getDate()} ${esc(fmtMois(x.debut))} · ${esc(x.titre || '?')}${x.agenda ? ` <span class="muted">(${esc(x.agenda)})</span>` : ''}</span><span class="chip-nom">✅ ${x.n}</span></div>`).join('') : '<div class="muted">Aucun pour l’instant cette saison.</div>'}</div>`; }).join('')}</details>`}`;
 }
+// Anciennes saisons : copies des Google Sheets dont la présidence a collé le lien (presidence/archive_*), faites par la synchro.
+let partArchives = null;
+const SA_EMAIL = 'firebase-adminsdk-fbsvc@bergers-du-seignanx.iam.gserviceaccount.com';
+async function chargerArchives() {
+  const [conf, sn] = await Promise.all([getDoc(doc(db, 'presidence', 'archives')).catch(() => null), getDocs(collection(db, 'presidence')).catch(() => ({ docs: [] }))]);
+  partArchives = { conf: conf && conf.exists() ? conf.data() : {}, liste: sn.docs.filter((d) => d.id.startsWith('archive_')).map((d) => ({ id: d.id, ...d.data() })) };
+  return partArchives;
+}
+function htmlArchives(liste) {
+  return liste.map((a) => `<div class="part-archive"><b>📁 D’après le fichier « ${esc(a.titre)} »</b>${(a.onglets || []).map((o) => { const v = JSON.parse(o.valeurs || '[]').filter((l) => l.some((c) => String(c).trim())); if (!v.length) return ''; const w = Math.max(...v.map((l) => l.length));
+    return `${(a.onglets || []).length > 1 ? `<div class="muted" style="margin-top:6px">Onglet ${esc(o.nom)}</div>` : ''}<div class="part-table-wrap"><table class="part-table part-brut"><thead><tr>${Array.from({ length: w }, (_, i) => `<th>${esc(v[0][i] ?? '')}</th>`).join('')}</tr></thead><tbody>${v.slice(1).map((l) => `<tr>${Array.from({ length: w }, (_, i) => `<td>${esc(l[i] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; }).join('')}</div>`).join('');
+}
+function reglagesArchives() {
+  const c = (partArchives && partArchives.conf) || {}, etat = c.etat || {};
+  const err = Object.values(etat).filter((x) => !x.ok).length;
+  return `<details class="part-reglages"><summary>⚙️ Fichiers des anciennes saisons${err ? ` · ⚠️ ${err} fichier${err > 1 ? 's' : ''} pas accessible${err > 1 ? 's' : ''}` : ''}</summary>
+    <label class="field">Liens des Google Sheets, un par ligne<textarea id="part-sources" rows="3" placeholder="https://docs.google.com/spreadsheets/d/…">${esc((c.sources || []).join('\n'))}</textarea></label>
+    <span class="muted">Chaque fichier doit être partagé (lecteur) avec <b>${SA_EMAIL}</b>. La saison est reconnue dans le titre du fichier (ex. « 2024-2025 »). Copie faite d’ici 5 à 10 minutes.</span>
+    <button class="btn petit" type="button" data-action="part-sources">Enregistrer</button></details>`;
+}
 async function remplirParticipation(force) {
   const box = document.getElementById('part-corps');
   if (!box) return;
   partSaison = partSaison || debutSaison();
-  const choix = [0, 1, 2].map((k) => new Date(debutSaison().getFullYear() - k, 8, 1));
+  if (force || !partArchives) await chargerArchives().catch(() => null);
+  const ans = new Set([0, 1, 2].map((k) => debutSaison().getFullYear() - k));
+  ((partArchives && partArchives.liste) || []).forEach((a) => { const y = Number(String(a.saison || '').slice(0, 4)); if (y) ans.add(y); });
+  const choix = [...ans].sort((x, y) => y - x).map((y) => new Date(y, 8, 1));
   const tete = `<div class="row wrap" style="gap:6px;margin-bottom:6px">${choix.map((d) => `<button type="button" class="chip ${d.getTime() === partSaison.getTime() ? 'on' : ''}" data-action="part-saison" data-y="${d.getFullYear()}">${libSaison(d)}</button>`).join('')}</div>`;
   if (force || !partDonnees || partDonnees.debut.getTime() !== partSaison.getTime()) {
     box.innerHTML = tete + '<p class="muted">Calcul en cours…</p>';
@@ -1985,7 +2008,9 @@ async function remplirParticipation(force) {
   }
   const b2 = document.getElementById('part-corps');
   if (!b2) return;
-  b2.innerHTML = tete + htmlParticipation(partDonnees) + `<p class="muted" style="margin:6px 0 0">Mis à jour à ${fmtHeure(partDonnees.maj)} · se met à jour tout seul toutes les 2 minutes.</p>`;
+  const arch = ((partArchives && partArchives.liste) || []).filter((a) => a.saison === libSaison(partSaison));
+  const vide = !partDonnees.liste.length;
+  b2.innerHTML = tete + (arch.length && vide ? htmlArchives(arch) : htmlParticipation(partDonnees) + (arch.length ? htmlArchives(arch) : '')) + `<p class="muted" style="margin:6px 0 0">Mis à jour à ${fmtHeure(partDonnees.maj)} · se met à jour tout seul toutes les 2 minutes.</p>` + reglagesArchives();
   clearTimeout(partMinuteur);
   partMinuteur = setTimeout(() => { if (document.getElementById('part-corps')) remplirParticipation(true); }, 120e3);
 }
@@ -2002,7 +2027,11 @@ function extraireParticipation() {
   const D = partDonnees;
   if (!D) { toast('Patientez, le calcul est en cours'); return; }
   safe(async () => {
-    await setDoc(doc(db, 'presidence', 'participation'), { etat: 'demande', saison: libSaison(D.debut), tableau: JSON.stringify(tableauParticipation(D)), demandeLe: serverTimestamp(), par: (state.profil && state.profil.nom) || '' }, { merge: true });
+    const arch = ((partArchives && partArchives.liste) || []).find((a) => a.saison === libSaison(D.debut));
+    const brut = arch && !D.liste.length ? JSON.parse((arch.onglets[0] || {}).valeurs || '[]').filter((l) => l.some((c) => String(c).trim())) : null;
+    const w = brut && brut.length ? Math.max(...brut.map((l) => l.length)) : 0;
+    const tableau = w ? brut.map((l) => Array.from({ length: w }, (_, i) => l[i] ?? '')) : tableauParticipation(D);
+    await setDoc(doc(db, 'presidence', 'participation'), { etat: 'demande', saison: libSaison(D.debut), tableau: JSON.stringify(tableau), demandeLe: serverTimestamp(), par: (state.profil && state.profil.nom) || '' }, { merge: true });
     toast('📤 Envoyé : le Google Sheets se remplit d’ici 5 minutes');
     suivreSheet();
   });
@@ -2351,6 +2380,11 @@ const actions = {
   'part-saison': (el) => { partSaison = new Date(Number(el.dataset.y), 8, 1); remplirParticipation(); },
   'part-extraire': () => extraireParticipation(),
   'part-csv': () => telechargerParticipation(),
+  'part-sources': () => safe(async () => {
+    const sources = String(document.getElementById('part-sources').value || '').split(/\s+/).map((x) => x.trim()).filter((x) => /docs\.google\.com\/spreadsheets\/d\//.test(x) || /^[A-Za-z0-9_-]{25,}$/.test(x)).slice(0, 10);
+    await setDoc(doc(db, 'presidence', 'archives'), { sources }, { merge: true });
+    toast(`📁 ${sources.length} fichier${sources.length > 1 ? 's' : ''} enregistré${sources.length > 1 ? 's' : ''} : copie d’ici 5 à 10 minutes`);
+  }),
   'cv-drive': (el) => safe(async () => {
     const r = (resumes.reunionsParId || {})[el.dataset.id];
     if (!r || !r.lettre) return;

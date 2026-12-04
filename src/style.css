@@ -803,3 +803,8 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .part-liste summary { cursor: pointer; font-weight: 800; color: var(--bleu); }
 .part-groupe { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; }
 .part-rdv { font-size: 14px; border-bottom: 1px solid #edf3f8; padding: 3px 0; gap: 8px; }
+.part-archive { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.part-brut td, .part-brut th { white-space: nowrap; }
+.part-reglages { margin-top: 10px; }
+.part-reglages summary { cursor: pointer; font-weight: 800; color: var(--gris); }
+.part-reglages[open] { display: flex; flex-direction: column; gap: 6px; }
