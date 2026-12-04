@@ -674,21 +674,113 @@ async function chargerDrive() {
   return { ...d, parId, enfants, chemin };
 }
 
-async function screenDossier(id) {
+const POLES_DRIVE = [
+  { id: 'presidence', emoji: '👑', titre: 'Présidence', detail: 'Décisions, représentation, courriers officiels', test: /pr[ée]sid/i, couleur: 'presidence' },
+  { id: 'secretariat', emoji: '🗒️', titre: 'Secrétariat', detail: 'Comptes rendus, statuts, assemblées, courriers', test: /secr[ée]t/i, couleur: 'secretariat' },
+  { id: 'tresorerie', emoji: '💶', titre: 'Trésorerie', detail: 'Comptes, budgets, factures, subventions', test: /tr[ée]so/i, couleur: 'tresorerie' }
+];
+const COULEURS_DOSSIERS = ['presidence', 'tresorerie', 'vert', 'projets'];
+// Dossier Drive de chaque pôle : choisi par la présidente, sinon trouvé d'après son nom.
+async function chargerPoles(drive) {
+  const s = await getDoc(doc(db, 'config', 'poles')).catch(() => null);
+  const choix = s && s.exists() ? s.data() : {};
+  const prof = (it) => { let n = 0; let p = drive.parId.get(it.p); while (p && n < 10) { n++; p = drive.parId.get(p.p); } return n; };
+  const dossiers = drive.items.filter(estDossier);
+  const out = {};
+  POLES_DRIVE.forEach((p) => {
+    if (choix[p.id]) { out[p.id] = choix[p.id]; return; }
+    const trouves = dossiers.filter((d) => p.test.test(d.n)).sort((x, y) => prof(x) - prof(y));
+    out[p.id] = trouves.length ? trouves[0].c || trouves[0].i : null;
+  });
+  return out;
+}
+function enTeteMaj(drive) {
+  const maj = drive && drive.verifieLe ? toDate(drive.verifieLe) : null;
+  return maj ? `<span class="maj">Mis à jour le ${esc(maj.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · 🔄 toutes les 5 min</span>` : '';
+}
+function carteDossier(it, i) {
+  const st = styleDossier(it.n);
+  return `<a class="dossier c-${COULEURS_DOSSIERS[i % COULEURS_DOSSIERS.length]}" href="#bureau/${esc(it.c || it.i)}"><span class="dossier-ico" aria-hidden="true">${st.e}</span><span class="dossier-nom">${esc(it.n)} <span class="fleche">→</span></span></a>`;
+}
+function contenuDossier(drive, id) {
+  const enfants = drive.enfants(id);
+  const dossiers = enfants.filter(estDossier);
+  const fichiers = enfants.filter((x) => !estDossier(x)).sort((x, y) => String(y.t).localeCompare(String(x.t)));
+  return `
+    ${dossiers.length ? `<section class="bloc"><h3 class="bloc-titre">📂 Dossiers</h3><div class="grille-dossiers">${dossiers.map(carteDossier).join('')}</div></section>` : ''}
+    <section class="bloc"><h3 class="bloc-titre">📄 Documents <span class="compte">${fichiers.length}</span></h3>
+      <div class="docs-liste">${fichiers.map((it) => ligneDrive(it)).join('') || '<span class="muted">Aucun document ici.</span>'}</div>
+    </section>`;
+}
+// Sous-arbre d'un dossier, pour chercher seulement dedans.
+function sousArbre(drive, id) {
+  const ids = new Set([id]);
+  let ajout = true;
+  while (ajout) {
+    ajout = false;
+    for (const it of drive.items) {
+      if (ids.has(it.p) && !ids.has(it.c || it.i)) { ids.add(it.c || it.i); ajout = true; }
+    }
+  }
+  return drive.items.filter((it) => ids.has(it.p));
+}
+function brancherRecherche(drive, items) {
+  const champ = document.getElementById('recherche-doc');
+  if (!champ) return;
+  champ.addEventListener('input', () => {
+    const q = champ.value.trim().toLowerCase();
+    const res = document.getElementById('resultats');
+    document.getElementById('vue-bureau').hidden = !!q;
+    res.hidden = !q;
+    if (!q) return;
+    const trouves = items.filter((x) => x.n.toLowerCase().includes(q)).slice(0, 40);
+    res.innerHTML = trouves.map((it) => ligneDrive(it, drive.chemin(it))).join('') || '<div class="item muted">Aucun document ne correspond.</div>';
+  });
+}
+
+async function screenDossier(param) {
   const drive = await chargerDrive();
   if (!drive) { location.hash = '#bureau'; return; }
-  const dossier = [...drive.parId.values()].find((x) => (x.c || x.i) === id);
+  const liens = await chargerPoles(drive);
+  const pole = param.startsWith('p-') ? POLES_DRIVE.find((p) => 'p-' + p.id === param) : null;
+  let id = pole ? liens[pole.id] : param;
+  // Pôle auquel appartient ce dossier (pour le fil d'Ariane et la couleur).
   const fil = [];
-  let p = dossier;
+  let p = id ? [...drive.parId.values()].find((x) => (x.c || x.i) === id) : null;
+  const dossier = p;
   let k = 0;
-  while (p && k++ < 8) { fil.unshift(p); p = drive.parId.get(p.p); }
-  const contenu = drive.enfants(id);
-  const st = styleDossier(dossier ? dossier.n : '');
-  layout(dossier ? dossier.n : 'Dossier', `
-    <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Bureau</a>${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
-    ${pageHead('Espace Bureau', st.e, dossier ? dossier.n : 'Dossier', `${contenu.length} élément${contenu.length > 1 ? 's' : ''}. Touchez un dossier pour l’ouvrir, un fichier pour le lire dans Google Drive.`, `<div class="row wrap"><a class="btn secondaire petit" href="https://drive.google.com/drive/folders/${esc(id)}" target="_blank" rel="noopener noreferrer">Ouvrir dans Google Drive ↗</a></div>`)}
-    <div class="liste">${contenu.map((it) => ligneDrive(it)).join('') || '<div class="item muted">Ce dossier est vide.</div>'}</div>
+  let poleDe = pole;
+  while (p && k++ < 10 && !poleDe) {
+    fil.unshift(p);
+    poleDe = POLES_DRIVE.find((x) => liens[x.id] === (p.c || p.i)) || null;
+    p = drive.parId.get(p.p);
+  }
+  if (poleDe && fil.length && liens[poleDe.id] === (fil[0].c || fil[0].i)) fil.shift();
+  const titre = pole ? pole.titre : dossier ? dossier.n : 'Dossier';
+  const emoji = pole ? pole.emoji : styleDossier(titre).e;
+  const surtitre = 'Espace Bureau' + (poleDe ? ' · ' + poleDe.titre : '');
+  const choixDossier = pole && isPresidente() ? `<details class="ajout"><summary>⚙️ Choisir le dossier Drive du pôle ${esc(pole.titre)}</summary>
+      <form id="form-pole" data-pole="${pole.id}"><label class="field">Dossier<select name="dossier">${drive.items.filter(estDossier).map((d) => ({ d, ch: drive.chemin(d) })).sort((x, y) => (x.ch + x.d.n).localeCompare(y.ch + y.d.n)).map(({ d, ch }) => `<option value="${esc(d.c || d.i)}" ${(d.c || d.i) === id ? 'selected' : ''}>${esc((ch ? ch + ' › ' : '') + d.n)}</option>`).join('')}</select></label><button class="btn petit" type="submit">Enregistrer</button></form></details>` : '';
+  layout(titre, `
+    <section class="pole-tete ${poleDe ? poleDe.couleur : ''}">
+      <span class="surtitre">${esc(surtitre)}</span>
+      <h2><span aria-hidden="true">${emoji}</span> ${esc(titre)}</h2>
+      <p>${pole ? esc(pole.detail) + '. ' : ''}Touchez un dossier pour l’ouvrir, un fichier pour le lire.</p>
+      <div class="row wrap">${enTeteMaj(drive)}${id ? `<a class="lien-drive" href="https://drive.google.com/drive/folders/${esc(id)}" target="_blank" rel="noopener noreferrer">Ouvrir dans Google Drive ↗</a>` : ''}</div>
+      ${choixDossier}
+    </section>
+    <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a>${poleDe ? ` › <a href="#bureau/p-${poleDe.id}">${poleDe.emoji} ${esc(poleDe.titre)}</a>` : ''}${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
+    ${id ? `<section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label></section>
+    <div id="resultats" class="liste" hidden></div>
+    <div id="vue-bureau" class="vue-col">${contenuDossier(drive, id)}</div>` : `<div class="vide">📂 Aucun dossier Drive n’est encore relié à ce pôle.${isPresidente() ? ' Choisissez-le juste au-dessus.' : ' La présidente peut le choisir.'}</div>`}
   `, { back: true });
+  if (id) brancherRecherche(drive, sousArbre(drive, id));
+  const f = document.getElementById('form-pole');
+  if (f) f.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const v = new FormData(f).get('dossier');
+    safe(async () => { await setDoc(doc(db, 'config', 'poles'), { [f.dataset.pole]: v }, { merge: true }); toast('✅ Dossier relié au pôle'); render(); });
+  });
 }
 
 async function screenBureau(param) {
@@ -714,7 +806,6 @@ async function screenBureau(param) {
   const payees = membres.filter((m) => cot[m.id] && cot[m.id].saison === saison && cot[m.id].payee).length;
 
   const fichiers = drive ? drive.items.filter((x) => !estDossier(x)).sort((x, y) => String(y.t).localeCompare(String(x.t))) : [];
-  const poles = drive ? drive.enfants(drive.racine || DRIVE_RACINE) : [];
   const maj = drive && drive.verifieLe ? toDate(drive.verifieLe) : null;
   layout('Espace Bureau', `
     ${pageHead('Bureau des Bergers', '🗂️', 'Espace Bureau', 'Tous les documents du bureau, rangés comme dans le Drive. Touchez un dossier pour l’ouvrir, un fichier pour le lire.', `<div class="row wrap">${maj ? `<span class="synchro">🔄 Mis à jour le ${esc(maj.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · toutes les 5 min</span>` : ''}<a class="btn secondaire petit" href="https://drive.google.com/drive/folders/${DRIVE_RACINE}" target="_blank" rel="noopener noreferrer">Ouvrir le Drive ↗</a></div>`)}
@@ -722,17 +813,11 @@ async function screenBureau(param) {
     <label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau">
-      <div class="section-title">🏛️ Les dossiers du Bureau</div>
-      <div class="poles">${poles.map((it) => {
-        if (!estDossier(it)) return '';
-        const st = styleDossier(it.n);
-        const nb = drive.enfants(it.c || it.i).length;
-        return `<a class="card pole ${st.c} pole-lien" href="#bureau/${esc(it.c || it.i)}"><div class="row between"><strong class="pole-titre"><span class="ico" aria-hidden="true">${st.e}</span>${esc(it.n)}</strong><span class="fleche">→</span></div><span class="muted">${nb} élément${nb > 1 ? 's' : ''}</span></a>`;
-      }).join('')}</div>
-      ${poles.some((x) => !estDossier(x)) ? `<div class="liste">${poles.filter((x) => !estDossier(x)).map((it) => ligneDrive(it)).join('')}</div>` : ''}
+      <section class="bloc"><h3 class="bloc-titre">🏛️ Les pôles du Bureau</h3>
+      <div class="grille-poles">${POLES_DRIVE.map((p) => `<a class="pole-carte ${p.couleur}" href="#bureau/p-${p.id}"><span class="pole-ico" aria-hidden="true">${p.emoji}</span><span class="grow"><strong>${p.titre}</strong><span class="muted">${p.detail}</span></span><span class="fleche">→</span></a>`).join('')}</div></section>
       <div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>
-      <div class="section-title">🕑 Derniers documents modifiés</div>
-      <div class="liste">${fichiers.slice(0, 8).map((it) => ligneDrive(it, drive.chemin(it))).join('') || '<div class="item muted">Aucun document.</div>'}</div>
+      <section class="bloc"><h3 class="bloc-titre">🕑 Derniers documents modifiés</h3>
+      <div class="docs-liste">${fichiers.slice(0, 8).map((it) => ligneDrive(it, drive.chemin(it))).join('') || '<span class="muted">Aucun document.</span>'}</div></section>
     </div>` : `<div class="vide">📂 Le Drive du bureau arrive bientôt ici. Il apparaîtra quelques minutes après le partage du dossier avec l’appli.</div>
       <div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>`}
 
@@ -775,16 +860,7 @@ async function screenBureau(param) {
       render();
     });
   });
-  const champ = document.getElementById('recherche-doc');
-  if (champ && drive) champ.addEventListener('input', () => {
-    const q = champ.value.trim().toLowerCase();
-    const res = document.getElementById('resultats');
-    document.getElementById('vue-bureau').hidden = !!q;
-    res.hidden = !q;
-    if (!q) return;
-    const trouves = drive.items.filter((x) => x.n.toLowerCase().includes(q)).slice(0, 40);
-    res.innerHTML = trouves.map((it) => ligneDrive(it, drive.chemin(it))).join('') || '<div class="item muted">Aucun document ne correspond.</div>';
-  });
+  if (drive) brancherRecherche(drive, drive.items);
 }
 
 async function screenCotisations() {

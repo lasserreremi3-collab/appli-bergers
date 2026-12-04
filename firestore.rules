@@ -54,7 +54,7 @@ service cloud.firestore {
     // Sorties, entraînements et autres événements : créés par le bureau, lus par tous les membres validés.
     match /config/{id} {
       allow read: if isActive() && (!id.matches('drive.*') || isBureau());
-      allow write: if false;
+      allow write: if id == 'poles' && isPresidente();
     }
 
     match /evenements/{eventId} {

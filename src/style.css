@@ -431,3 +431,43 @@ button.tile { border: 1px solid #efe6d3; font: inherit; text-align: left; cursor
   .fenetre-fond { align-items: center; }
   .fenetre { border-radius: 22px; }
 }
+
+/* ---------- Pôles du bureau, à l'identique de Folk'ondres ---------- */
+.pole-tete { background: linear-gradient(135deg, #fff8ea 0%, #fdf3df 100%); border: 1px solid #f0e2c2; border-radius: 22px; padding: 18px 20px; box-shadow: 0 8px 24px rgba(120, 90, 30, .08); display: flex; flex-direction: column; gap: 6px; }
+.pole-tete .surtitre { font-size: 12px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: #a8741a; }
+.pole-tete.secretariat .surtitre { color: var(--teal); }
+.pole-tete.tresorerie .surtitre { color: #4b4fc4; }
+.pole-tete h2 { font-family: Nunito, sans-serif; font-weight: 900; font-size: 28px; }
+.pole-tete p { margin: 0; color: var(--gris); }
+.maj { font-size: 13px; color: var(--gris); font-weight: 700; }
+.lien-drive { font-size: 13px; font-weight: 800; text-decoration: none; }
+.vue-col { display: flex; flex-direction: column; gap: 14px; }
+.compte { margin-left: auto; font-family: Nunito, sans-serif; font-size: 13px; color: var(--gris); font-weight: 800; }
+.grille-dossiers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.dossier { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 16px; background: #fff; border: 1px solid #ece4d2; border-top: 5px solid #b07a2a; text-decoration: none; color: var(--encre); box-shadow: var(--ombre); transition: transform .15s, box-shadow .15s; min-height: 96px; }
+.dossier:hover { transform: translateY(-3px); box-shadow: 0 10px 22px rgba(27, 58, 156, .14); }
+.dossier.c-tresorerie { border-top-color: var(--bleu-vif); }
+.dossier.c-vert { border-top-color: var(--vert); }
+.dossier.c-projets { border-top-color: var(--rouge); }
+.dossier-ico { font-size: 26px; line-height: 1; }
+.dossier-nom { font-weight: 800; font-size: 14.5px; line-height: 1.3; }
+.dossier .fleche { font-size: 15px; color: #b07a2a; }
+.dossier.c-tresorerie .fleche { color: var(--bleu-vif); }
+.dossier.c-vert .fleche { color: var(--vert); }
+.dossier.c-projets .fleche { color: var(--rouge); }
+.docs-liste { display: flex; flex-direction: column; gap: 6px; }
+.docs-liste .drive-item, #resultats .drive-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #ece4d2; border-radius: 12px; background: #fff; }
+.docs-liste .drive-item:hover { background: var(--beige-clair); }
+.docs-liste .drive-item .ico { width: 34px; height: 34px; font-size: 17px; border-radius: 10px; }
+.grille-poles { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.pole-carte { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 16px; background: #fff; border: 1px solid #ece4d2; border-top: 5px solid #b07a2a; text-decoration: none; color: var(--encre); box-shadow: var(--ombre); transition: transform .15s, box-shadow .15s; }
+.pole-carte:hover { transform: translateY(-3px); box-shadow: 0 10px 22px rgba(27, 58, 156, .14); }
+.pole-carte.secretariat { border-top-color: var(--teal); }
+.pole-carte.tresorerie { border-top-color: #4b4fc4; }
+.pole-carte strong { display: block; font-size: 17px; }
+.pole-ico { font-size: 30px; }
+@media (min-width: 760px) {
+  .grille-dossiers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .grille-poles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pole-tete h2 { font-size: 32px; }
+}
