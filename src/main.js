@@ -1465,7 +1465,8 @@ async function screenEntraineur() {
   if (!isEntraineur()) { location.hash = '#accueil'; return; }
   const now = new Date(Date.now() - 6 * 3600e3), fin = new Date(Date.now() + 75 * 86400e3);
   // Entraînements et sorties de l'appli, plus les rendez-vous des agendas Google ouverts aux danseurs ou aux entraîneurs.
-  const evts = (await loadEvents()).filter((e) => (e.externe ? (e.roles || []).some((r) => ['echasses', 'sol', 'entraineur', 'tous'].includes(r)) : e.type !== 'evenement') && toDate(e.debut) >= now && toDate(e.debut) < fin);
+  // Seulement les sorties et les entraînements (demande de Rémi) : pas les événements, y compris ceux des agendas Google reliés.
+  const evts = (await loadEvents()).filter((e) => ['entrainement', 'sortie'].includes(e.externe ? genreExt(e) : e.type) && toDate(e.debut) >= now && toDate(e.debut) < fin);
   const memos = {}, nbOui = {}, nbMus = {};
   await Promise.all(evts.slice(0, 30).map(async (e) => {
     const [m, p] = await Promise.all([getDoc(memoDoc(e.id)).catch(() => null), getDocs(collection(db, ...evPath(e.id), presColl(e.id))).catch(() => null)]);
@@ -2306,18 +2307,25 @@ async function activerNotifs(demander) {
   localStorage.setItem('bergers-notif', t);
   return 'ok';
 }
+// Notifications obligatoires (demande de Rémi) : à chaque ouverture, tant qu'elles ne sont pas activées, une fenêtre le demande.
+// (Le navigateur exige que la personne touche « Autoriser » elle-même : on ne peut pas l'activer à sa place.)
+function demanderNotifs() {
+  const e = notifEtat();
+  if (e === 'ok' || e === 'impossible' || document.querySelector('.fenetre-fond')) return;
+  fenetre('🔔 Notifications', `<div class="vue-col" style="gap:10px">${carteNotifs(false).replace('<h3 class="bloc-titre">🔔 Notifications</h3>', '')}</div>`);
+}
 function carteNotifs(accueil) {
   const e = notifEtat();
-  if (accueil && (e === 'ok' || e === 'impossible' || localStorage.getItem('bergers-notif-plus-tard') === '1')) return '';
+  if (accueil && (e === 'ok' || e === 'impossible')) return '';
   const txt = {
     ok: '✅ Ce téléphone reçoit une notification à chaque nouveau rendez-vous qui vous concerne.',
-    non: 'Recevez une notification sur ce téléphone à chaque nouvelle sortie, entraînement, événement ou convocation qui vous concerne, même appli fermée.',
+    non: 'Les notifications sont obligatoires pour tous les membres : vous recevez une notification sur ce téléphone à chaque nouvelle sortie, entraînement, événement ou convocation qui vous concerne, même appli fermée.',
     refuse: '⚠️ Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur (cadenas à côté de l’adresse), puis revenez ici.',
     ios: 'Sur iPhone : touchez <b>Partager</b> puis <b>« Sur l’écran d’accueil »</b>, ouvrez l’appli depuis la nouvelle icône, et activez les notifications ici.',
     impossible: 'Ce navigateur ne permet pas les notifications.'
   }[e];
   return `<section class="bloc carte-notifs"><h3 class="bloc-titre">🔔 Notifications</h3><p style="margin:0">${txt}</p>
-    <div class="row wrap" style="gap:8px">${e === 'non' ? '<button class="btn petit" data-action="notifs-on">🔔 Activer les notifications</button>' : ''}${e === 'ok' && !accueil ? '<button class="btn petit secondaire" data-action="notifs-on">↻ Réinscrire ce téléphone</button>' : ''}${accueil ? '<button class="btn petit secondaire" data-action="notifs-plus-tard">Plus tard</button>' : ''}</div></section>`;
+    <div class="row wrap" style="gap:8px">${e === 'non' ? '<button class="btn petit" data-action="notifs-on">🔔 Activer les notifications</button>' : ''}${e === 'ok' && !accueil ? '<button class="btn petit secondaire" data-action="notifs-on">↻ Réinscrire ce téléphone</button>' : ''}</div></section>`;
 }
 function screenProfil() {
   const p = state.profil || {};
@@ -2464,7 +2472,6 @@ const actions = {
     toast(r === 'ok' ? '🔔 Notifications activées sur ce téléphone' : r === 'refuse' ? '⚠️ Notifications refusées : autorisez-les dans les réglages du navigateur' : r === 'non' ? 'Notifications pas activées' : 'Ce téléphone ne permet pas les notifications');
     render();
   }),
-  'notifs-plus-tard': () => { localStorage.setItem('bergers-notif-plus-tard', '1'); render(); },
   'part-maj': () => remplirParticipation(true),
   'part-saison': (el) => { partSaison = new Date(Number(el.dataset.y), 8, 1); remplirParticipation(); },
   'part-extraire': () => extraireParticipation(),
@@ -2539,7 +2546,7 @@ onAuthStateChanged(auth, async (user) => {
   state.profil = null;
   state.loading = true;
   if (user) {
-    try { await loadProfil(); if (state.profil && state.profil.statut === 'actif' && notifPossible() && Notification.permission === 'granted') activerNotifs(false).catch(() => {}); } catch (e) { console.error(e); state.loading = false; screenLogin('Connexion impossible : ' + (e.code || e.message)); return; }
+    try { await loadProfil(); if (state.profil && state.profil.statut === 'actif' && notifPossible() && Notification.permission === 'granted') activerNotifs(false).catch(() => {}); else if (state.profil && state.profil.statut === 'actif') setTimeout(demanderNotifs, 1200); } catch (e) { console.error(e); state.loading = false; screenLogin('Connexion impossible : ' + (e.code || e.message)); return; }
   }
   state.loading = false;
   render();
