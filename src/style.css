@@ -693,3 +693,26 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .hero-prochains { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; color: #e4eaff; }
 .hero-prochains b { color: #ffd667; }
 .hero-prochains .hp-l { opacity: .92; }
+
+/* ---------- Couleurs de l'agenda (Rémi) : entraînements verts, sorties jaunes, événements orange ---------- */
+:root { --jaune: #e8b400; --jaune-clair: #fff4bf; --jaune-txt: #6b5200; --orange: #e8742a; --orange-clair: #ffe6d4; }
+.t-sortie { background: var(--jaune-clair); color: var(--jaune-txt); }
+.event.e-sortie, .detail.e-sortie { border-top-color: var(--jaune); }
+.ev-chip.t-sortie, .rdv.t-sortie { border-left-color: var(--jaune); }
+.points i.t-sortie { background: var(--jaune); }
+.t-evenement { background: var(--orange-clair); color: #8a3b0a; }
+.event.e-evenement, .detail.e-evenement { border-top-color: var(--orange); }
+.ev-chip.t-evenement, .rdv.t-evenement { border-left-color: var(--orange); }
+.points i.t-evenement { background: var(--orange); }
+.brille.t-entrainement { box-shadow: 0 0 0 1px rgba(31, 138, 91, .35), 0 0 12px rgba(31, 138, 91, .45); animation: lueurVert 2.4s ease-in-out infinite; }
+.brille.t-sortie { box-shadow: 0 0 0 1px rgba(232, 180, 0, .45), 0 0 12px rgba(232, 180, 0, .55); animation: lueurJaune 2.4s ease-in-out infinite; }
+@keyframes lueurVert { 50% { box-shadow: 0 0 0 1px rgba(31, 138, 91, .5), 0 0 18px rgba(31, 138, 91, .7); } }
+@keyframes lueurJaune { 50% { box-shadow: 0 0 0 1px rgba(232, 180, 0, .6), 0 0 18px rgba(255, 200, 0, .8); } }
+.points i.brille.t-entrainement, .points i.brille.t-sortie { animation: pop 1.8s ease-in-out infinite; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .brille.t-entrainement, .brille.t-sortie { animation: none; } }
+.t-externe.t-entrainement { background: var(--vert-clair); color: var(--vert); }
+.t-externe.t-sortie { background: var(--jaune-clair); color: var(--jaune-txt); }
+.ev-chip.t-externe.t-entrainement, .rdv.t-externe.t-entrainement { border-left-color: var(--vert); }
+.ev-chip.t-externe.t-sortie, .rdv.t-externe.t-sortie { border-left-color: var(--jaune); }
+.points i.t-externe.t-entrainement { background: var(--vert); }
+.points i.t-externe.t-sortie { background: var(--jaune); }

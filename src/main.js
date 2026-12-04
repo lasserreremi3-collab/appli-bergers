@@ -233,8 +233,9 @@ async function loadAgendasExt(force) {
   return agendasExt;
 }
 // Entraînements et sorties scintillent partout (demande de Rémi), y compris dans les autres agendas Google.
-const brille = (e) => (e && (e.type === 'entrainement' || e.type === 'sortie' || (e.externe && /entra[iî]n|sortie/i.test(e.agenda || ''))) ? ' brille' : '');
-const extStyle = (e) => (e && e.externe ? ` style="--ext:${esc(e.couleur || '#5b8def')}"` : '');
+const genreExt = (e) => (e && e.externe ? (/entra[iî]n/i.test(e.agenda || '') ? 'entrainement' : /sortie/i.test(e.agenda || '') ? 'sortie' : '') : '');
+const brille = (e) => (e && (e.type === 'entrainement' || e.type === 'sortie') ? ' brille' : genreExt(e) ? ' brille t-' + genreExt(e) : '');
+const extStyle = (e) => (e && e.externe && !genreExt(e) ? ` style="--ext:${esc(e.couleur || '#5b8def')}"` : '');
 const libType = (e) => (e.externe ? `📅 ${esc(e.agenda)}` : `${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}`);
 function resumeExt(e) {
   const d = toDate(e.debut), fin = toDate(e.fin);
