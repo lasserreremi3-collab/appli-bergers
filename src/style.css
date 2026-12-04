@@ -945,3 +945,14 @@ img, video, iframe, table { max-width: 100%; }
 .role.r-presidente, .role.r-vice_president { --c1: #1f3fbf; --txt: #fff; background: linear-gradient(100deg, #2346c8 0%, #6f8cf0 25%, #e9eeff 50%, #f08a90 75%, #d42a35 100%); background-size: 100% 100%; animation: none; text-shadow: 0 0 2px #0b1a5c, 0 0 4px #0b1a5c, 0 1px 2px #0b1a5c; box-shadow: 0 2px 10px rgba(31, 63, 191, .35), 0 2px 10px rgba(224, 50, 60, .25), inset 0 1px 0 rgba(255, 255, 255, .5); }
 .role.r-presidente::before, .role.r-vice_president::before { color: #ffd84d; }
 .choix-role.r-presidente, .choix-role.r-vice_president { --c1: #1f3fbf; --c2: #e0323c; }
+/* Anneau du logo : couleur du rôle le plus haut, qui tourne en scintillant (le logo ne bouge pas) */
+.logo-anneau { position: relative; display: inline-flex; padding: 4px; border-radius: 50%; isolation: isolate; flex-shrink: 0; }
+.logo-anneau::before { content: ""; position: absolute; inset: 0; border-radius: 50%; z-index: -1;
+  background: conic-gradient(var(--c1), var(--c2), #fff, var(--c2), var(--c1), var(--c2), #fff, var(--c2), var(--c1));
+  animation: anneau-tourne 3.5s linear infinite; filter: drop-shadow(0 0 5px var(--c2)); }
+.logo-anneau::after { content: "✦"; position: absolute; top: -6px; right: -2px; color: #fff; font-size: 13px; text-shadow: 0 0 6px #fff; animation: etincelle 2.4s ease-in-out infinite; }
+.logo-anneau.r-presidente::before, .logo-anneau.r-vice_president::before {
+  background: conic-gradient(#2346c8, #6f8cf0, #fff, #f08a90, #d42a35, #f08a90, #fff, #6f8cf0, #2346c8); filter: drop-shadow(0 0 5px rgba(255, 255, 255, .7)); }
+.brand .logo-anneau .logo { box-shadow: none; }
+@keyframes anneau-tourne { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .logo-anneau::before { animation: none; } }

@@ -51,6 +51,8 @@ const roleBadgesCourts = (rs, petit) => {
   const grade = ROLES.find((r) => !ROLES_PRATIQUE.includes(r.id) && l.includes(r.id) && !(r.id === 'membre' && pratique.length));
   return [...(grade ? [grade.id] : []), ...pratique].map((r) => roleBadge(r, petit)).join('');
 };
+// Rôle le plus haut (pour la couleur de l'anneau autour du logo).
+const roleFort = () => { const l = roles(); const r = ROLES.find((x) => !ROLES_PRATIQUE.includes(x.id) && x.id !== 'membre' && l.includes(x.id)) || ROLES.find((x) => l.includes(x.id)); return r ? r.id : isOwner() ? 'presidente' : 'membre'; };
 const POLES = [
   { id: 'presidence', emoji: '🥇', titre: 'Présidence', detail: 'Décisions, représentation, courriers officiels', qui: 'Présidente, Vice-président', roles: ['presidente', 'vice_president'] },
   { id: 'secretariat', emoji: '🗒️', titre: 'Secrétariat', detail: 'Comptes-rendus, statuts, assemblées, convocations', qui: 'Secrétaire', roles: ['secretaire'] },
@@ -227,7 +229,7 @@ function layout(titre, contenu, { back } = {}) {
   app$.innerHTML = `
   <div class="shell">
     <aside class="drawer" aria-label="Menu">
-      <a class="brand" href="#accueil"><span class="logo"><img src="/logo.png" alt="" onerror="this.remove()">BS</span><span>Bergers<br>du Seignanx</span></a>
+      <a class="brand" href="#accueil"><span class="logo-anneau r-${esc(roleFort())}"><span class="logo"><img src="/logo.png" alt="" onerror="this.remove()">BS</span></span><span>Bergers<br>du Seignanx</span></a>
       <nav class="menu">
         ${items.map((n) => `<a href="#${n.id}" class="${current === '#' + n.id ? 'on' : ''}"><span class="ico c-${n.couleur}" aria-hidden="true">${n.emoji}</span>${n.label}</a>`).join('')}
       </nav>
