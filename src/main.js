@@ -221,7 +221,8 @@ function layout(titre, contenu, { back } = {}) {
 // ---------- Données ----------
 // ---------- Autres agendas Google (copiés toutes les 5 min par scripts/sync-agendas.mjs, dans les deux sens) ----------
 const GROUPES_AGENDA = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['ca', '🏛️ CA'], ['echasses', '🦩 Danseurs échasses'], ['sol', '💃 Danseurs au sol'], ['entraineur', '🎯 Entraîneurs'], ['musicien', '🎵 Musiciens'], ['membre', '💙 Membres']];
-const voitAgenda = (a) => isPresidence() || (a.roles || []).includes('tous') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
+// « Membres » = tous les membres validés, quel que soit leur rôle (bureau, CA, danseurs… sont aussi membres de l'association).
+const voitAgenda = (a) => isPresidence() || (a.roles || []).some((r) => r === 'tous' || r === 'membre') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
 const peutModifierAgenda = (a) => !!a.modifiable && (isSecretariat() || (hasRole('entraineur') && (a.roles || []).includes('entraineur')));
 let agendasExt = { at: 0, liste: [], evts: [] };
 // Rendez-vous supprimés dans l'appli : cachés tout de suite, le temps que Google confirme (15 min max).
@@ -1603,7 +1604,7 @@ const libConv = (c, comms) => (c === 'tous' ? '👥 Tout le monde' : c.startsWit
 // Suis-je convoqué(e) à cette réunion ?
 function estConvoque(r) {
   const cs = r.convoques || [];
-  return cs.includes('tous') || (cs.includes('bureau') && isBureau()) || cs.some((c) => hasRole(c)) || cs.some((c) => c.startsWith('commission:') && mesCommissions().includes(c.slice(11)));
+  return cs.includes('tous') || cs.includes('membre') || (cs.includes('bureau') && isBureau()) || cs.some((c) => hasRole(c)) || cs.some((c) => c.startsWith('commission:') && mesCommissions().includes(c.slice(11)));
 }
 const cvCharger = () => { try { return JSON.parse(localStorage.getItem('bergers-convoc') || 'null'); } catch { return null; } };
 const cvGarder = (d) => { try { localStorage.setItem('bergers-convoc', JSON.stringify(d)); } catch { /* plein */ } };

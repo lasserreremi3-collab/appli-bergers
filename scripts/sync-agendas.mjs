@@ -46,7 +46,7 @@ export function rolesParDefaut(nom) {
   if (/\bca\b|conseil/.test(n)) return ['ca'];
   if (/entrain|repet|sortie|prestation|spectacle|danse/.test(n)) return ['echasses', 'sol', 'entraineur'];
   if (/commission/.test(n)) return ['bureau'];
-  if (/feri|vacances|holiday|anniv/.test(n)) return ['tous'];
+  if (/feri|vacances|holiday|anniv|evenement|evenements|membre|association/.test(n)) return ['tous'];
   return [];
 }
 

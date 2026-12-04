@@ -244,3 +244,13 @@ test('musiciens : ils voient et répondent seulement aux rendez-vous où l’on 
   // Seule la présidente donne le rôle.
   await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'membre'), { roles: ['membre', 'musicien'] }));
 });
+
+test('agenda « Membres » : visible par tous les membres validés, quel que soit leur rôle', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'agendasEvts', 'km'), { nom: 'Membres association', roles: ['membre'], evts: [] });
+  });
+  await assertSucceeds(getDoc(doc(as('secretaire'), 'agendasEvts', 'km')));
+  await assertSucceeds(getDoc(doc(as('danseur'), 'agendasEvts', 'km')));
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'agendasPres', 'km__g1', 'reponses', 'tresoriere'), { reponse: 'oui' }));
+  await assertFails(getDoc(doc(as('attente'), 'agendasEvts', 'km')));
+});

@@ -126,7 +126,7 @@ service cloud.firestore {
 
     // Autres agendas Google : copiés par le script de synchro ; chacun lisible par les rôles choisis par la présidente.
     function voitAgenda(roles) {
-      return isActive() && (isPresidence() || roles.hasAny(['tous']) || myRoles().hasAny(roles) || (roles.hasAny(['bureau']) && isBureau()));
+      return isActive() && (isPresidence() || roles.hasAny(['tous', 'membre']) || myRoles().hasAny(roles) || (roles.hasAny(['bureau']) && isBureau()));
     }
     match /agendasEvts/{key} {
       allow read: if voitAgenda(resource.data.roles);
