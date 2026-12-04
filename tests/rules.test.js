@@ -263,3 +263,13 @@ test('notifications : chacun inscrit ses téléphones, personne ne lit ceux des 
   await assertSucceeds(getDoc(doc(as('membre'), 'notifJetons', T)));
   await assertFails(getDoc(doc(as('membre'), 'notifsEtat', 'main')));
 });
+
+test('tâches d’organisation : le secrétariat attribue, la personne choisie avance la sienne seulement', async () => {
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'taches', 't1'), { evId: 'e9', titre: 'Réserver la salle', qui: 'membre', quiNom: 'membre', statut: 'a_faire' }));
+  await assertFails(setDoc(doc(as('membre'), 'taches', 't2'), { evId: 'e9', titre: 'X', qui: 'membre', statut: 'a_faire' }));
+  await assertSucceeds(updateDoc(doc(as('membre'), 'taches', 't1'), { statut: 'fait' }));
+  await assertFails(updateDoc(doc(as('membre'), 'taches', 't1'), { qui: 'danseur' }));
+  await assertFails(updateDoc(doc(as('danseur'), 'taches', 't1'), { statut: 'en_cours' }));
+  await assertSucceeds(getDocs(query(collection(as('membre'), 'taches'), where('qui', '==', 'membre'))));
+  await assertFails(deleteDoc(doc(as('membre'), 'taches', 't1')));
+});

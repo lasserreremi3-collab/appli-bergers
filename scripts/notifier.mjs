@@ -27,6 +27,7 @@ const a = (u, rs) => (u.roles || []).some((r) => rs.includes(r));
 export function concernes(cible, users) {
   const actifs = users.filter((u) => u.statut === 'actif');
   if (cible.genre === 'tous') return actifs;
+  if (cible.genre === 'uid') return actifs.filter((u) => u.id === cible.uid);
   if (cible.genre === 'musiciens') return actifs.filter((u) => a(u, ['musicien']));
   if (cible.genre === 'danse') return actifs.filter((u) => a(u, ['echasses', 'sol', 'entraineur', ...PRESIDENCE]));
   if (cible.genre === 'roles') {
@@ -61,7 +62,7 @@ export async function main() {
   const etatSnap = await refEtat.get();
   const init = !etatSnap.exists;
   const etat = etatSnap.exists ? etatSnap.data() : {};
-  const vus = { app: new Set(etat.app || []), reu: new Set(etat.reu || []), ext: new Set(etat.ext || []), mus: new Set(etat.mus || []) };
+  const vus = { app: new Set(etat.app || []), reu: new Set(etat.reu || []), ext: new Set(etat.ext || []), mus: new Set(etat.mus || []), tac: new Set(etat.tac || []) };
   const aEnvoyer = [];
   const futur = (d) => d && d >= maintenant;
 
@@ -105,6 +106,15 @@ export async function main() {
     if (!vus.mus.has(id)) aEnvoyer.push({ cible: { genre: 'musiciens' }, titre: '🎵 On a besoin de musiciens', corps: [v.titre || 'Rendez-vous', quand(debut, v.journee), v.lieu].filter(Boolean).join(' · '), lien: `${APPLI}/#agenda`, tag: id });
   }
 
+  // Tâches d'organisation attribuées : la personne choisie est prévenue.
+  const garderTac = new Set();
+  for (const t of (await db.collection('taches').get()).docs) {
+    const v = t.data();
+    garderTac.add(t.id);
+    if (v.statut === 'fait' || vus.tac.has(t.id) || !etat.tac) continue;
+    aEnvoyer.push({ cible: { genre: 'uid', uid: v.qui }, titre: '📋 Nouvelle tâche pour vous', corps: [v.titre, v.evTitre, v.echeance ? 'avant le ' + new Date(v.echeance + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : ''].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${v.evId}`, tag: 't-' + t.id });
+  }
+
   const stats = { nouveaux: aEnvoyer.length, envoyes: 0, perimes: 0, erreurs: 0, appareils: 0, premiereFois: init };
   // Première fois : on retient l'existant sans rien envoyer (pas de pluie de notifications).
   if (!init && aEnvoyer.length) {
@@ -126,7 +136,7 @@ export async function main() {
       }
     }
   }
-  await refEtat.set({ app: [...garderApp], reu: [...garderReu], ext: [...garderExt], mus: [...garderMus], maj: Timestamp.now() });
+  await refEtat.set({ app: [...garderApp], reu: [...garderReu], ext: [...garderExt], mus: [...garderMus], tac: [...garderTac], maj: Timestamp.now() });
   console.log('Notifications', JSON.stringify(stats));
 }
 if (process.argv[1] && process.argv[1].endsWith('notifier.mjs')) main().catch((e) => { console.log('Notifications : échec', e && e.code ? e.code : ''); process.exit(1); });

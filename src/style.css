@@ -828,3 +828,20 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .theme-paques .hero { background: linear-gradient(135deg, #8fd3c7, #6aa9e0 55%, #b89be8); }
 .theme-ete .hero { background: linear-gradient(135deg, #ffb347, #f08a24 45%, #2f86c6); }
 .theme-halloween .hero { background: linear-gradient(135deg, #f08a24, #6b3fa0 60%, #2b1a45); }
+
+/* Tâches de l'organisation */
+.orga { gap: 8px; }
+.orga-tache { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px dashed #d3e5f1; }
+.orga-tache.st-fait b { text-decoration: line-through; color: var(--gris); }
+.orga-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+.champ.petit { padding: 4px 8px; font-size: 13px; min-height: 32px; }
+.orga-form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.retard { color: var(--rouge); font-weight: 800; }
+.saison-noel span.boule { border-radius: 50%; background: #fff; box-shadow: 0 0 6px 1px rgba(255, 255, 255, .9), 0 0 2px rgba(120, 170, 220, .8); filter: blur(.4px); animation-name: neige; }
+@keyframes neige {
+  0% { transform: translate3d(0, -20px, 0); }
+  25% { transform: translate3d(calc(var(--derive) * .5), 26vh, 0); }
+  50% { transform: translate3d(calc(var(--derive) * -.3), 52vh, 0); }
+  75% { transform: translate3d(var(--derive), 78vh, 0); }
+  100% { transform: translate3d(0, 105vh, 0); }
+}

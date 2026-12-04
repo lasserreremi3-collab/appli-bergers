@@ -492,6 +492,7 @@ async function screenAccueil() {
   // Réunions : le bureau les voit toutes ; chacun voit celles où il est convoqué, et peut répondre depuis l'accueil.
   const toutesReu = (await getDocs(query(collection(db, 'reunions'), orderBy('debut'))).catch(() => ({ docs: [] }))).docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => toDate(x.debut) >= now);
   const mesConvocs = toutesReu.filter(estConvoque);
+  const mesTachesOrga = (await getDocs(query(collection(db, 'taches'), where('qui', '==', state.user.uid))).catch(() => ({ docs: [] }))).docs.map((d) => ({ id: d.id, ...d.data() })).filter((t) => t.statut !== 'fait').sort((a, b) => String(a.echeance || '9').localeCompare(String(b.echeance || '9')));
   const mesRepReu = {};
   await Promise.all(mesConvocs.slice(0, 6).map(async (r) => { const x = await getDoc(doc(db, 'reunions', r.id, 'reponses', state.user.uid)).catch(() => null); if (x && x.exists()) mesRepReu[r.id] = x.data().vient; }));
   resumes.reunionsParId = Object.fromEntries(toutesReu.map((r) => [r.id, r]));
@@ -558,6 +559,7 @@ async function screenAccueil() {
     ${state.profil && state.profil.statut === 'actif' ? carteNotifs(true) : ''}
     ${isPresidence() ? '<button class="raccourci-unique" data-action="ajout-rapide"><span aria-hidden="true">➕</span> J’ajoute un entraînement, un événement ou une réunion</button>' : ''}
     ${extra}
+    ${mesTachesOrga.length ? `<section class="bloc"><h3 class="bloc-titre">📋 Mes tâches à faire</h3><div class="liste">${mesTachesOrga.slice(0, 8).map((t) => `<a class="item" href="#evenement/${esc(t.evId)}"><div class="grow"><b>${esc(t.titre)}</b><div class="muted">${esc(t.evTitre || '')}${t.echeance ? ' · avant le ' + esc(fmtDate(new Date(t.echeance + 'T12:00:00'))) : ''} · ${libStatut(t.statut)}</div></div><span class="fleche">→</span></a>`).join('')}</div></section>` : ''}
     ${mesConvocs.length ? `<section class="bloc convocs-accueil"><h3 class="bloc-titre">📨 Vous êtes convoqué(e)</h3>${mesConvocs.slice(0, 6).map((r) => { const dd = toDate(r.debut), v = mesRepReu[r.id];
       return `<div class="convoc-ligne"><div class="date t-reunion"><b>${dd.getDate()}</b><small>${fmtMois(dd)}</small></div><div class="grow"><b>${esc(r.titre)}</b><span class="muted">${esc(fmtDate(dd))}, ${fmtHeure(dd)}${r.lieu ? ' · ' + esc(r.lieu) : ''}</span>
         <div class="row wrap"><button class="btn petit rep-oui ${v === true ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="1">✅ Je viens</button><button class="btn petit rep-non ${v === false ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="0">❌ Je ne viens pas</button>${r.lettre ? `<button class="btn petit secondaire" data-action="voir-lettre" data-id="${esc(r.id)}">📄 La lettre</button>` : ''}</div></div></div>`; }).join('')}</section>` : ''}
@@ -771,7 +773,53 @@ async function screenEvenement(id) {
           <button class="btn petit ${moi ? 'on' : 'secondaire'}" data-action="tache" data-id="${esc(id)}" data-i="${i}" ${plein ? 'disabled' : ''}>${moi ? '✓ Inscrit' : plein ? 'Complet' : '✋ Je m’inscris'}</button></div>`;
       }).join('')}
     </div>` : ''}
+    <div id="orga-zone"></div>
   `, { back: true });
+  remplirOrga(e);
+}
+// ---------- Tâches d'organisation des rendez-vous (comme dans Folk'ondres, demande de Rémi) ----------
+// Collection taches : { evId, evTitre, evDebut, titre, qui, quiNom, echeance, statut, note }. Le secrétariat et la présidence
+// créent et attribuent ; la personne choisie fait avancer sa tâche (à faire → en cours → fait) et reçoit une notification.
+const STATUTS = [['a_faire', '⏳ À faire'], ['en_cours', '🔧 En cours'], ['fait', '✅ Fait']];
+const libStatut = (s) => (STATUTS.find((x) => x[0] === s) || STATUTS[0])[1];
+async function remplirOrga(e) {
+  const box = document.getElementById('orga-zone');
+  if (!box) return;
+  const peut = isSecretariat();
+  const [sn, membres] = await Promise.all([getDocs(query(collection(db, 'taches'), where('evId', '==', e.id))).catch(() => ({ docs: [] })), peut ? loadMembres().catch(() => []) : []]);
+  const l = sn.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.echeance || '9').localeCompare(String(b.echeance || '9')) || String(a.titre).localeCompare(String(b.titre)));
+  if (!l.length && !peut) return;
+  membres.sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
+  const faites = l.filter((t) => t.statut === 'fait').length;
+  const b2 = document.getElementById('orga-zone');
+  if (!b2) return;
+  b2.innerHTML = `<div class="card orga"><div class="row between"><strong class="card-titre">📋 Tâches de l’organisation</strong>${l.length ? `<span class="chip-nom">${faites} / ${l.length} faites</span>` : ''}</div>
+    ${l.length ? `<div class="bar"><div style="width:${Math.round((faites / l.length) * 100)}%"></div></div>` : ''}
+    ${l.map((t) => { const moi = t.qui === state.user.uid, retard = t.echeance && t.statut !== 'fait' && t.echeance < isoJour(new Date());
+      return `<div class="orga-tache st-${esc(t.statut || 'a_faire')}"><div class="grow"><b>${esc(t.titre)}</b><div class="muted">👤 ${esc(t.quiNom || 'Personne')}${moi ? ' (vous)' : ''}${t.echeance ? ` · 📅 ${retard ? '<span class="retard">' : ''}avant le ${esc(fmtDate(new Date(t.echeance + 'T12:00:00')))}${retard ? '</span>' : ''}` : ''}</div>${t.note ? `<div class="muted">📝 ${esc(t.note)}</div>` : ''}</div>
+        <div class="orga-actions">${moi || peut ? `<select class="champ petit" data-orga-statut="${esc(t.id)}" aria-label="Avancement">${STATUTS.map(([k, v]) => `<option value="${k}" ${t.statut === k ? 'selected' : ''}>${v}</option>`).join('')}</select>` : `<span class="chip-nom">${libStatut(t.statut)}</span>`}${peut ? `<button class="nav-btn" type="button" data-orga-suppr="${esc(t.id)}" aria-label="Supprimer la tâche">✕</button>` : ''}</div></div>`; }).join('') || '<p class="muted" style="margin:0">Aucune tâche pour l’instant.</p>'}
+    ${peut ? `<form id="form-orga" class="orga-form"><input class="champ" name="titre" required maxlength="140" placeholder="Nouvelle tâche (ex. Réserver la salle)">
+      <div class="grid2"><select class="champ" name="qui" required><option value="">👤 Attribuer à…</option>${membres.map((m) => `<option value="${esc(m.id)}">${esc(m.nom)}</option>`).join('')}</select><input class="champ" type="date" name="echeance" aria-label="À faire avant le"></div>
+      <input class="champ" name="note" maxlength="300" placeholder="Précision (facultatif)">
+      <button class="btn petit" type="submit">➕ Ajouter et prévenir la personne</button></form>` : ''}</div>`;
+  const f = document.getElementById('form-orga');
+  if (f) f.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const v = Object.fromEntries(new FormData(f).entries());
+    const m = membres.find((x) => x.id === v.qui);
+    if (!v.titre.trim() || !m) return;
+    safe(async () => {
+      await addDoc(collection(db, 'taches'), { evId: e.id, evTitre: e.titre || '', evDebut: e.debut || null, titre: v.titre.trim(), qui: m.id, quiNom: m.nom || '', echeance: v.echeance || '', note: (v.note || '').trim(), statut: 'a_faire', creePar: (state.profil && state.profil.nom) || '', creeLe: serverTimestamp() });
+      toast(`📋 Tâche attribuée à ${m.nom} : notification d’ici 5 minutes`);
+      remplirOrga(e);
+    });
+  });
+  b2.querySelectorAll('[data-orga-statut]').forEach((sel) => sel.addEventListener('change', () => safe(async () => {
+    await updateDoc(doc(db, 'taches', sel.dataset.orgaStatut), { statut: sel.value, majLe: serverTimestamp() });
+    if (sel.value === 'fait') confettis(sel);
+    remplirOrga(e);
+  })));
+  b2.querySelectorAll('[data-orga-suppr]').forEach((bt) => bt.addEventListener('click', () => { if (confirm('Supprimer cette tâche ?')) safe(async () => { await deleteDoc(doc(db, 'taches', bt.dataset.orgaSuppr)); remplirOrga(e); }); }));
 }
 
 async function screenEditer(id) {
@@ -2517,7 +2565,7 @@ function datePaques(y) {
   return new Date(y, mois - 1, jour);
 }
 const THEMES = {
-  noel: { motifs: ['❄', '❅', '❆', '❄'], neige: true, message: '🎄 Joyeuses fêtes !' },
+  noel: { motifs: [], neige: true, message: '🎄 Joyeuses fêtes !' },
   paques: { motifs: ['🥚', '🐣', '🌷', '🐰', '🌼'], message: '🐣 Joyeuses Pâques !' },
   ete: { motifs: ['☀️', '🌻', '🏖️', '🍉', '🌴'], message: '☀️ Bel été !' },
   halloween: { motifs: ['🎃', '🦇', '👻', '🕸️', '🍬'], message: '🎃 Joyeux Halloween !' }
@@ -2540,12 +2588,16 @@ function appliquerTheme() {
   if (!t || document.querySelector('.saison')) return;
   const th = THEMES[t], calque = document.createElement('div');
   calque.className = 'saison saison-' + t; calque.dataset.t = t; calque.setAttribute('aria-hidden', 'true');
-  const n = th.neige ? 34 : 16;
+  const n = th.neige ? 90 : 16;
   for (let i = 0; i < n; i++) {
     const s = document.createElement('span');
-    s.textContent = th.motifs[i % th.motifs.length];
+    if (th.neige) {
+      // De la vraie neige : de petites boules blanches, floues et de tailles variées (demande de Rémi).
+      const t = (2 + Math.random() * 6).toFixed(1) + 'px';
+      s.className = 'boule'; s.style.width = t; s.style.height = t;
+    } else s.textContent = th.motifs[i % th.motifs.length];
     s.style.left = (Math.random() * 100).toFixed(1) + 'vw';
-    s.style.fontSize = (th.neige ? 10 + Math.random() * 14 : 14 + Math.random() * 12).toFixed(0) + 'px';
+    if (!th.neige) s.style.fontSize = (14 + Math.random() * 12).toFixed(0) + 'px';
     s.style.animationDuration = (th.neige ? 9 + Math.random() * 10 : 12 + Math.random() * 12).toFixed(1) + 's';
     s.style.animationDelay = (-Math.random() * 20).toFixed(1) + 's';
     s.style.setProperty('--derive', ((Math.random() - 0.5) * 80).toFixed(0) + 'px');
