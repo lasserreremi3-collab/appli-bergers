@@ -146,7 +146,6 @@ async function safe(fn) {
 const NAV = [
   { id: 'accueil', label: 'Accueil', emoji: '🏠', couleur: 'bleu' },
   { id: 'agenda', label: 'Agenda', emoji: '🗓️', couleur: 'rouge' },
-  { id: 'membres', label: 'Membres', emoji: '👥', couleur: 'vert', voir: () => voitTout() },
   { id: 'entraineur', label: 'Entraîneur', emoji: '🎯', couleur: 'rouge', voir: () => isEntraineur() },
   { id: 'commissions', label: 'Commissions', emoji: '🧩', couleur: 'violet', voir: () => voitCommissions() },
   { id: 'bureau', label: 'Espace Bureau', emoji: '🗂️', couleur: 'or', voir: () => isBureau() },
@@ -187,7 +186,7 @@ function layout(titre, contenu, { back } = {}) {
         ${items.map((n) => `<a href="#${n.id}" class="${current === '#' + n.id ? 'on' : ''}"><span class="ico c-${n.couleur}" aria-hidden="true">${n.emoji}</span>${n.label}</a>`).join('')}
       </nav>
       <div class="drawer-roles">${roleBadges(roles(), true) || (isOwner() ? '<span class="role r-presidente petit"><i>🔑</i>Administrateur</span>' : '')}</div>
-      <button class="lien-deco" data-action="logout">Se déconnecter</button>
+      <div class="drawer-bas">${isPresidence() ? `<a href="#membres" class="lien-membres ${current === '#membres' ? 'on' : ''}"><span aria-hidden="true">👥</span> Membres</a>` : ''}<button class="lien-deco" data-action="logout">Se déconnecter</button></div>
     </aside>
     <div class="voile" data-action="menu"></div>
     <div class="page">
@@ -594,7 +593,7 @@ async function screenEditer(id) {
 }
 
 async function screenMembres() {
-  if (!voitTout()) { location.hash = '#accueil'; return; }
+  if (!isPresidence()) { location.hash = '#accueil'; return; }
   const membres = await loadMembres();
   let demandes = [];
   if (isPresidente()) {

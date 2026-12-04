@@ -87,6 +87,9 @@ main { flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 16px 14
 .menu a:hover { background: rgba(255, 255, 255, .1); transform: translateX(3px); }
 .menu a.on { background: #fff; color: var(--bleu); }
 .drawer-roles { display: flex; flex-wrap: wrap; gap: 5px; padding: 16px 6px 6px; margin-top: auto; }
+.drawer-bas { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.lien-membres { color: #fff; font-weight: 800; text-decoration: none; padding: 8px 12px; border-radius: 999px; background: rgba(255,255,255,.14); }
+.lien-membres:hover, .lien-membres.on { background: rgba(255,255,255,.28); }
 .lien-deco { background: none; border: 0; color: #cdd8fa; font-weight: 700; text-align: left; padding: 10px 8px; cursor: pointer; text-decoration: underline; }
 
 /* En-tête de page, façon Folk'ondres */
