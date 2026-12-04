@@ -113,6 +113,11 @@ export async function synchroniser() {
   const stats = { importes: 0, envoyes: 0, versAppli: 0, versGoogle: 0, supprAppli: 0, supprGoogle: 0 };
 
   const google = await listerGoogle(timeMin, timeMax);
+  // Sans le droit de modifier l'agenda, Google ne donne que les créneaux (sans titre) : on s'arrête.
+  const sansDetails = google.length > 0 && google.every((g) => !g.summary && !g.location && !g.description);
+  if (sansDetails) {
+    throw new Error('Google ne donne que les disponibilités : partagez l’agenda des Bergers avec le compte de service, droit « Apporter des modifications aux événements ».');
+  }
   const snap = await db.collection('evenements').get();
   const appli = snap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
   const parId = new Map(appli.map((e) => [e.id, e]));
@@ -141,7 +146,8 @@ export async function synchroniser() {
       continue;
     }
     vus.add(e.id);
-    const googleChange = !!e.gMaj && g.updated !== e.gMaj;
+    const reparer = e.titre === 'Sans titre' && !!g.summary;
+    const googleChange = reparer || (!!e.gMaj && g.updated !== e.gMaj);
     const appliChange = !e.gMaj || !e.gSyncLe || (e.modifieLe && e.modifieLe.toMillis() > e.gSyncLe.toMillis() + 1500);
     if (googleChange) {
       // Modifié dans Google Agenda : la modification revient dans l'appli.
