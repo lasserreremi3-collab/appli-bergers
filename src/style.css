@@ -565,8 +565,10 @@ button.tile { border: 1px solid #efe6d3; font: inherit; text-align: left; cursor
 .chip.peut:not(.on) { border-style: dashed; }
 .fiche-print { display: none; }
 @media print {
-  body { background: #fff !important; }
+  html, body { background: #fff !important; background-image: none !important; }
   body > *:not(.fiche-print) { display: none !important; }
+  .fiche-print h2 { break-after: avoid; }
+  .fiche-print section.fp-pres { break-inside: avoid; }
   .fiche-print { display: block; color: #111; font-size: 12pt; font-family: Nunito, Arial, sans-serif; }
   .fiche-print header { display: flex; gap: 14px; align-items: center; border-bottom: 3px solid #1b3a9c; padding-bottom: 10px; margin-bottom: 12px; }
   .fiche-print header img { width: 64px; height: 64px; object-fit: contain; }
