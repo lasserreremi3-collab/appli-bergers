@@ -1679,7 +1679,7 @@ async function screenContrats() {
         <div class="cv-actions">
           <button class="btn" type="submit">💾 Enregistrer dans le Drive</button>
           <button class="btn secondaire" type="button" id="ct-print">🖨️ Télécharger / imprimer en PDF</button>
-          <button class="btn secondaire petit" type="button" id="ct-raz">＋ Nouveau contrat</button>
+          <button class="btn secondaire" type="button" id="ct-raz">↺ Réinitialiser</button>
         </div>
       </form>
       <section class="bloc cv-apercu"><h3 class="bloc-titre">👀 Aperçu du contrat</h3><div id="ct-prev"></div></section>
@@ -1698,7 +1698,7 @@ async function screenContrats() {
   f.addEventListener('input', (ev) => { const k = ev.target.dataset.ct; if (k) { d[k] = ev.target.value; maj(); } });
   f.addEventListener('change', (ev) => { if (ev.target.id === 'ct-signer') { d.signer = ev.target.checked; maj(); } });
   document.getElementById('ct-print').addEventListener('click', () => ctImprimer(d, a));
-  document.getElementById('ct-raz').addEventListener('click', () => { if (confirm('Commencer un nouveau contrat ? Le formulaire sera vidé.')) { ctBrouillon = ctDefaut(); ctGarder(ctBrouillon); render(); } });
+  document.getElementById('ct-raz').addEventListener('click', () => { if (confirm('Réinitialiser ? Le formulaire sera vidé pour un nouveau contrat (les contrats déjà enregistrés ne bougent pas).')) { ctBrouillon = ctDefaut(); ctGarder(ctBrouillon); render(); } });
   f.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const err = f.querySelector('.erreur');
