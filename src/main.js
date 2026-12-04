@@ -237,8 +237,10 @@ async function loadAgendasExt(force) {
   return agendasExt;
 }
 // Entraînements et sorties scintillent partout (demande de Rémi), y compris dans les autres agendas Google.
-const genreExt = (e) => (e && e.externe ? (/entra[iî]n/i.test(e.agenda || '') ? 'entrainement' : /sortie/i.test(e.agenda || '') ? 'sortie' : '') : '');
-const brille = (e) => (e && (e.type === 'entrainement' || e.type === 'sortie') ? ' brille' : genreExt(e) ? ' brille t-' + genreExt(e) : '');
+// Type déduit du nom d'un agenda relié (« Entraînements », « Sorties Bergers », « Évènements Bergers »…).
+const genreNom = (n) => (/entra[iî]n/i.test(n || '') ? 'entrainement' : /sortie/i.test(n || '') ? 'sortie' : /[ée]v[èéeê]nement/i.test(n || '') ? 'evenement' : '');
+const genreExt = (e) => (e && e.externe ? genreNom(e.agenda) : '');
+const brille = (e) => (e && (e.type === 'entrainement' || e.type === 'sortie') ? ' brille' : ['entrainement', 'sortie'].includes(genreExt(e)) ? ' brille t-' + genreExt(e) : genreExt(e) ? ' t-' + genreExt(e) : '');
 const extStyle = (e) => (e && e.externe && !genreExt(e) ? ` style="--ext:${esc(e.couleur || '#5b8def')}"` : '');
 const libType = (e) => (e.externe ? `📅 ${esc(e.agenda)}` : `${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}`);
 function resumeExt(e) {
@@ -629,7 +631,8 @@ async function screenAgenda() {
   }
 
   const chips = [['tout', 'Tout'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['evenement', '🎉 Événements'], ];
-  const chipsAgendas = agendasExt.liste.map((a) => `<button class="leg leg-ag ${agendaFiltre === 'ag:' + a.key ? 'on' : ''}" style="--ext:${esc(a.couleur || '#5b8def')}" data-action="filtre" data-id="ag:${esc(a.key)}">📅 ${esc(a.nom)}</button>`).join('');
+  // Les agendas Sorties / Entraînements / Événements sont rangés sous les boutons de type : pas de doublon.
+  const chipsAgendas = agendasExt.liste.filter((a) => !genreNom(a.nom)).map((a) => `<button class="leg leg-ag ${agendaFiltre === 'ag:' + a.key ? 'on' : ''}" style="--ext:${esc(a.couleur || '#5b8def')}" data-action="filtre" data-id="ag:${esc(a.key)}">📅 ${esc(a.nom)}</button>`).join('');
   const reglages = await reglagesAgendas();
   // Résumé du mois affiché, lisible d'un coup d'œil (pour tout le monde).
   const mRef = agendaVue === 'liste' ? auj : agendaRef;

@@ -746,3 +746,6 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .rm-h { font-size: 12.5px; font-weight: 800; color: var(--bleu); flex-shrink: 0; }
 .leg.leg-ag { background: color-mix(in srgb, var(--ext) 15%, #fff); color: color-mix(in srgb, var(--ext) 70%, #000); }
 .leg.leg-ag.on { border-color: var(--ext); }
+.t-externe.t-evenement { background: var(--orange-clair); color: #8a3b0a; }
+.ev-chip.t-externe.t-evenement, .rdv.t-externe.t-evenement { border-left-color: var(--orange); }
+.points i.t-externe.t-evenement, .rm-pt.t-externe.t-evenement { background: var(--orange); }
