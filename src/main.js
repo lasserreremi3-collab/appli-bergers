@@ -7,6 +7,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc,
   collection, getDocs, query, where, orderBy, limit, onSnapshot, Timestamp, serverTimestamp
 } from 'firebase/firestore';
+import { getMessaging, getToken, isSupported as messagingPossible } from 'firebase/messaging';
 import { firebaseConfig, OWNER_EMAIL } from './config.js';
 
 // ---------- Firebase ----------
@@ -553,6 +554,7 @@ async function screenAccueil() {
       </div>
       <img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx">
     </section>
+    ${state.profil && state.profil.statut === 'actif' ? carteNotifs(true) : ''}
     ${isPresidence() ? '<button class="raccourci-unique" data-action="ajout-rapide"><span aria-hidden="true">➕</span> J’ajoute un entraînement, un événement ou une réunion</button>' : ''}
     ${extra}
     ${mesConvocs.length ? `<section class="bloc convocs-accueil"><h3 class="bloc-titre">📨 Vous êtes convoqué(e)</h3>${mesConvocs.slice(0, 6).map((r) => { const dd = toDate(r.debut), v = mesRepReu[r.id];
@@ -2282,6 +2284,41 @@ async function screenCotisations() {
   })));
 }
 
+// ---------- Notifications sur téléphone (Firebase Cloud Messaging, gratuit) ----------
+// Le téléphone s'inscrit ici ; la synchro (scripts/notifier.mjs) envoie une notification à chaque nouveau rendez-vous.
+const notifPossible = () => 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+const estIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const estInstallee = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const notifEtat = () => (!notifPossible() ? (estIOS() && !estInstallee() ? 'ios' : 'impossible') : Notification.permission === 'granted' && localStorage.getItem('bergers-notif') ? 'ok' : Notification.permission === 'denied' ? 'refuse' : 'non');
+async function activerNotifs(demander) {
+  if (useEmulators || !notifPossible() || !(await messagingPossible().catch(() => false))) return 'impossible';
+  if (Notification.permission === 'denied') return 'refuse';
+  if (Notification.permission !== 'granted') {
+    if (!demander) return 'non';
+    const r = await Notification.requestPermission();
+    if (r !== 'granted') return r === 'denied' ? 'refuse' : 'non';
+  }
+  const reg = await navigator.serviceWorker.register('/sw.js');
+  await navigator.serviceWorker.ready;
+  const t = await getToken(getMessaging(app), { serviceWorkerRegistration: reg });
+  if (!t) return 'impossible';
+  await setDoc(doc(db, 'notifJetons', t), { uid: state.user.uid, jeton: t, le: serverTimestamp(), appareil: navigator.userAgent.slice(0, 120) });
+  localStorage.setItem('bergers-notif', t);
+  return 'ok';
+}
+function carteNotifs(accueil) {
+  const e = notifEtat();
+  if (accueil && (e === 'ok' || e === 'impossible' || localStorage.getItem('bergers-notif-plus-tard') === '1')) return '';
+  const txt = {
+    ok: '✅ Ce téléphone reçoit une notification à chaque nouveau rendez-vous qui vous concerne.',
+    non: 'Recevez une notification sur ce téléphone à chaque nouvelle sortie, entraînement, événement ou convocation qui vous concerne, même appli fermée.',
+    refuse: '⚠️ Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur (cadenas à côté de l’adresse), puis revenez ici.',
+    ios: 'Sur iPhone : touchez <b>Partager</b> puis <b>« Sur l’écran d’accueil »</b>, ouvrez l’appli depuis la nouvelle icône, et activez les notifications ici.',
+    impossible: 'Ce navigateur ne permet pas les notifications.'
+  }[e];
+  return `<section class="bloc carte-notifs"><h3 class="bloc-titre">🔔 Notifications</h3><p style="margin:0">${txt}</p>
+    <div class="row wrap" style="gap:8px">${e === 'non' ? '<button class="btn petit" data-action="notifs-on">🔔 Activer les notifications</button>' : ''}${e === 'ok' && !accueil ? '<button class="btn petit secondaire" data-action="notifs-on">↻ Réinscrire ce téléphone</button>' : ''}${accueil ? '<button class="btn petit secondaire" data-action="notifs-plus-tard">Plus tard</button>' : ''}</div></section>`;
+}
 function screenProfil() {
   const p = state.profil || {};
   layout('Profil', `
@@ -2297,6 +2334,7 @@ function screenProfil() {
       <label class="field">Téléphone<input name="telephone" type="tel" maxlength="20" value="${esc(p.telephone || '')}"></label>
       <button class="btn" type="submit">Enregistrer</button>
     </form>
+    ${carteNotifs(false)}
     <button class="btn danger" data-action="logout">Se déconnecter</button>
   `);
   document.getElementById('form-profil').addEventListener('submit', (ev) => {
@@ -2421,6 +2459,12 @@ const actions = {
     await setDoc(doc(db, 'reunions', el.dataset.id, 'reponses', state.user.uid), { vient: el.dataset.v === '1', nom: state.profil ? state.profil.nom : '' });
     render();
   }),
+  'notifs-on': () => safe(async () => {
+    const r = await activerNotifs(true);
+    toast(r === 'ok' ? '🔔 Notifications activées sur ce téléphone' : r === 'refuse' ? '⚠️ Notifications refusées : autorisez-les dans les réglages du navigateur' : r === 'non' ? 'Notifications pas activées' : 'Ce téléphone ne permet pas les notifications');
+    render();
+  }),
+  'notifs-plus-tard': () => { localStorage.setItem('bergers-notif-plus-tard', '1'); render(); },
   'part-maj': () => remplirParticipation(true),
   'part-saison': (el) => { partSaison = new Date(Number(el.dataset.y), 8, 1); remplirParticipation(); },
   'part-extraire': () => extraireParticipation(),
@@ -2495,7 +2539,7 @@ onAuthStateChanged(auth, async (user) => {
   state.profil = null;
   state.loading = true;
   if (user) {
-    try { await loadProfil(); } catch (e) { console.error(e); state.loading = false; screenLogin('Connexion impossible : ' + (e.code || e.message)); return; }
+    try { await loadProfil(); if (state.profil && state.profil.statut === 'actif' && notifPossible() && Notification.permission === 'granted') activerNotifs(false).catch(() => {}); } catch (e) { console.error(e); state.loading = false; screenLogin('Connexion impossible : ' + (e.code || e.message)); return; }
   }
   state.loading = false;
   render();

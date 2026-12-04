@@ -167,6 +167,14 @@ service cloud.firestore {
         && (isSecretariat() || (hasRole('entraineur') && get(/databases/$(database)/documents/agendasEvts/$(request.resource.data.key)).data.roles.hasAny(['entraineur'])));
     }
 
+    // Téléphones inscrits aux notifications : chacun inscrit les siens ; la synchro (compte de service) les lit.
+    match /notifJetons/{t} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create, update: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.jeton == t
+        && request.resource.data.keys().hasOnly(['uid', 'jeton', 'le', 'appareil']) && t.size() < 400;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // Contrats de prestation et coordonnées de l'association : présidence seulement.
     // Le PDF est rangé dans le Drive par un script Google de la Gmail des Bergers (accès propriétaire, hors règles).
     match /contrats/{id} {

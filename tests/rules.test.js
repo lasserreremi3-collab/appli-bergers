@@ -254,3 +254,12 @@ test('agenda « Membres » : visible par tous les membres validés, quel que soi
   await assertSucceeds(setDoc(doc(as('tresoriere'), 'agendasPres', 'km__g1', 'reponses', 'tresoriere'), { reponse: 'oui' }));
   await assertFails(getDoc(doc(as('attente'), 'agendasEvts', 'km')));
 });
+
+test('notifications : chacun inscrit ses téléphones, personne ne lit ceux des autres', async () => {
+  const T = 'jeton-de-test-123';
+  await assertSucceeds(setDoc(doc(as('membre'), 'notifJetons', T), { uid: 'membre', jeton: T, le: 1, appareil: 'x' }));
+  await assertFails(setDoc(doc(as('membre'), 'notifJetons', 'autre'), { uid: 'danseur', jeton: 'autre', le: 1 }));
+  await assertFails(getDoc(doc(as('danseur'), 'notifJetons', T)));
+  await assertSucceeds(getDoc(doc(as('membre'), 'notifJetons', T)));
+  await assertFails(getDoc(doc(as('membre'), 'notifsEtat', 'main')));
+});

@@ -1,0 +1,132 @@
+// Notifications sur téléphone (Firebase Cloud Messaging, gratuit) : à chaque nouveau rendez-vous
+// (sortie, entraînement, événement, convocation, rendez-vous d'un autre agenda Google, besoin de musiciens),
+// les personnes concernées reçoivent une notification, même appli fermée.
+// Tourne dans la synchro toutes les 5 minutes. Dépôt public : le journal n'affiche que des nombres.
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { GoogleAuth } from 'google-auth-library';
+
+const PROJECT = process.env.FIREBASE_PROJECT || 'bergers-du-seignanx';
+const FCM = process.env.FCM_API_BASE || `https://fcm.googleapis.com/v1/projects/${PROJECT}/messages:send`;
+const APPLI = 'https://bergers-du-seignanx.web.app';
+if (!getApps().length) initializeApp({ projectId: PROJECT });
+const db = getFirestore();
+
+let jeton = process.env.FCM_FAKE_TOKEN || null;
+async function token() {
+  if (jeton) return jeton;
+  const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/firebase.messaging'] });
+  jeton = (await (await auth.getClient()).getAccessToken()).token;
+  return jeton;
+}
+
+const BUREAU = ['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau'];
+const PRESIDENCE = ['presidente', 'vice_president'];
+const a = (u, rs) => (u.roles || []).some((r) => rs.includes(r));
+// Qui est concerné ?
+export function concernes(cible, users) {
+  const actifs = users.filter((u) => u.statut === 'actif');
+  if (cible.genre === 'tous') return actifs;
+  if (cible.genre === 'musiciens') return actifs.filter((u) => a(u, ['musicien']));
+  if (cible.genre === 'danse') return actifs.filter((u) => a(u, ['echasses', 'sol', 'entraineur', ...PRESIDENCE]));
+  if (cible.genre === 'roles') {
+    const rs = cible.roles || [];
+    if (rs.includes('tous') || rs.includes('membre')) return actifs;
+    return actifs.filter((u) => a(u, rs) || (rs.includes('bureau') && a(u, BUREAU))
+      || rs.some((c) => c.startsWith('commission:') && (u.commissions || []).includes(c.slice(11))));
+  }
+  return [];
+}
+const quand = (d, journee) => {
+  const j = d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/Paris' });
+  return journee ? j : j + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(':', 'h');
+};
+const TITRES = { sortie: '🚌 Nouvelle sortie', entrainement: '👟 Nouvel entraînement', evenement: '🎉 Nouvel événement' };
+const toD = (v) => (v && v.toDate ? v.toDate() : v ? new Date(v) : null);
+
+async function envoyer(jetonFcm, m) {
+  const r = await fetch(FCM, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + (await token()), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: { token: jetonFcm, webpush: { headers: { Urgency: 'high', TTL: '86400' }, data: { titre: m.titre, corps: m.corps, lien: m.lien, tag: m.tag } } } })
+  });
+  if (r.ok) return 'ok';
+  const j = await r.json().catch(() => ({}));
+  const code = (j.error && (j.error.details || []).map((x) => x.errorCode).find(Boolean)) || (j.error && j.error.status) || '';
+  return r.status === 404 || code === 'UNREGISTERED' || code === 'INVALID_ARGUMENT' ? 'perime' : 'erreur:' + r.status;
+}
+
+export async function main() {
+  const maintenant = new Date();
+  const refEtat = db.doc('notifsEtat/main');
+  const etatSnap = await refEtat.get();
+  const init = !etatSnap.exists;
+  const etat = etatSnap.exists ? etatSnap.data() : {};
+  const vus = { app: new Set(etat.app || []), reu: new Set(etat.reu || []), ext: new Set(etat.ext || []), mus: new Set(etat.mus || []) };
+  const aEnvoyer = [];
+  const futur = (d) => d && d >= maintenant;
+
+  // Rendez-vous de l'appli (et ceux venus de l'agenda Google principal).
+  const evs = (await db.collection('evenements').where('debut', '>=', Timestamp.fromDate(new Date(maintenant.getTime() - 86400e3))).get()).docs;
+  const garderApp = new Set(), garderMus = new Set();
+  for (const d of evs) {
+    const e = d.data(), debut = toD(e.debut);
+    if (!futur(debut)) continue;
+    garderApp.add(d.id);
+    const corps = [e.titre || 'Rendez-vous', quand(debut, e.journee), e.lieu].filter(Boolean).join(' · ');
+    const lien = `${APPLI}/#evenement/${d.id}`;
+    if (!vus.app.has(d.id)) aEnvoyer.push({ cible: { genre: e.type === 'evenement' ? 'tous' : 'danse' }, titre: TITRES[e.type] || '📅 Nouveau rendez-vous', corps, lien, tag: d.id });
+    if (e.besoinMusiciens) { garderMus.add(d.id); if (!vus.mus.has(d.id)) aEnvoyer.push({ cible: { genre: 'musiciens' }, titre: '🎵 On a besoin de musiciens', corps, lien, tag: 'm-' + d.id }); }
+  }
+  // Convocations.
+  const reus = (await db.collection('reunions').where('debut', '>=', Timestamp.fromDate(maintenant)).get()).docs;
+  const garderReu = new Set();
+  for (const d of reus) {
+    const r = d.data(), debut = toD(r.debut);
+    garderReu.add(d.id);
+    if (!vus.reu.has(d.id)) aEnvoyer.push({ cible: { genre: 'roles', roles: r.convoques || [] }, titre: '📨 Vous êtes convoqué(e)', corps: [r.titre || 'Réunion', quand(debut), r.lieu].filter(Boolean).join(' · '), lien: `${APPLI}/#accueil`, tag: 'r-' + d.id });
+  }
+  // Autres agendas Google : visibles selon les rôles choisis par la présidente.
+  const garderExt = new Set();
+  for (const c of (await db.collection('agendasEvts').get()).docs) {
+    const ag = c.data();
+    for (const x of ag.evts || []) {
+      const debut = x.j ? new Date(x.d + 'T00:00:00') : new Date(x.d);
+      if (!futur(debut)) continue;
+      const id = c.id + '~' + x.i;
+      garderExt.add(id);
+      if (!vus.ext.has(id)) aEnvoyer.push({ cible: { genre: 'roles', roles: ag.roles || [] }, titre: '📅 Nouveau · ' + (ag.nom || 'Agenda'), corps: [x.t || 'Rendez-vous', quand(debut, x.j), x.l].filter(Boolean).join(' · '), lien: `${APPLI}/#agenda`, tag: 'x-' + id });
+    }
+  }
+  for (const m of (await db.collection('musiciens').get()).docs) {
+    const v = m.data(), debut = toD(v.debut);
+    if (!futur(debut)) continue;
+    const id = 'x-' + m.id;
+    garderMus.add(id);
+    if (!vus.mus.has(id)) aEnvoyer.push({ cible: { genre: 'musiciens' }, titre: '🎵 On a besoin de musiciens', corps: [v.titre || 'Rendez-vous', quand(debut, v.journee), v.lieu].filter(Boolean).join(' · '), lien: `${APPLI}/#agenda`, tag: id });
+  }
+
+  const stats = { nouveaux: aEnvoyer.length, envoyes: 0, perimes: 0, erreurs: 0, appareils: 0, premiereFois: init };
+  // Première fois : on retient l'existant sans rien envoyer (pas de pluie de notifications).
+  if (!init && aEnvoyer.length) {
+    const users = (await db.collection('users').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+    const jetons = (await db.collection('notifJetons').get()).docs.map((d) => ({ ref: d.ref, ...d.data() }));
+    stats.appareils = jetons.length;
+    const parUid = new Map();
+    jetons.forEach((j) => { if (!parUid.has(j.uid)) parUid.set(j.uid, []); parUid.get(j.uid).push(j); });
+    const morts = new Set();
+    for (const m of aEnvoyer.slice(0, 40)) {
+      for (const u of concernes(m.cible, users)) {
+        for (const j of parUid.get(u.id) || []) {
+          if (morts.has(j.jeton)) continue;
+          const r = await envoyer(j.jeton, m).catch(() => 'erreur');
+          if (r === 'ok') stats.envoyes++;
+          else if (r === 'perime') { morts.add(j.jeton); stats.perimes++; await j.ref.delete().catch(() => {}); }
+          else stats.erreurs++;
+        }
+      }
+    }
+  }
+  await refEtat.set({ app: [...garderApp], reu: [...garderReu], ext: [...garderExt], mus: [...garderMus], maj: Timestamp.now() });
+  console.log('Notifications', JSON.stringify(stats));
+}
+if (process.argv[1] && process.argv[1].endsWith('notifier.mjs')) main().catch((e) => { console.log('Notifications : échec', e && e.code ? e.code : ''); process.exit(1); });
