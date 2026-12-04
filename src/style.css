@@ -812,3 +812,19 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .part-reglages[open] { display: flex; flex-direction: column; gap: 6px; }
 .files-grp { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .files-grp > b { font-size: 13.5px; color: var(--bleu); }
+
+/* ---------- Thèmes de saison ---------- */
+.saison { position: fixed; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; }
+.saison span { position: absolute; top: -40px; animation: chute linear infinite; will-change: transform; line-height: 1; }
+.saison-noel span { color: #fff; text-shadow: 0 0 4px rgba(120, 170, 220, .9); }
+@keyframes chute {
+  0% { transform: translate3d(0, -40px, 0) rotate(0deg); }
+  50% { transform: translate3d(var(--derive), 50vh, 0) rotate(180deg); }
+  100% { transform: translate3d(0, 105vh, 0) rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) { .saison { display: none; } }
+.msg-saison { display: inline-block; margin: 2px 0 6px; padding: 3px 12px; border-radius: 999px; background: rgba(255, 255, 255, .2); font-weight: 900; font-size: 14px; }
+.theme-noel .hero { background: linear-gradient(135deg, #2f86c6, #1d5d8f 55%, #1f6b4a); }
+.theme-paques .hero { background: linear-gradient(135deg, #8fd3c7, #6aa9e0 55%, #b89be8); }
+.theme-ete .hero { background: linear-gradient(135deg, #ffb347, #f08a24 45%, #2f86c6); }
+.theme-halloween .hero { background: linear-gradient(135deg, #f08a24, #6b3fa0 60%, #2b1a45); }

@@ -550,6 +550,7 @@ async function screenAccueil() {
         <p class="hero-date">${esc(now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
         <h2>Bonjour ${prenom} ! <span class="coucou" aria-hidden="true">👋</span></h2>
         ${prochains.length ? `<ul class="hero-prochains">${prochains.map((x) => `<li><span class="hp-l">${x.ico} ${x.lib}</span> <b>${esc(x.titre)}</b>, ${esc(fmtDate(x.d))}${x.journee ? '' : ' à ' + fmtHeure(x.d)}</li>`).join('')}</ul>` : '<p>Rien de prévu pour le moment.</p>'}
+        ${messageSaison()}
         <div class="hero-roles">${roleBadgesCourts(roles()) || (isOwner() ? '<span class="role r-presidente"><i>🔑</i>Administrateur</span>' : '')}</div>
       </div>
       <img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx">
@@ -2506,7 +2507,56 @@ document.addEventListener('click', (ev) => {
 
 // ---------- Routeur ----------
 let renderSeq = 0;
+// ---------- Thèmes de saison (demande de Rémi) ----------
+// Noël (1er déc. → 5 janv.) : neige ; Pâques (une semaine avant → une semaine après) ; été (21 juin → 31 août) ; Halloween (20 oct. → 2 nov.).
+// En dehors de ces périodes : rien. Aperçu possible avec ?theme=noel|paques|ete|halloween dans l'adresse.
+function datePaques(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mois = Math.floor((h + l - 7 * m + 114) / 31), jour = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(y, mois - 1, jour);
+}
+const THEMES = {
+  noel: { motifs: ['❄', '❅', '❆', '❄'], neige: true, message: '🎄 Joyeuses fêtes !' },
+  paques: { motifs: ['🥚', '🐣', '🌷', '🐰', '🌼'], message: '🐣 Joyeuses Pâques !' },
+  ete: { motifs: ['☀️', '🌻', '🏖️', '🍉', '🌴'], message: '☀️ Bel été !' },
+  halloween: { motifs: ['🎃', '🦇', '👻', '🕸️', '🍬'], message: '🎃 Joyeux Halloween !' }
+};
+function themeDuJour(d = new Date()) {
+  const forcé = new URLSearchParams(location.search).get('theme');
+  if (forcé && THEMES[forcé]) return forcé;
+  const m = d.getMonth(), j = d.getDate(), y = d.getFullYear();
+  if (m === 11 || (m === 0 && j <= 5)) return 'noel';
+  const p = datePaques(y), ecart = (d - p) / 86400e3;
+  if (ecart >= -7 && ecart <= 8) return 'paques';
+  if ((m === 5 && j >= 21) || m === 6 || m === 7) return 'ete';
+  if ((m === 9 && j >= 20) || (m === 10 && j <= 2)) return 'halloween';
+  return '';
+}
+function appliquerTheme() {
+  const t = themeDuJour();
+  Object.keys(THEMES).forEach((k) => document.body.classList.toggle('theme-' + k, k === t));
+  document.querySelectorAll('.saison').forEach((x) => { if (x.dataset.t !== t) x.remove(); });
+  if (!t || document.querySelector('.saison')) return;
+  const th = THEMES[t], calque = document.createElement('div');
+  calque.className = 'saison saison-' + t; calque.dataset.t = t; calque.setAttribute('aria-hidden', 'true');
+  const n = th.neige ? 34 : 16;
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('span');
+    s.textContent = th.motifs[i % th.motifs.length];
+    s.style.left = (Math.random() * 100).toFixed(1) + 'vw';
+    s.style.fontSize = (th.neige ? 10 + Math.random() * 14 : 14 + Math.random() * 12).toFixed(0) + 'px';
+    s.style.animationDuration = (th.neige ? 9 + Math.random() * 10 : 12 + Math.random() * 12).toFixed(1) + 's';
+    s.style.animationDelay = (-Math.random() * 20).toFixed(1) + 's';
+    s.style.setProperty('--derive', ((Math.random() - 0.5) * 80).toFixed(0) + 'px');
+    s.style.opacity = (th.neige ? 0.55 + Math.random() * 0.4 : 0.5 + Math.random() * 0.35).toFixed(2);
+    calque.appendChild(s);
+  }
+  document.body.appendChild(calque);
+}
+const messageSaison = () => { const t = themeDuJour(); return t ? `<span class="msg-saison">${THEMES[t].message}</span>` : ''; };
 async function render() {
+  appliquerTheme();
   const seq = ++renderSeq;
   if (state.loading) return;
   if (!state.user) { screenLogin(); return; }
