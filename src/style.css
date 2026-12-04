@@ -808,3 +808,5 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .part-reglages { margin-top: 10px; }
 .part-reglages summary { cursor: pointer; font-weight: 800; color: var(--gris); }
 .part-reglages[open] { display: flex; flex-direction: column; gap: 6px; }
+.files-grp { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.files-grp > b { font-size: 13.5px; color: var(--bleu); }
