@@ -115,7 +115,7 @@ function neige() {
 }
 
 function pageHead(surtitre, emoji, titre, texte, extra = '') {
-  return `<section class="page-head"><span class="surtitre">${esc(surtitre)}</span><h2><span class="emoji" aria-hidden="true">${emoji}</span>${esc(titre)}</h2>${texte ? `<p>${texte}</p>` : ''}${extra}</section>`;
+  return `<section class="module-tete"><span class="surtitre">${esc(surtitre)}</span><h2>${esc(titre)} <span class="emoji" aria-hidden="true">${emoji}</span></h2>${texte ? `<p>${texte}</p>` : ''}${extra}</section>`;
 }
 
 function layout(titre, contenu, { back } = {}) {
@@ -264,32 +264,125 @@ async function screenAccueil() {
 
 let agendaFiltre = 'tout';
 let agendaPasses = false;
+let agendaVue = localStorage.getItem('agendaVue') || 'semaine';
+let agendaRef = new Date();
+let agendaJour = null;
+const debutJour = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const memeJour = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const lundi = (d) => { const x = debutJour(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const plusJours = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+// Un événement est dans la journée s'il commence ce jour-là ou s'il s'étend dessus.
+function evtsDuJour(evts, jour) {
+  const j0 = debutJour(jour).getTime(), j1 = j0 + 86400e3;
+  return evts.filter((e) => {
+    const d = toDate(e.debut); if (!d) return false;
+    const f = toDate(e.fin);
+    const fin = f && f > d ? f.getTime() : d.getTime() + 1;
+    return d.getTime() < j1 && fin > j0;
+  }).sort((a, b) => toDate(a.debut) - toDate(b.debut));
+}
+const surPlusieursJours = (e) => { const d = toDate(e.debut), f = toDate(e.fin); return !!(f && d && !memeJour(d, f) && f - d > 3600e3); };
+function chipEvt(e, mine, compact) {
+  const d = toDate(e.debut);
+  const long = surPlusieursJours(e);
+  const heure = e.journee || long ? '' : fmtHeure(d);
+  const attente = dancerCat() && (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 && !mine;
+  const ok = mine && mine.reponse === 'oui';
+  return `<button class="ev-chip t-${esc(e.type)}${long ? ' bandeau' : ''}" data-action="open-event" data-id="${esc(e.id)}" title="${esc(e.titre)}">
+    ${heure ? `<span class="h">${heure}</span>` : ''}<span class="t">${attente ? '✋ ' : ok ? '✅ ' : ''}${esc(e.titre)}</span>${!compact && e.lieu ? `<span class="l">📍 ${esc(e.lieu)}</span>` : ''}
+  </button>`;
+}
+
 async function screenAgenda() {
-  const events = await loadEvents();
+  const tous = (await loadEvents()).filter((e) => agendaFiltre === 'tout' || e.type === agendaFiltre);
+  const auj = new Date();
+  let debut, fin, titre;
+  if (agendaVue === 'mois') {
+    const m0 = new Date(agendaRef.getFullYear(), agendaRef.getMonth(), 1);
+    debut = lundi(m0);
+    const m1 = new Date(agendaRef.getFullYear(), agendaRef.getMonth() + 1, 0);
+    fin = plusJours(lundi(m1), 7);
+    titre = m0.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  } else if (agendaVue === 'semaine') {
+    debut = lundi(agendaRef);
+    fin = plusJours(debut, 7);
+    const f = plusJours(debut, 6);
+    titre = `Du ${debut.getDate()} ${debut.getMonth() !== f.getMonth() ? fmtMois(debut) + ' ' : ''}au ${f.getDate()} ${fmtMois(f)} ${f.getFullYear()}`;
+  }
+  // Mes réponses, seulement pour ce qui est affiché.
   const now = new Date(Date.now() - 6 * 3600e3);
-  const liste = events
-    .filter((e) => (agendaPasses ? toDate(e.debut) < now : toDate(e.debut) >= now))
-    .filter((e) => agendaFiltre === 'tout' || e.type === agendaFiltre);
-  if (agendaPasses) liste.reverse();
+  const visibles = agendaVue === 'liste'
+    ? tous.filter((e) => (agendaPasses ? toDate(e.debut) < now : toDate(e.debut) >= now))
+    : tous.filter((e) => { const d = toDate(e.debut), f = toDate(e.fin) || d; return d < fin && f >= debut; });
+  if (agendaVue === 'liste' && agendaPasses) visibles.reverse();
   const myPres = {};
-  await Promise.all(liste.slice(0, 20).map(async (e) => {
-    const s = await getDoc(doc(db, 'evenements', e.id, 'presences', state.user.uid));
-    if (s.exists()) myPres[e.id] = s.data();
-  }));
+  if (dancerCat()) {
+    await Promise.all(visibles.filter((e) => (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0).slice(0, 40).map(async (e) => {
+      const s = await getDoc(doc(db, 'evenements', e.id, 'presences', state.user.uid));
+      if (s.exists()) myPres[e.id] = s.data();
+    }));
+  }
+
   let gcal = '';
   if (isBureau()) {
     const cfg = await getDoc(doc(db, 'config', 'agenda')).catch(() => null);
     const derniere = cfg && cfg.exists() ? toDate(cfg.data().derniereSynchro) : null;
-    gcal = `<div class="gcal"><span class="ico c-bleu" aria-hidden="true">🔄</span><div class="grow"><strong>Synchronisé avec l’agenda Google des Bergers</strong><div class="muted">Tout seul, toutes les 30 minutes, dans les deux sens.${derniere ? ' Dernière synchro : ' + derniere.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '.' : ' Première synchro bientôt.'}</div></div></div>`;
+    gcal = `<span class="synchro">🔄 Synchronisé avec l’agenda Google toutes les 30 min${derniere ? ' · dernière synchro ' + derniere.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>`;
   }
-  const chips = [['tout', '✨ Tout'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['evenement', '🎉 Événements']];
+
+  let vue = '';
+  if (agendaVue === 'semaine') {
+    vue = `<div class="semaine">${Array.from({ length: 7 }, (_, i) => {
+      const j = plusJours(debut, i);
+      const l = evtsDuJour(visibles, j);
+      return `<div class="jour${memeJour(j, auj) ? ' auj' : ''}${j < debutJour(auj) ? ' passe' : ''}">
+        <div class="jour-tete"><small>${esc(fmtJour(j))}.</small> <b>${j.getDate()}</b> <small>${esc(fmtMois(j))}</small></div>
+        <div class="jour-evts">${l.map((e) => chipEvt(e, myPres[e.id])).join('') || '<span class="rien">Rien de prévu</span>'}</div>
+      </div>`;
+    }).join('')}</div>`;
+  } else if (agendaVue === 'mois') {
+    const nb = Math.round((fin - debut) / 86400e3);
+    const cases = Array.from({ length: nb }, (_, i) => {
+      const j = plusJours(debut, i);
+      const l = evtsDuJour(visibles, j);
+      const hors = j.getMonth() !== agendaRef.getMonth();
+      const choisi = agendaJour && memeJour(j, agendaJour);
+      return `<div class="case${hors ? ' hors' : ''}${memeJour(j, auj) ? ' auj' : ''}${choisi ? ' choisi' : ''}" data-action="jour" data-jour="${j.getTime()}">
+        <span class="num">${j.getDate()}</span>
+        <div class="case-evts">${l.slice(0, 3).map((e) => chipEvt(e, myPres[e.id], true)).join('')}${l.length > 3 ? `<span class="plus">+${l.length - 3} autre${l.length > 4 ? 's' : ''}</span>` : ''}</div>
+        <div class="points">${l.slice(0, 4).map((e) => `<i class="t-${esc(e.type)}"></i>`).join('')}</div>
+      </div>`;
+    }).join('');
+    const jourChoisi = agendaJour || (auj.getMonth() === agendaRef.getMonth() ? auj : null);
+    const lj = jourChoisi ? evtsDuJour(visibles, jourChoisi) : [];
+    vue = `<div class="mois"><div class="mois-tete">${['Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.', 'Dim.'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mois-grille">${cases}</div></div>
+      ${jourChoisi ? `<div class="jour-detail"><strong class="card-titre">${esc(fmtDate(jourChoisi))}</strong>${lj.length ? `<div class="grid-events">${lj.map((e) => eventCard(e, myPres[e.id])).join('')}</div>` : '<span class="muted">Rien de prévu ce jour-là.</span>'}</div>` : ''}`;
+  } else {
+    vue = `${visibles.length ? `<div class="grid-events">${visibles.slice(0, 60).map((e) => eventCard(e, myPres[e.id])).join('')}</div>` : '<div class="vide">Aucun événement.</div>'}
+      <button class="btn secondaire petit" data-action="passes">${agendaPasses ? 'Voir les événements à venir' : 'Voir les événements passés'}</button>`;
+  }
+
+  const chips = [['tout', 'Tout'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['evenement', '🎉 Événements']];
   layout('Agenda', `
-    ${pageHead('Agenda du groupe', '🗓️', 'Agenda', 'Sorties, entraînements et événements des Bergers. Touchez un rendez-vous pour dire si vous venez.')}
-    <div class="chips">${chips.map(([id, l]) => `<button class="chip ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}</div>
-    ${gcal}
-    ${isBureau() ? '<a class="btn pointille" href="#editer">➕ Nouvel événement</a>' : ''}
-    ${liste.length ? `<div class="grid-events">${liste.map((e) => eventCard(e, myPres[e.id])).join('')}</div>` : '<div class="vide">Aucun événement pour l\u2019instant.</div>'}
-    <button class="btn secondaire petit" data-action="passes">${agendaPasses ? 'Voir les événements à venir' : 'Voir les événements passés'}</button>
+    <section class="module-tete">
+      <span class="surtitre">Module</span>
+      <h2>Agenda des Bergers</h2>
+      <p>Sorties, entraînements et événements du groupe. Touchez un rendez-vous pour voir le détail et dire si vous venez.</p>
+      <div class="row wrap">${isBureau() ? '<a class="btn petit" href="#editer">➕ Nouvel événement</a>' : ''}${gcal}</div>
+    </section>
+    <section class="cal">
+      <div class="cal-barre">
+        <h3>${agendaVue === 'liste' ? (agendaPasses ? 'Événements passés' : 'À venir') : esc(titre.charAt(0).toUpperCase() + titre.slice(1))}</h3>
+        ${agendaVue !== 'liste' ? '<button class="nav-btn auj-btn" data-action="cal-nav" data-d="0">Aujourd’hui</button>' : ''}
+        <div class="cal-actions">
+          ${agendaVue !== 'liste' ? '<button class="nav-btn" data-action="cal-nav" data-d="-1" aria-label="Précédent">‹</button>' : ''}
+          <div class="seg">${[['semaine', 'Semaine'], ['mois', 'Mois'], ['liste', 'Liste']].map(([v, l]) => `<button class="${agendaVue === v ? 'on' : ''}" data-action="vue" data-v="${v}">${l}</button>`).join('')}</div>
+          ${agendaVue !== 'liste' ? '<button class="nav-btn" data-action="cal-nav" data-d="1" aria-label="Suivant">›</button>' : ''}
+        </div>
+      </div>
+      <div class="legende">${chips.map(([id, l]) => `<button class="leg ${id !== 'tout' ? 't-' + id : ''} ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}</div>
+      ${vue}
+    </section>
   `);
 }
 
@@ -626,6 +719,16 @@ const actions = {
   back: () => (history.length > 1 ? history.back() : (location.hash = '#accueil')),
   'open-event': (el) => { location.hash = '#evenement/' + el.dataset.id; },
   filtre: (el) => { agendaFiltre = el.dataset.id; render(); },
+  vue: (el) => { agendaVue = el.dataset.v; localStorage.setItem('agendaVue', agendaVue); agendaJour = null; render(); },
+  'cal-nav': (el) => {
+    const d = Number(el.dataset.d);
+    if (!d) agendaRef = new Date();
+    else if (agendaVue === 'mois') agendaRef = new Date(agendaRef.getFullYear(), agendaRef.getMonth() + d, 1);
+    else agendaRef = plusJours(agendaRef, 7 * d);
+    agendaJour = null;
+    render();
+  },
+  jour: (el) => { agendaJour = new Date(Number(el.dataset.jour)); render(); },
   passes: () => { agendaPasses = !agendaPasses; render(); },
   menu: () => document.body.classList.toggle('menu-ouvert'),
   repondre: (el) => safe(async () => {
