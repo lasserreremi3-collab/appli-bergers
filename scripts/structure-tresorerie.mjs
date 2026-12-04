@@ -1,25 +1,20 @@
-// Diagnostic : affiche seulement la structure du fichier de trésorerie (onglets, en-têtes, listes, nombre de lignes).
+// Diagnostic : affiche seulement la structure du fichier de trésorerie (onglets, en-têtes, listes, intitulés du budget).
 // Aucun montant ni libellé d'opération n'est affiché : les journaux du dépôt sont publics.
 import { GoogleAuth } from 'google-auth-library';
-import ExcelJS from 'exceljs';
-const ID = process.env.TRESO_FILE_ID || '1IDrlVsQVzYpqLU8x1J_eYqXhvDQcV4vb';
-const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
+const ID = process.env.TRESO_SHEET_ID || '170bCBLbvTwqTGwxJo5B262G9wlWGMpCGWpBpT8CAPVs';
+const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/spreadsheets'] });
 const tok = (await (await auth.getClient()).getAccessToken()).token;
-const r = await fetch(`https://www.googleapis.com/drive/v3/files/${ID}?alt=media&supportsAllDrives=true`, { headers: { Authorization: 'Bearer ' + tok } });
-console.log('Téléchargement :', r.status);
-const wb = new ExcelJS.Workbook();
-await wb.xlsx.load(Buffer.from(await r.arrayBuffer()));
-const txt = (c) => { const v = c.value; if (v == null) return ''; if (typeof v === 'object') { if (v.formula || v.sharedFormula) return '=' + (v.formula || '(partagée)'); if (v.richText) return v.richText.map((x) => x.text).join(''); if (v instanceof Date) return '(date)'; return JSON.stringify(v).slice(0, 60); } return String(v); };
-const sur = (s) => !/\d/.test(s) || s.startsWith('=');
-for (const ws of wb.worksheets) {
-  console.log(`\nOnglet « ${ws.name} » ${ws.rowCount} lignes x ${ws.columnCount} col, état=${ws.state}`);
-  for (let i = 1; i <= Math.min(8, ws.rowCount); i++) {
-    const cells = []; ws.getRow(i).eachCell({ includeEmpty: true }, (c) => cells.push(txt(c)));
-    console.log(`  L${i}:`, JSON.stringify(cells.map((s) => (sur(s) ? s : '#'))));
-  }
-  // formules de la dernière ligne remplie (structure seulement)
-  let last = ws.rowCount; const row = ws.getRow(last); const f = []; row.eachCell((c) => { if (c.value && c.value.formula) f.push(c.address + ' ' + c.value.formula); });
-  console.log('  formules dernière ligne :', f.join(' | ').slice(0, 400));
-  const dv = ws.dataValidations?.model || {}; const keys = Object.keys(dv);
-  console.log('  validations :', keys.length, keys.slice(0, 12).map((k) => k + '→' + (dv[k].formulae || []).join(',').slice(0, 80)).join(' ; '));
+const get = async (u) => { const r = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + ID + u, { headers: { Authorization: 'Bearer ' + tok } }); const j = await r.json().catch(() => ({})); return { ok: r.ok, status: r.status, j }; };
+const s = await get('?fields=properties(locale,timeZone),sheets(properties(title,sheetId,gridProperties))');
+console.log('Sheets :', s.status, s.ok ? JSON.stringify(s.j.properties) : s.j.error?.message);
+if (!s.ok) process.exit(0);
+const masque = (c) => (/\d/.test(String(c)) ? '#' : c);
+for (const sh of s.j.sheets) {
+  const p = sh.properties; const v = await get(`/values/${encodeURIComponent("'" + p.title + "'!A1:P80")}`);
+  const rows = v.j.values || [];
+  console.log(`\nOnglet « ${p.title} » gid=${p.sheetId} grille ${p.gridProperties.rowCount}x${p.gridProperties.columnCount}`);
+  if (p.title === 'Détail') { console.log('  L1:', JSON.stringify(rows[0])); continue; }
+  rows.forEach((r, i) => { if (r.some((c) => c !== '')) console.log(`  L${i + 1}:`, JSON.stringify(r.map(masque))); });
 }
+const dv = await get(`/?ranges=${encodeURIComponent("'Détail'!A2:K2")}&fields=sheets.data.rowData.values.dataValidation`);
+(dv.j.sheets?.[0]?.data?.[0]?.rowData?.[0]?.values || []).forEach((c, i) => { if (c.dataValidation) console.log('Liste col', 'ABCDEFGHIJK'[i], JSON.stringify(c.dataValidation.condition).slice(0, 300)); });
