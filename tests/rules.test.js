@@ -24,6 +24,7 @@ beforeEach(async () => {
     await u('membre', ['membre']);
     await u('bureau', ['bureau']);
     await u('coach', ['entraineur']);
+    await u('musico', ['membre', 'musicien']);
     await setDoc(doc(db, 'users', 'commis'), { nom: 'commis', email: 'commis@x.fr', photo: '', statut: 'actif', roles: ['membre'], commissions: ['c1'], creeLe: 1 });
     await setDoc(doc(db, 'evenements', 'e9'), { type: 'evenement', titre: 'Fête', debut: 3 });
     await setDoc(doc(db, 'config', 'drive'), { parts: 1 });
@@ -218,4 +219,28 @@ test('autres agendas : présence et mémo', async () => {
   await assertSucceeds(setDoc(doc(as('coach'), 'agendasPres', 'ke__g1', 'memo', 'main'), { note: 'x', danses: [] }));
   await assertSucceeds(getDoc(doc(as('danseur'), 'agendasPres', 'ke__g1', 'memo', 'main')));
   await assertFails(setDoc(doc(as('danseur'), 'agendasPres', 'ke__g1', 'memo', 'main'), { note: 'x' }));
+});
+
+test('musiciens : ils voient et répondent seulement aux rendez-vous où l’on a besoin de musiciens', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'evenements', 'm1'), { type: 'sortie', titre: 'Fête', debut: 5, besoinMusiciens: true });
+    await setDoc(doc(db, 'evenements', 'm2'), { type: 'entrainement', titre: 'Entr', debut: 6 });
+    await setDoc(doc(db, 'agendasEvts', 'kb'), { nom: 'Bureau', roles: ['bureau'], evts: [] });
+  });
+  const mu = as('musico');
+  await assertSucceeds(getDoc(doc(mu, 'evenements', 'm1')));
+  await assertFails(getDoc(doc(mu, 'evenements', 'm2')));
+  await assertSucceeds(getDocs(query(collection(mu, 'evenements'), where('besoinMusiciens', '==', true))));
+  await assertFails(getDocs(query(collection(as('membre'), 'evenements'), where('besoinMusiciens', '==', true))));
+  await assertSucceeds(setDoc(doc(mu, 'evenements', 'm1', 'presences', 'musico'), { reponse: 'oui', categorie: 'musicien' }));
+  // Agenda relié que le musicien ne voit pas : seulement si la présidence a demandé des musiciens.
+  await assertFails(setDoc(doc(mu, 'agendasPres', 'kb__g1', 'reponses', 'musico'), { reponse: 'oui' }));
+  await assertFails(setDoc(doc(as('membre'), 'musiciens', 'kb__g1'), { titre: 'X', debut: 1 }));
+  await assertSucceeds(setDoc(doc(as('presidente'), 'musiciens', 'kb__g1'), { titre: 'Concert', lieu: '', description: '', debut: 1, fin: null, journee: false, agenda: 'Bureau', par: 'P', le: 1 }));
+  await assertSucceeds(getDocs(collection(mu, 'musiciens')));
+  await assertFails(getDocs(collection(as('membre'), 'musiciens')));
+  await assertSucceeds(setDoc(doc(mu, 'agendasPres', 'kb__g1', 'reponses', 'musico'), { reponse: 'oui' }));
+  // Seule la présidente donne le rôle.
+  await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'membre'), { roles: ['membre', 'musicien'] }));
 });

@@ -35,7 +35,7 @@ service cloud.firestore {
     }
     function validRoles(rs) {
       return rs is list && rs.size() <= 10
-        && rs.toSet().difference(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau', 'ca', 'entraineur', 'echasses', 'sol', 'membre'].toSet()).size() == 0;
+        && rs.toSet().difference(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau', 'ca', 'entraineur', 'echasses', 'sol', 'musicien', 'membre'].toSet()).size() == 0;
     }
     function canTreso() { return isPresidence() || hasRole('tresoriere'); }
     function canPole(p) {
@@ -68,7 +68,8 @@ service cloud.firestore {
     }
 
     match /evenements/{eventId} {
-      allow read: if voitTout() || (isActive() && resource.data.type == 'evenement');
+      allow read: if voitTout() || (isActive() && resource.data.type == 'evenement')
+        || (isActive() && hasRole('musicien') && resource.data.besoinMusiciens == true);
       allow create: if canAgenda(request.resource.data.type);
       allow update: if canAgenda(request.resource.data.type) && canAgenda(resource.data.type);
       allow delete: if canAgenda(resource.data.type);
@@ -135,12 +136,23 @@ service cloud.firestore {
       function rolesAgenda() { return get(/databases/$(database)/documents/agendasEvts/$(evId.split('__')[0])).data.roles; }
       match /reponses/{uid} {
         allow read: if isActive();
-        allow write: if isActive() && request.auth.uid == uid && voitAgenda(rolesAgenda());
+        allow write: if isActive() && request.auth.uid == uid
+          && (voitAgenda(rolesAgenda()) || (hasRole('musicien') && exists(/databases/$(database)/documents/musiciens/$(evId))));
       }
       match /memo/{m} {
         allow read: if isActive() && voitAgenda(rolesAgenda());
         allow write: if isEntraineur();
       }
+    }
+    // Rendez-vous des autres agendas Google pour lesquels on cherche des musiciens (id = <clé>__<id Google>) :
+    // une copie lisible par les musiciens, même s'ils ne voient pas cet agenda.
+    match /musiciens/{evId} {
+      allow read: if isActive() && (hasRole('musicien') || isBureau());
+      allow create, update: if isSecretariat()
+        && request.resource.data.keys().hasOnly(['titre', 'lieu', 'description', 'debut', 'fin', 'journee', 'agenda', 'par', 'le'])
+        && request.resource.data.titre is string && request.resource.data.titre.size() <= 200
+        && (!('description' in request.resource.data) || request.resource.data.description.size() <= 3000);
+      allow delete: if isSecretariat();
     }
     match /agendasConf/{id} {
       allow read: if isPresidente();

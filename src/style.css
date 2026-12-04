@@ -44,6 +44,7 @@ h1, h2, h3 { margin: 0; font-family: Fredoka, Nunito, sans-serif; font-weight: 6
 .r-tresoriere { --c1: #1b7a4f; --c2: #4cc489; }
 .r-echasses { --c1: #c93a55; --c2: #ff8597; }
 .r-sol { --c1: #2549d1; --c2: #6f8dff; }
+.r-musicien { --c1: #7a3fd6; --c2: #b38bff; }
 .r-membre { --c1: #c9b07a; --c2: #f3e5c3; --txt: #4a3b1a; }
 .role:nth-child(2)::after { animation-delay: .5s; } .role:nth-child(3)::after { animation-delay: 1s; } .role:nth-child(4)::after { animation-delay: 1.5s; }
 .role:nth-child(2)::before { animation-delay: .8s; } .role:nth-child(3)::before { animation-delay: 1.6s; }
@@ -233,6 +234,7 @@ label.check input { width: 20px; height: 20px; accent-color: var(--bleu-vif); }
 .choix-role.r-tresoriere { --c1: #1b7a4f; --c2: #4cc489; }
 .choix-role.r-echasses { --c1: #c93a55; --c2: #ff8597; }
 .choix-role.r-sol { --c1: #2549d1; --c2: #6f8dff; }
+.choix-role.r-musicien { --c1: #7a3fd6; --c2: #b38bff; }
 .choix-role.r-membre { --c1: #b39758; --c2: #f3e5c3; }
 
 /* Pôles du bureau, comme Folk'ondres */
@@ -749,3 +751,6 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .t-externe.t-evenement { background: var(--orange-clair); color: #8a3b0a; }
 .ev-chip.t-externe.t-evenement, .rdv.t-externe.t-evenement { border-left-color: var(--orange); }
 .points i.t-externe.t-evenement, .rm-pt.t-externe.t-evenement { background: var(--orange); }
+
+/* Musiciens recherchés */
+.pill.t-musiciens { background: #efe6ff; color: #5a2db0; border: 1px solid #d6c2ff; }

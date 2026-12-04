@@ -32,6 +32,7 @@ export const ROLES = [
   { id: 'entraineur', label: 'Entraîneur', emoji: '🎯' },
   { id: 'echasses', label: 'Danseur échasses', emoji: '🦩' },
   { id: 'sol', label: 'Danseuse au sol', emoji: '💃' },
+  { id: 'musicien', label: 'Musicien', emoji: '🎵' },
   { id: 'membre', label: 'Membre de l’association', emoji: '💙' }
 ];
 const BUREAU = ['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau'];
@@ -68,7 +69,12 @@ const voitTout = () => isBureau() || isDanseur() || hasRole('entraineur');
 const mesCommissions = () => (state.profil && state.profil.commissions) || [];
 const voitCommissions = () => isBureau() || mesCommissions().length > 0;
 const canAgenda = (type) => isSecretariat() || (type === 'entrainement' && hasRole('entraineur'));
-const peutRepondre = (e) => e.externe || e.type === 'evenement' || isDanseur() || isPresidence();
+const isMusicien = () => hasRole('musicien');
+// Musiciens (demande de Rémi) : ils voient et répondent aux rendez-vous où la présidence a coché « J'ai besoin de musiciens ».
+const peutRepondre = (e) => e.externe || e.type === 'evenement' || isDanseur() || isPresidence() || (isMusicien() && !!e.besoinMusiciens);
+const peutDemanderMusiciens = (e) => (e.externe ? isSecretariat() : canAgenda(e.type));
+const pillMusiciens = (e) => (e.besoinMusiciens ? '<span class="pill t-musiciens">🎵 Musiciens recherchés</span>' : '');
+const boutonMusiciens = (e) => (peutDemanderMusiciens(e) ? `<button class="btn petit ${e.besoinMusiciens ? 'on' : 'secondaire'}" data-action="musiciens" data-id="${esc(e.id)}">${e.besoinMusiciens ? '🎵 Musiciens demandés ✓ (retirer)' : '🎵 J’ai besoin de musiciens'}</button>` : '');
 // Présence : dans l'événement de l'appli, ou (autres agendas Google) dans agendasPres/<clé>__<id Google>.
 // Chemin de base d'un rendez-vous : evenements/<id> ou agendasPres/<clé>__<id Google>.
 const evPath = (id) => { if (String(id).startsWith('x~')) { const [, k, ...g] = id.split('~'); return ['agendasPres', k + '__' + g.join('~')]; } return ['evenements', id]; };
@@ -77,7 +83,7 @@ const memoDoc = (id) => doc(db, ...evPath(id), 'memo', 'main');
 const presDoc = (id, uid) => { if (String(id).startsWith('x~')) { const [, k, ...g] = id.split('~'); return doc(db, 'agendasPres', k + '__' + g.join('~'), 'reponses', uid); } return doc(db, 'evenements', id, 'presences', uid); };
 const canPole = (p) => (p === 'presidence' ? isPresidence() : p === 'secretariat' ? isSecretariat() : p === 'tresorerie' ? canTreso() : p === 'projets' ? isBureau() : false);
 const isActive = () => isOwner() || (state.profil && state.profil.statut === 'actif');
-const dancerCat = () => (hasRole('echasses') ? 'echasses' : hasRole('sol') ? 'sol' : null);
+const dancerCat = () => (hasRole('echasses') ? 'echasses' : hasRole('sol') ? 'sol' : hasRole('musicien') ? 'musicien' : null);
 
 // ---------- Outils ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -111,7 +117,7 @@ window.addEventListener('hashchange', fermerFenetre);
 function resumeEvt(e) {
   const d = toDate(e.debut), fin = toDate(e.fin);
   return `<div class="resume">
-    <span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span>
+    <span class="row wrap" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${pillMusiciens(e)}${compteRebours(d)}</span>
     <h3>${esc(e.titre)}</h3>
     <div class="kv">
       <span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>
@@ -121,7 +127,7 @@ function resumeEvt(e) {
     </div>
     ${e.description ? `<p class="resume-desc">${esc(e.description.length > 280 ? e.description.slice(0, 280) + '…' : e.description)}</p>` : ''}
     ${peutRepondre(e) ? `<span class="muted">Ma présence</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}` : ''}
-    <div class="row wrap"><a class="btn petit" href="#evenement/${esc(e.id)}">Voir la fiche${(e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 ? ' et répondre' : ''} →</a>${canAgenda(e.type) ? `<a class="btn petit secondaire" href="#editer/${esc(e.id)}">✏️ Modifier</a><button class="btn petit danger" data-action="del-event" data-id="${esc(e.id)}">🗑️ Supprimer</button>` : ''}</div>
+    <div class="row wrap"><a class="btn petit" href="#evenement/${esc(e.id)}">Voir la fiche${(e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 ? ' et répondre' : ''} →</a>${canAgenda(e.type) ? `<a class="btn petit secondaire" href="#editer/${esc(e.id)}">✏️ Modifier</a><button class="btn petit danger" data-action="del-event" data-id="${esc(e.id)}">🗑️ Supprimer</button>` : ''}${boutonMusiciens(e)}</div>
   </div>`;
 }
 const memeJourR = (a, b) => a.toDateString() === b.toDateString();
@@ -213,7 +219,7 @@ function layout(titre, contenu, { back } = {}) {
 
 // ---------- Données ----------
 // ---------- Autres agendas Google (copiés toutes les 5 min par scripts/sync-agendas.mjs, dans les deux sens) ----------
-const GROUPES_AGENDA = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['ca', '🏛️ CA'], ['echasses', '🦩 Danseurs échasses'], ['sol', '💃 Danseurs au sol'], ['entraineur', '🎯 Entraîneurs'], ['membre', '💙 Membres']];
+const GROUPES_AGENDA = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['ca', '🏛️ CA'], ['echasses', '🦩 Danseurs échasses'], ['sol', '💃 Danseurs au sol'], ['entraineur', '🎯 Entraîneurs'], ['musicien', '🎵 Musiciens'], ['membre', '💙 Membres']];
 const voitAgenda = (a) => isPresidence() || (a.roles || []).includes('tous') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
 const peutModifierAgenda = (a) => !!a.modifiable && (isSecretariat() || (hasRole('entraineur') && (a.roles || []).includes('entraineur')));
 let agendasExt = { at: 0, liste: [], evts: [] };
@@ -232,6 +238,18 @@ async function loadAgendasExt(force) {
   const docs = await Promise.all(visibles.map((a) => getDoc(doc(db, 'agendasEvts', a.key)).catch(() => null)));
   const evts = [], liste = [];
   docs.forEach((d, i) => { if (!d || !d.exists()) return; const a = { ...visibles[i], ...d.data() }; liste.push(a); (a.evts || []).forEach((x) => evts.push(extEvt(a, x))); });
+  // Rendez-vous de ces agendas où l'on cherche des musiciens : marqués, et ajoutés pour les musiciens qui ne voient pas l'agenda.
+  if (isMusicien() || isBureau()) {
+    const ms = await getDocs(collection(db, 'musiciens')).catch(() => ({ docs: [] }));
+    ms.docs.forEach((m) => {
+      const [k, ...g] = m.id.split('__'), id = 'x~' + k + '~' + g.join('__');
+      const deja = evts.find((x) => x.id === id);
+      if (deja) { deja.besoinMusiciens = true; return; }
+      if (!isMusicien()) return;
+      const v = m.data();
+      evts.push({ id, externe: true, key: k, gid: g.join('__'), agenda: v.agenda || 'Agenda', couleur: '#8a5cf6', modifiable: false, roles: ['musicien'], type: 'externe', titre: v.titre, lieu: v.lieu || '', description: v.description || '', debut: toDate(v.debut), fin: v.fin ? toDate(v.fin) : null, journee: !!v.journee, besoinMusiciens: true });
+    });
+  }
   const caches = extMasques();
   agendasExt = { at: Date.now(), liste, evts: evts.filter((x) => !caches[x.id]) };
   return agendasExt;
@@ -246,13 +264,14 @@ const libType = (e) => (e.externe ? `📅 ${esc(e.agenda)}` : `${TYPE_EMOJI[e.ty
 function resumeExt(e) {
   const d = toDate(e.debut), fin = toDate(e.fin);
   return `<div class="resume">
-    <span class="row" style="gap:6px"><span class="pill t-externe${brille(e)}"${extStyle(e)}>📅 ${esc(e.agenda)}</span>${compteRebours(d)}</span>
+    <span class="row wrap" style="gap:6px"><span class="pill t-externe${brille(e)}"${extStyle(e)}>📅 ${esc(e.agenda)}</span>${pillMusiciens(e)}${compteRebours(d)}</span>
     <h3>${esc(e.titre)}</h3>
     <div class="kv"><span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>${e.lieu ? `<span>📍 Lieu</span><span>${esc(e.lieu)}</span>` : ''}</div>
     ${e.description ? `<p class="resume-desc">${esc(e.description)}</p>` : ''}
     <span class="muted">Ma présence</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}
     ${isBureau() || isEntraineur() ? `<div class="ext-reps muted" data-ext="${esc(e.id)}">Chargement des réponses…</div>` : ''}
     ${e.modifiable ? `<div class="row wrap"><button class="btn petit secondaire" data-action="ext-editer" data-id="${esc(e.id)}">✏️ Modifier</button><button class="btn petit danger" data-action="ext-suppr" data-id="${esc(e.id)}">🗑️ Supprimer</button></div>` : ''}
+    ${boutonMusiciens(e) ? `<div class="row wrap">${boutonMusiciens(e)}</div>` : ''}
   </div>`;
 }
 const extParId = (id) => agendasExt.evts.find((x) => x.id === id);
@@ -358,7 +377,13 @@ async function loadEventsAppli() {
   // Les membres ne voient que les événements (pas les sorties ni les entraînements).
   if (!voitTout()) {
     const snap = await getDocs(query(collection(db, 'evenements'), where('type', '==', 'evenement')));
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const out = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // Les musiciens voient en plus tous les rendez-vous où l'on a besoin de musiciens.
+    if (isMusicien()) {
+      const m = await getDocs(query(collection(db, 'evenements'), where('besoinMusiciens', '==', true))).catch(() => ({ docs: [] }));
+      m.docs.forEach((d) => { if (!out.some((x) => x.id === d.id)) out.push({ id: d.id, ...d.data() }); });
+    }
+    return out;
   }
   const snap = await getDocs(query(collection(db, 'evenements'), orderBy('debut')));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -682,6 +707,7 @@ async function screenEvenement(id) {
   const oui = Object.values(pres).filter((p) => p.reponse === 'oui');
   const nEch = oui.filter((p) => p.categorie === 'echasses').length;
   const nSol = oui.filter((p) => p.categorie === 'sol').length;
+  const musOui = oui.filter((p) => p.categorie === 'musicien');
   const mine = pres[state.user.uid];
   const memo = (e.type !== 'evenement' && voitTout()) ? await getDoc(doc(db, 'evenements', id, 'memo', 'main')).then((x) => (x.exists() ? x.data() : null)).catch(() => null) : null;
   const avecDanseurs = (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0;
@@ -692,7 +718,7 @@ async function screenEvenement(id) {
 
   layout(TYPES[e.type] || 'Événement', `
     <div class="card detail e-${esc(e.type)}">
-      <span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span>
+      <span class="row wrap" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${pillMusiciens({ ...e, id })}${compteRebours(d)}</span>
       <h2 style="font-size:24px">${esc(e.titre)}</h2>
       <div class="kv">
         <span>📅 Date</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin ? ' à ' + fmtHeure(fin) : '')}</span>
@@ -702,7 +728,8 @@ async function screenEvenement(id) {
       </div>
       ${e.description ? `<p style="margin:0;white-space:pre-line">${esc(e.description)}</p>` : ''}
       ${e.googleId ? '<span class="pill t-gcal">📅 Dans l’agenda Google des Bergers</span>' : ''}
-      ${canAgenda(e.type) ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a><button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button></div>` : ''}
+      ${canAgenda(e.type) ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a><button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button>${boutonMusiciens({ ...e, id })}</div>` : ''}
+      ${e.besoinMusiciens && (isBureau() || isMusicien()) ? `<div class="row between"><span>🎵 Musiciens qui viennent</span><b>${musOui.length}</b></div>${musOui.length && isBureau() ? `<p class="muted" style="margin:0">${musOui.map((p) => esc(p.nom)).join(', ')}</p>` : ''}` : ''}
       ${isEntraineur() && e.type !== 'evenement' ? `<a class="btn petit" href="#memo/${esc(id)}">🎯 Mémo de l’entraîneur</a>` : ''}
     </div>
     ${peutRepondre(e) ? `<div class="card"><strong class="card-titre">🙋 Ma présence</strong><div class="grid2">
@@ -759,6 +786,7 @@ async function screenEditer(id) {
         <label class="field">Échassiers voulus<input type="number" min="0" max="50" name="besoinEchasses" value="${Number(e.besoinEchasses) || 0}"></label>
         <label class="field">Danseuses au sol voulues<input type="number" min="0" max="50" name="besoinSol" value="${Number(e.besoinSol) || 0}"></label>
       </div>
+      <label class="check"><input type="checkbox" name="besoinMusiciens" ${e.besoinMusiciens ? 'checked' : ''}> 🎵 J’ai besoin de musiciens <span class="muted">(les musiciens verront ce rendez-vous dans leur agenda)</span></label>
       <label class="field">Coups de main, un par ligne (nombre de personnes entre parenthèses)<textarea name="taches" rows="3" placeholder="Transport des échasses (2)&#10;Buvette (3)">${esc(tachesTxt)}</textarea></label>
       <label class="field">Informations<textarea name="description" rows="3" maxlength="2000">${esc(e.description)}</textarea></label>
       <div class="grid2"><button type="button" class="btn secondaire" data-action="back">Annuler</button><button class="btn" type="submit">Enregistrer</button></div>
@@ -778,6 +806,7 @@ async function screenEditer(id) {
       lieu: String(f.get('lieu') || '').trim(), rdv: String(f.get('rdv') || '').trim(), tenue: String(f.get('tenue') || '').trim(),
       description: String(f.get('description') || '').trim(),
       besoinEchasses: Number(f.get('besoinEchasses')) || 0, besoinSol: Number(f.get('besoinSol')) || 0,
+      besoinMusiciens: f.get('besoinMusiciens') === 'on',
       taches, modifieLe: serverTimestamp(), modifiePar: state.profil ? state.profil.nom : state.user.email,
       journee: !!e.journee && /T00:00$/.test(String(f.get('debut')))
     };
@@ -1394,11 +1423,12 @@ async function screenEntraineur() {
   const now = new Date(Date.now() - 6 * 3600e3), fin = new Date(Date.now() + 75 * 86400e3);
   // Entraînements et sorties de l'appli, plus les rendez-vous des agendas Google ouverts aux danseurs ou aux entraîneurs.
   const evts = (await loadEvents()).filter((e) => (e.externe ? (e.roles || []).some((r) => ['echasses', 'sol', 'entraineur', 'tous'].includes(r)) : e.type !== 'evenement') && toDate(e.debut) >= now && toDate(e.debut) < fin);
-  const memos = {}, nbOui = {};
+  const memos = {}, nbOui = {}, nbMus = {};
   await Promise.all(evts.slice(0, 30).map(async (e) => {
     const [m, p] = await Promise.all([getDoc(memoDoc(e.id)).catch(() => null), getDocs(collection(db, ...evPath(e.id), presColl(e.id))).catch(() => null)]);
     if (m && m.exists()) memos[e.id] = m.data();
     nbOui[e.id] = p ? p.docs.filter((d) => d.data().reponse === 'oui').length : 0;
+    nbMus[e.id] = p ? p.docs.filter((d) => d.data().reponse === 'oui' && d.data().categorie === 'musicien').length : 0;
   }));
   layout('Entraîneur', `
     ${pageHead('Espace entraîneur', '🎯', 'Mémo des danses', 'Préparez les danses de chaque entraînement ou sortie et placez les danseurs qui ont répondu présent.')}
@@ -1406,7 +1436,7 @@ async function screenEntraineur() {
     <div class="liste">${evts.slice(0, 30).map((e) => {
       const d = toDate(e.debut), m = memos[e.id], n = (m && m.danses || []).length;
       return `<a class="item memo-ligne" href="#memo/${esc(e.id)}"><div class="date t-${esc(e.type)}${brille(e)}"${extStyle(e)}><small>${fmtJour(d)}</small><b>${d.getDate()}</b><small>${fmtMois(d)}</small></div>
-        <div class="grow"><div class="ellipsis"><b>${e.externe ? '📅' : TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</b> ${compteRebours(d)}</div>${e.externe ? `<div class="muted">${esc(e.agenda)}</div>` : ''}<div class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)} · ✅ ${nbOui[e.id] || 0} présent${(nbOui[e.id] || 0) > 1 ? 's' : ''} · ${n ? `🎵 ${n} danse${n > 1 ? 's' : ''} prévue${n > 1 ? 's' : ''}` : '<span class="memo-vide">mémo à préparer</span>'}</div></div><span class="fleche">→</span></a>`;
+        <div class="grow"><div class="ellipsis"><b>${e.externe ? '📅' : TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</b> ${compteRebours(d)}</div>${e.externe ? `<div class="muted">${esc(e.agenda)}</div>` : ''}<div class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)} · ✅ ${nbOui[e.id] || 0} présent${(nbOui[e.id] || 0) > 1 ? 's' : ''}${e.besoinMusiciens || nbMus[e.id] ? ` · 🎶 ${nbMus[e.id] || 0} musicien${(nbMus[e.id] || 0) > 1 ? 's' : ''}` : ''} · ${n ? `🎵 ${n} danse${n > 1 ? 's' : ''} prévue${n > 1 ? 's' : ''}` : '<span class="memo-vide">mémo à préparer</span>'}</div></div><span class="fleche">→</span></a>`;
     }).join('') || '<div class="vide">Aucun entraînement ni sortie dans les semaines à venir.</div>'}</div>
   `);
 }
@@ -1419,14 +1449,17 @@ async function screenMemo(id) {
   const [pres, m, membres] = await Promise.all([loadSub(evPath(id).join('/') + '/' + presColl(id)), getDoc(memoDoc(id)), loadMembres().catch(() => [])]);
   // Échasses ou sol d'après le rôle actuel du membre (rôles Danseur échasses / Danseuse au sol), sinon d'après sa réponse.
   const rolesDe = Object.fromEntries(membres.map((x) => [x.id, x.roles || []]));
-  Object.entries(pres).forEach(([uid, p]) => { const r = rolesDe[uid]; if (r) p.categorie = r.includes('echasses') ? 'echasses' : r.includes('sol') ? 'sol' : 'autre'; });
+  Object.entries(pres).forEach(([uid, p]) => { const r = rolesDe[uid]; if (r) p.categorie = r.includes('echasses') ? 'echasses' : r.includes('sol') ? 'sol' : r.includes('musicien') ? 'musicien' : 'autre'; });
   const memo = m.exists() ? m.data() : { note: '', danses: [] };
   let danses = (memo.danses || []).map((x) => ({ nom: x.nom || '', notes: x.notes || '', danseurs: [...(x.danseurs || [])] }));
   const gens = Object.entries(pres).map(([uid, p]) => ({ uid, ...p })).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
   const groupe = (rep) => gens.filter((g) => g.reponse === rep);
-  const cat = (g) => (g.categorie === 'echasses' ? '🦩' : g.categorie === 'sol' ? '💃' : '🙂');
-  const CATS = [['echasses', '🦩 Échasses'], ['sol', '💃 Au sol'], ['autre', '🙂 Autres']];
-  const deCat = (l, k) => l.filter((g) => (k === 'autre' ? !['echasses', 'sol'].includes(g.categorie) : g.categorie === k));
+  const cat = (g) => (g.categorie === 'echasses' ? '🦩' : g.categorie === 'sol' ? '💃' : g.categorie === 'musicien' ? '🎵' : '🙂');
+  const CATS = [['echasses', '🦩 Échasses'], ['sol', '💃 Au sol'], ['musicien', '🎶 Musiciens'], ['autre', '🙂 Autres']];
+  const deCat = (l, k) => l.filter((g) => (k === 'autre' ? !['echasses', 'sol', 'musicien'].includes(g.categorie) : g.categorie === k));
+  // Musiciens : l'entraîneur voit tout de suite s'il y en a et qui (demande de Rémi).
+  const musiciens = gens.filter((g) => g.reponse === 'oui' && g.categorie === 'musicien');
+  const blocMusiciens = e.besoinMusiciens || musiciens.length ? `<section class="bloc memo-musiciens"><h3 class="bloc-titre">🎶 Musiciens</h3>${musiciens.length ? `<p style="margin:0"><b>${musiciens.length} musicien${musiciens.length > 1 ? 's' : ''} vien${musiciens.length > 1 ? 'nent' : 't'} :</b> ${musiciens.map((g) => `<span class="chip-nom">🎵 ${esc(g.nom)}</span>`).join(' ')}</p>` : '<p class="muted" style="margin:0">Musiciens demandés, mais aucun n’a encore dit qu’il venait.</p>'}</section>` : '<section class="bloc memo-musiciens"><h3 class="bloc-titre">🎶 Musiciens</h3><p class="muted" style="margin:0">Pas de musiciens demandés pour ce rendez-vous : musique enregistrée.</p></section>';
   const parCat = (l, rendu) => CATS.map(([k, t]) => { const x = deCat(l, k); return x.length ? `<div class="memo-cat"><span class="memo-cat-t">${t} (${x.length})</span><span class="memo-cat-l">${x.map(rendu).join('')}</span></div>` : ''; }).join('');
   const d = toDate(e.debut);
   layout('Mémo', `
@@ -1436,6 +1469,7 @@ async function screenMemo(id) {
       <p>${esc(fmtDate(d))}${e.journee ? '' : ', ' + fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p>
       ${e.externe ? '' : `<a class="lien-drive" href="#evenement/${esc(id)}">Voir la fiche →</a>`}
     </section>
+    ${blocMusiciens}
     <section class="bloc"><h3 class="bloc-titre">🙋 Réponses des danseurs</h3>
       <div class="memo-rep"><b>✅ Présents (${groupe('oui').length})</b>${parCat(groupe('oui'), (g) => `<span class="chip-nom">${esc(g.nom)}</span>`) || '<span class="muted">personne pour l’instant</span>'}</div>
       <div class="memo-rep"><b>❌ Absents (${groupe('non').length})</b><span>${groupe('non').map((g) => `<span class="chip-nom non">${esc(g.nom)}</span>`).join('') || '<span class="muted">personne</span>'}</span></div>
@@ -1488,6 +1522,7 @@ async function screenMemo(id) {
       ${note ? `<section><h2>📝 Mémo</h2><p class="pre">${esc(note)}</p></section>` : ''}
       <section><h2>🎵 Danses (${danses.filter((x) => x.nom.trim()).length})</h2>
       ${danses.filter((x) => x.nom.trim()).map((x, i) => `<div class="fp-danse"><h3>${i + 1}. ${esc(x.nom)}</h3>${x.notes ? `<p>${esc(x.notes)}</p>` : ''}${x.danseurs.length ? CATS.map(([k, t]) => { const l = x.danseurs.filter((u) => deCat([{ categorie: (pres[u] || {}).categorie }], k).length); return l.length ? `<p class="fp-noms">${t} : ${l.map((u) => esc(nom(u))).join(' · ')}</p>` : ''; }).join('') : '<p class="fp-noms"><i>danseurs à placer</i></p>'}</div>`).join('') || '<p><i>Aucune danse prévue.</i></p>'}</section>
+      <section class="fp-pres"><h2>🎶 Musiciens</h2><p>${musiciens.length ? `${musiciens.length} : ${musiciens.map((g) => esc(g.nom)).join(', ')}` : e.besoinMusiciens ? 'Demandés, aucun confirmé pour l’instant.' : 'Pas de musiciens demandés.'}</p></section>
       <section class="fp-pres"><h2>🙋 Présences</h2>${CATS.map(([k, t]) => { const l = deCat(groupe('oui'), k); return l.length ? `<p><b>Présents ${t} (${l.length}) :</b> ${l.map((g) => esc(g.nom)).join(', ')}</p>` : ''; }).join('') || '<p><b>Présents :</b> —</p>'}
       <p><b>Absents (${groupe('non').length}) :</b> ${groupe('non').map((g) => esc(g.nom)).join(', ') || '—'}</p></section>
       <footer>Imprimé le ${esc(new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}</footer>`;
@@ -2039,6 +2074,29 @@ const actions = {
   refresh: () => safe(async () => { await loadProfil(); render(); }),
   back: () => (history.length > 1 ? history.back() : (location.hash = '#accueil')),
   'open-event': (el) => { const x = el.dataset.id.startsWith('x~') && extParId(el.dataset.id); if (x) { ouvrirExt(x); return; } location.hash = '#evenement/' + el.dataset.id; },
+  musiciens: (el) => safe(async () => {
+    const id = el.dataset.id;
+    if (String(id).startsWith('x~')) {
+      const x = extParId(id);
+      if (!x) return;
+      const ref = doc(db, 'musiciens', x.key + '__' + x.gid);
+      if (x.besoinMusiciens) await deleteDoc(ref);
+      else await setDoc(ref, { titre: x.titre || '', lieu: x.lieu || '', description: (x.description || '').slice(0, 3000), debut: Timestamp.fromDate(toDate(x.debut)), fin: x.fin ? Timestamp.fromDate(toDate(x.fin)) : null, journee: !!x.journee, agenda: x.agenda || '', par: state.profil ? state.profil.nom : '', le: serverTimestamp() });
+      x.besoinMusiciens = !x.besoinMusiciens;
+      agendasExt.at = 0;
+      fermerFenetre();
+      toast(x.besoinMusiciens ? '🎵 Les musiciens voient maintenant ce rendez-vous' : '🎵 Demande de musiciens retirée');
+    } else {
+      const ref = doc(db, 'evenements', id);
+      const s = await getDoc(ref);
+      if (!s.exists()) return;
+      const v = !s.data().besoinMusiciens;
+      await updateDoc(ref, { besoinMusiciens: v, modifieLe: serverTimestamp(), modifiePar: state.profil ? state.profil.nom : '' });
+      fermerFenetre();
+      toast(v ? '🎵 Les musiciens voient maintenant ce rendez-vous' : '🎵 Demande de musiciens retirée');
+    }
+    render();
+  }),
   'ext-editer': (el) => { const x = extParId(el.dataset.id); if (x) formExt(x); },
   'ext-ajouter': () => formExt(null),
   // Accueil (présidence) : un seul bouton, puis on choisit quoi et dans quel agenda.
@@ -2062,7 +2120,7 @@ const actions = {
   'ext-suppr': (el) => {
     const x = extParId(el.dataset.id);
     if (!x || !confirm(`Supprimer « ${x.titre} » de l’agenda ${x.agenda} ?`)) return;
-    safe(async () => { await addDoc(collection(db, 'agendasOps'), { kind: 'delete', key: x.key, eventId: x.gid, titre: x.titre, status: 'pending', uid: state.user.uid, at: serverTimestamp() }); masquerExt(x.id); fermerFenetre(); toast('🗑️ Supprimé : retiré de l’agenda Google d’ici 5 minutes'); render(); });
+    safe(async () => { await addDoc(collection(db, 'agendasOps'), { kind: 'delete', key: x.key, eventId: x.gid, titre: x.titre, status: 'pending', uid: state.user.uid, at: serverTimestamp() }); if (x.besoinMusiciens) await deleteDoc(doc(db, 'musiciens', x.key + '__' + x.gid)).catch(() => {}); masquerExt(x.id); fermerFenetre(); toast('🗑️ Supprimé : retiré de l’agenda Google d’ici 5 minutes'); render(); });
   },
   filtre: (el) => { agendaFiltre = el.dataset.id; render(); },
   vue: (el) => { agendaVue = el.dataset.v; localStorage.setItem('agendaVue', agendaVue); agendaJour = null; render(); },
