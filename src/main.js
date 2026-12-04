@@ -690,15 +690,15 @@ function carteDossier(it, i) {
   const st = styleDossier(it.n);
   return `<a class="dossier c-${COULEURS_DOSSIERS[i % COULEURS_DOSSIERS.length]}" href="#bureau/${esc(it.c || it.i)}"><span class="dossier-ico" aria-hidden="true">${st.e}</span><span class="dossier-nom">${esc(it.n)} <span class="fleche">→</span></span></a>`;
 }
-function contenuDossier(drive, id) {
+function contenuDossier(drive, id, sansDocuments) {
   const enfants = drive.enfants(id);
   const dossiers = enfants.filter(estDossier);
   const fichiers = enfants.filter((x) => !estDossier(x)).sort((x, y) => String(y.t).localeCompare(String(x.t)));
   return `
     ${dossiers.length ? `<section class="bloc"><h3 class="bloc-titre">📂 Dossiers</h3><div class="grille-dossiers">${dossiers.map(carteDossier).join('')}</div></section>` : ''}
-    <section class="bloc"><h3 class="bloc-titre">📄 Documents <span class="compte">${fichiers.length}</span></h3>
+    ${sansDocuments ? '' : `<section class="bloc"><h3 class="bloc-titre">📄 Documents <span class="compte">${fichiers.length}</span></h3>
       <div class="docs-liste">${fichiers.map((it) => ligneDrive(it)).join('') || '<span class="muted">Aucun document ici.</span>'}</div>
-    </section>`;
+    </section>`}`;
 }
 // Sous-arbre d'un dossier, pour chercher seulement dedans.
 function sousArbre(drive, id) {
@@ -760,7 +760,7 @@ async function screenDossier(param) {
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a>${poleDe ? ` › <a href="#bureau/p-${poleDe.id}">${poleDe.emoji} ${esc(poleDe.titre)}</a>` : ''}${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
     ${id ? `<section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
-    <div id="vue-bureau" class="vue-col">${contenuDossier(drive, id)}</div>` : `<div class="vide">📂 Aucun dossier Drive n’est encore relié à ce pôle.${isPresidente() ? ' Choisissez-le juste au-dessus.' : ' La présidente peut le choisir.'}</div>`}
+    <div id="vue-bureau" class="vue-col">${contenuDossier(drive, id, !!pole)}</div>` : `<div class="vide">📂 Aucun dossier Drive n’est encore relié à ce pôle.${isPresidente() ? ' Choisissez-le juste au-dessus.' : ' La présidente peut le choisir.'}</div>`}
   `, { back: true });
   if (id) brancherRecherche(drive, sousArbre(drive, id));
   const f = document.getElementById('form-pole');
