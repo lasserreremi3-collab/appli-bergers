@@ -23,22 +23,26 @@ if (useEmulators) {
 
 // ---------- Rôles ----------
 export const ROLES = [
-  { id: 'presidente', label: 'Présidente' },
-  { id: 'vice_president', label: 'Vice-président' },
-  { id: 'secretaire', label: 'Secrétaire' },
-  { id: 'tresoriere', label: 'Trésorière' },
-  { id: 'echasses', label: 'Danseur échasses' },
-  { id: 'sol', label: 'Danseuse au sol' },
-  { id: 'membre', label: 'Membre de l’association' }
+  { id: 'presidente', label: 'Présidente', emoji: '👑' },
+  { id: 'vice_president', label: 'Vice-président', emoji: '🎖️' },
+  { id: 'secretaire', label: 'Secrétaire', emoji: '🖋️' },
+  { id: 'tresoriere', label: 'Trésorière', emoji: '💰' },
+  { id: 'echasses', label: 'Danseur échasses', emoji: '🦩' },
+  { id: 'sol', label: 'Danseuse au sol', emoji: '💃' },
+  { id: 'membre', label: 'Membre de l’association', emoji: '💙' }
 ];
 const BUREAU = ['presidente', 'vice_president', 'secretaire', 'tresoriere'];
 const roleLabel = (id) => (ROLES.find((r) => r.id === id) || {}).label || id;
 const TYPES = { sortie: 'Sortie', entrainement: 'Entraînement', evenement: 'Événement' };
+const TYPE_EMOJI = { sortie: '🚌', entrainement: '👟', evenement: '🎉' };
+const roleEmoji = (id) => (ROLES.find((r) => r.id === id) || {}).emoji || '⭐';
+const roleBadge = (id, petit) => `<span class="role r-${esc(id)}${petit ? ' petit' : ''}"><i aria-hidden="true">${roleEmoji(id)}</i>${esc(roleLabel(id))}</span>`;
+const roleBadges = (rs, petit) => (rs || []).map((r) => roleBadge(r, petit)).join('');
 const POLES = [
-  { id: 'presidence', titre: 'Présidence', detail: 'Décisions, représentation, courriers officiels', qui: 'Présidente, Vice-président', roles: ['presidente', 'vice_president'] },
-  { id: 'secretariat', titre: 'Secrétariat', detail: 'Comptes-rendus, statuts, assemblées, convocations', qui: 'Secrétaire', roles: ['secretaire'] },
-  { id: 'tresorerie', titre: 'Trésorerie', detail: 'Comptes, budgets, factures, subventions', qui: 'Trésorière', roles: ['tresoriere'] },
-  { id: 'projets', titre: 'Projets et partenaires', detail: 'Projets en cours, démarchage des partenaires', qui: 'Tout le bureau', roles: BUREAU }
+  { id: 'presidence', emoji: '👑', titre: 'Présidence', detail: 'Décisions, représentation, courriers officiels', qui: 'Présidente, Vice-président', roles: ['presidente', 'vice_president'] },
+  { id: 'secretariat', emoji: '🗒️', titre: 'Secrétariat', detail: 'Comptes-rendus, statuts, assemblées, convocations', qui: 'Secrétaire', roles: ['secretaire'] },
+  { id: 'tresorerie', emoji: '💶', titre: 'Trésorerie', detail: 'Comptes, budgets, factures, subventions', qui: 'Trésorière', roles: ['tresoriere'] },
+  { id: 'projets', emoji: '🤝', titre: 'Projets et partenaires', detail: 'Projets en cours, démarchage des partenaires', qui: 'Tout le bureau', roles: BUREAU }
 ];
 
 // ---------- État ----------
@@ -75,34 +79,74 @@ async function safe(fn) {
   try { await fn(); } catch (e) { console.error(e); toast('Erreur : ' + (e.code || e.message || 'action impossible')); }
 }
 
-const ICONS = {
-  accueil: '<path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',
-  agenda: '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>',
-  membres: '<path d="M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-1a6 6 0 0112 0v1M17 11a3 3 0 100-6M22 21v-1a5 5 0 00-4-4.9"/>',
-  bureau: '<path d="M4 7h16v13H4zM9 7V4h6v3M4 12h16"/>',
-  profil: '<path d="M12 12a5 5 0 100-10 5 5 0 000 10zM3 22a9 9 0 0118 0"/>'
-};
+const NAV = [
+  { id: 'accueil', label: 'Accueil', emoji: '🏠', couleur: 'bleu' },
+  { id: 'agenda', label: 'Agenda', emoji: '🗓️', couleur: 'rouge' },
+  { id: 'membres', label: 'Membres', emoji: '👥', couleur: 'vert' },
+  { id: 'bureau', label: 'Espace Bureau', emoji: '🗂️', couleur: 'or', bureau: true },
+  { id: 'profil', label: 'Mon profil', emoji: '🙂', couleur: 'violet' }
+];
+
+// Confettis aux couleurs du groupe, pour fêter une réponse positive.
+function confettis(el) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = el ? el.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 };
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const couleurs = ['#2549d1', '#f2c14e', '#d6455d', '#1f8a5b', '#7b5cd6', '#f4ead6'];
+  for (let i = 0; i < 28; i++) {
+    const c = document.createElement('span');
+    c.className = 'confetti';
+    const ang = Math.random() * Math.PI * 2, dist = 60 + Math.random() * 110;
+    c.style.cssText = `left:${x}px;top:${y}px;background:${couleurs[i % couleurs.length]};--dx:${Math.cos(ang) * dist}px;--dy:${Math.sin(ang) * dist - 40}px;--rot:${Math.random() * 720 - 360}deg`;
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 1100);
+  }
+}
+
+// Petits flocons en décembre et janvier, comme sur Folk'ondres.
+function neige() {
+  const m = new Date().getMonth();
+  if ((m !== 11 && m !== 0) || document.querySelector('.neige')) return;
+  const n = document.createElement('div');
+  n.className = 'neige';
+  n.setAttribute('aria-hidden', 'true');
+  n.innerHTML = Array.from({ length: 18 }, (_, i) => `<span style="left:${(i * 37) % 100}%;animation-delay:${-(i * 1.7) % 14}s;animation-duration:${10 + (i % 5) * 2}s;font-size:${10 + (i % 4) * 4}px">❄</span>`).join('');
+  document.body.appendChild(n);
+}
+
+function pageHead(surtitre, emoji, titre, texte, extra = '') {
+  return `<section class="page-head"><span class="surtitre">${esc(surtitre)}</span><h2><span class="emoji" aria-hidden="true">${emoji}</span>${esc(titre)}</h2>${texte ? `<p>${texte}</p>` : ''}${extra}</section>`;
+}
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const tabs = [['accueil', 'Accueil'], ['agenda', 'Agenda'], ['membres', 'Membres']];
-  if (isBureau()) tabs.push(['bureau', 'Bureau']);
-  tabs.push(['profil', 'Profil']);
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route;
-  const badge = isOwner() && !roles().length ? 'Administrateur' : roles().length ? roleLabel(roles()[0]) + (roles().length > 1 ? ' +' + (roles().length - 1) : '') : '';
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' ? '#bureau' : route;
+  const items = NAV.filter((n) => !n.bureau || isBureau());
+  const p = state.profil || {};
+  const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
   app$.innerHTML = `
   <div class="shell">
-    <header class="topbar">
-      ${back ? `<button class="icon-btn" data-action="back" aria-label="Retour">&#8249;</button>` : ''}
-      <div class="titre"><strong>${esc(titre)}</strong><span>Bergers du Seignanx</span></div>
-      ${badge ? `<span class="badge-role">${esc(badge)}</span>` : ''}
-    </header>
-    <main>${contenu}</main>
-    <nav class="tabs" aria-label="Navigation"><div class="inner">
-      <div class="brand"><span class="logo"><img src="/logo.png" alt="" onerror="this.remove()">BS</span><span>Bergers<br>du Seignanx</span></div>
-      ${tabs.map(([id, l]) => `<a href="#${id}" class="${current === '#' + id ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[id]}</svg>${l}</a>`).join('')}
-    </div></nav>
+    <aside class="drawer" aria-label="Menu">
+      <a class="brand" href="#accueil"><span class="logo"><img src="/logo.png" alt="" onerror="this.remove()">BS</span><span>Bergers<br>du Seignanx</span></a>
+      <nav class="menu">
+        ${items.map((n) => `<a href="#${n.id}" class="${current === '#' + n.id ? 'on' : ''}"><span class="ico c-${n.couleur}" aria-hidden="true">${n.emoji}</span>${n.label}</a>`).join('')}
+      </nav>
+      <div class="drawer-roles">${roleBadges(roles(), true) || (isOwner() ? '<span class="role r-presidente petit"><i>🔑</i>Administrateur</span>' : '')}</div>
+      <button class="lien-deco" data-action="logout">Se déconnecter</button>
+    </aside>
+    <div class="voile" data-action="menu"></div>
+    <div class="page">
+      <header class="topbar">
+        ${back ? '<button class="top-btn" data-action="back" aria-label="Retour">‹ Retour</button>' : '<button class="top-btn menu-btn" data-action="menu" aria-label="Ouvrir le menu">☰ Menu</button>'}
+        <a class="top-btn rond" href="#accueil" aria-label="Accueil">🏠</a>
+        <strong class="titre">${esc(titre)}</strong>
+        <a class="avatar top-avatar" href="#profil" aria-label="Mon profil">${avatar}</a>
+      </header>
+      <main>${contenu}</main>
+    </div>
   </div>`;
+  document.body.classList.remove('menu-ouvert');
+  neige();
 }
 
 // ---------- Données ----------
@@ -121,18 +165,25 @@ async function loadMembres() {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
+function compteRebours(d) {
+  if (!d) return '';
+  const j = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(new Date().setHours(0, 0, 0, 0))) / 86400e3);
+  if (j < 0) return '';
+  return j === 0 ? '<span class="jx chaud">Aujourd’hui</span>' : j === 1 ? '<span class="jx chaud">Demain</span>' : `<span class="jx">J-${j}</span>`;
+}
+
 function eventCard(e, mine) {
   const d = toDate(e.debut);
   let statut = '';
   const avecDanseurs = (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0;
   if (avecDanseurs && dancerCat()) {
     const r = mine && mine.reponse;
-    statut = r === 'oui' ? '<span class="statut ok">Présent</span>' : r === 'non' ? '<span class="statut">Absent</span>' : r === 'peut' ? '<span class="statut">Peut-être</span>' : '<span class="statut attente">À répondre</span>';
+    statut = r === 'oui' ? '<span class="statut ok">✓ Présent</span>' : r === 'non' ? '<span class="statut">Absent</span>' : r === 'peut' ? '<span class="statut peut">Peut-être</span>' : '<span class="statut attente">✋ À répondre</span>';
   }
   return `<button class="event e-${esc(e.type)}" data-action="open-event" data-id="${esc(e.id)}">
     <div class="date t-${esc(e.type)}"><small>${d ? fmtJour(d) : ''}</small><b>${d ? d.getDate() : ''}</b><small>${d ? fmtMois(d) : ''}</small></div>
-    <div class="info"><span class="pill t-${esc(e.type)}" style="align-self:flex-start">${esc(TYPES[e.type] || e.type)}</span><strong>${esc(e.titre)}</strong><span class="muted">${fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span></div>
-    ${statut}
+    <div class="info"><span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span><strong>${esc(e.titre)}</strong><span class="muted">${fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span>${statut}</div>
+    <span class="fleche" aria-hidden="true">→</span>
   </button>`;
 }
 
@@ -142,6 +193,7 @@ function screenLogin(msg) {
     <span class="logo big"><img src="/logo.png" alt="" onerror="this.remove()">BS</span>
     <h1>Bergers du Seignanx</h1>
     <p class="muted">L'appli du groupe : sorties, entraînements, événements et bureau.</p>
+    <div class="login-roles">${ROLES.map((r) => roleBadge(r.id, true)).join('')}</div>
     ${msg ? `<div class="alerte">${esc(msg)}</div>` : ''}
     <button class="btn google" data-action="login"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Se connecter avec Google</button>
     <p class="muted">À la première connexion, une demande d'accès est envoyée à la présidente.</p>
@@ -169,34 +221,44 @@ async function screenAccueil() {
   }));
   const prochaineSortie = futurs.find((e) => e.type === 'sortie');
   const aRepondre = dancerCat() ? futurs.filter((e) => (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 && !myPres[e.id]).length : null;
-  const semaine = futurs.filter((e) => toDate(e.debut) < new Date(now.getTime() + 7 * 86400e3));
-  let extra = '';
-  if (isPresidente()) {
-    const dem = await getDocs(query(collection(db, 'users'), where('statut', '==', 'en_attente')));
-    if (dem.size) extra += `<a class="alerte" href="#membres">${dem.size} demande${dem.size > 1 ? 's' : ''} d'accès en attente de validation</a>`;
-  }
   const prenom = esc((state.profil && state.profil.nom || '').split(' ')[0]);
   const nbSorties = futurs.filter((e) => e.type === 'sortie').length;
   const nbEntr = futurs.filter((e) => e.type === 'entrainement' && toDate(e.debut) < new Date(now.getTime() + 30 * 86400e3)).length;
-  const tiles = [];
-  if (aRepondre !== null) tiles.push(['rouge', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', '#agenda']);
-  tiles.push(['bleu', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', '#agenda']);
-  tiles.push(['vert', nbEntr, 'entraînement' + (nbEntr > 1 ? 's' : '') + ' ce mois-ci', '#agenda']);
-  if (isBureau()) tiles.push(['or', 'Bureau', 'pôles, réunions, documents', '#bureau']);
-  else tiles.push(['or', 'Membres', 'l\u2019annuaire du groupe', '#membres']);
+  const nbEvt = futurs.filter((e) => e.type === 'evenement').length;
+  let nbReunions = null, nbDemandes = null;
+  if (isBureau()) {
+    const r = await getDocs(query(collection(db, 'reunions'), orderBy('debut')));
+    nbReunions = r.docs.filter((x) => toDate(x.data().debut) >= now).length;
+  }
+  if (isPresidente()) nbDemandes = (await getDocs(query(collection(db, 'users'), where('statut', '==', 'en_attente')))).size;
+  const extra = nbDemandes ? `<a class="alerte" href="#membres">🙋 ${nbDemandes} demande${nbDemandes > 1 ? 's' : ''} d'accès en attente de validation →</a>` : '';
+  const tile = (couleur, emoji, n, label, href) => `<a class="tile" href="${href}"><span class="ico c-${couleur}" aria-hidden="true">${emoji}</span><span class="tile-txt"><strong>${esc(n)}</strong><span>${esc(label)}</span></span></a>`;
+  const groupe = [];
+  if (aRepondre !== null) groupe.push(tile('rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', '#agenda'));
+  groupe.push(tile('bleu', '🚌', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', '#agenda'));
+  groupe.push(tile('vert', '👟', nbEntr, 'entraînement' + (nbEntr > 1 ? 's' : '') + ' ce mois-ci', '#agenda'));
+  groupe.push(tile('or', '🎉', nbEvt, 'événement' + (nbEvt > 1 ? 's' : '') + ' à venir', '#agenda'));
+  const bureau = [];
+  if (nbReunions !== null) bureau.push(tile('violet', '📣', nbReunions, 'réunion' + (nbReunions > 1 ? 's' : '') + ' à venir', '#bureau'));
+  if (nbDemandes !== null) bureau.push(tile(nbDemandes ? 'rouge' : 'vert', '🙋', nbDemandes, 'demande' + (nbDemandes > 1 ? 's' : '') + ' d’accès', '#membres'));
+  if (isBureau()) bureau.push(tile('or', '🗂️', POLES.length, 'pôles et leurs documents', '#bureau'));
+  const prochains = futurs.slice(0, 6);
   layout('Accueil', `
     <section class="hero">
-      <div>
+      <div class="hero-txt">
         <p class="hero-date">${esc(now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
-        <h2>Bonjour ${prenom} !</h2>
+        <h2>Bonjour ${prenom} ! <span class="coucou" aria-hidden="true">👋</span></h2>
         <p>${prochaineSortie ? 'Prochaine sortie : <b>' + esc(prochaineSortie.titre) + '</b>, ' + esc(fmtDate(toDate(prochaineSortie.debut))) + '.' : 'Pas de sortie prévue pour le moment.'}</p>
+        <div class="hero-roles">${roleBadges(roles()) || (isOwner() ? '<span class="role r-presidente"><i>🔑</i>Administrateur</span>' : '')}</div>
       </div>
       <img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx">
     </section>
     ${extra}
-    <div class="tiles">${tiles.map(([c, v, l, h]) => `<a class="tile tile-${c}" href="${h}"><strong>${esc(v)}</strong><span>${esc(l)}</span></a>`).join('')}</div>
-    <div class="section-title">Les 7 prochains jours</div>
-    ${semaine.length ? `<div class="grid-events">${semaine.map((e) => eventCard(e, myPres[e.id])).join('')}</div>` : '<div class="vide">Rien de prévu cette semaine. Profitez-en pour réviser vos pas !</div>'}
+    <section class="bloc"><h3 class="bloc-titre">🗓️ Agenda du groupe</h3><div class="tiles">${groupe.join('')}</div></section>
+    ${bureau.length ? `<section class="bloc"><h3 class="bloc-titre">🏛️ Bureau</h3><div class="tiles">${bureau.join('')}</div></section>` : ''}
+    <section class="bloc"><h3 class="bloc-titre">📅 Prochains rendez-vous <a class="voir" href="#agenda">Tout voir →</a></h3>
+    ${prochains.length ? `<div class="grid-events">${prochains.map((e) => eventCard(e, myPres[e.id])).join('')}</div>` : '<div class="vide">🌿 Rien de prévu pour l’instant. Profitez-en pour réviser vos pas !</div>'}
+    </section>
   `);
 }
 
@@ -214,10 +276,11 @@ async function screenAgenda() {
     const s = await getDoc(doc(db, 'evenements', e.id, 'presences', state.user.uid));
     if (s.exists()) myPres[e.id] = s.data();
   }));
-  const chips = [['tout', 'Tout'], ['sortie', 'Sorties'], ['entrainement', 'Entraînements'], ['evenement', 'Événements']];
+  const chips = [['tout', '✨ Tout'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['evenement', '🎉 Événements']];
   layout('Agenda', `
+    ${pageHead('Agenda du groupe', '🗓️', 'Agenda', 'Sorties, entraînements et événements des Bergers. Touchez un rendez-vous pour dire si vous venez.')}
     <div class="chips">${chips.map(([id, l]) => `<button class="chip ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}</div>
-    ${isBureau() ? '<a class="btn pointille" href="#editer" style="display:flex;align-items:center;justify-content:center;text-decoration:none">+ Nouvel événement</a>' : ''}
+    ${isBureau() ? '<a class="btn pointille" href="#editer">➕ Nouvel événement</a>' : ''}
     ${liste.length ? `<div class="grid-events">${liste.map((e) => eventCard(e, myPres[e.id])).join('')}</div>` : '<div class="vide">Aucun événement pour l\u2019instant.</div>'}
     <button class="btn secondaire petit" data-action="passes">${agendaPasses ? 'Voir les événements à venir' : 'Voir les événements passés'}</button>
   `);
@@ -241,35 +304,35 @@ async function screenEvenement(id) {
   const listeNoms = (rep) => Object.values(pres).filter((p) => p.reponse === rep).map((p) => esc(p.nom)).join(', ') || 'personne';
 
   layout(TYPES[e.type] || 'Événement', `
-    <div class="card">
-      <span class="pill t-${esc(e.type)}" style="align-self:flex-start">${esc(TYPES[e.type] || e.type)}</span>
-      <h2 style="font-size:22px">${esc(e.titre)}</h2>
+    <div class="card detail e-${esc(e.type)}">
+      <span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span>
+      <h2 style="font-size:24px">${esc(e.titre)}</h2>
       <div class="kv">
-        <span>Date</span><span>${esc(fmtDate(d))}, ${fmtHeure(d)}${fin ? ' à ' + fmtHeure(fin) : ''}</span>
-        ${e.lieu ? `<span>Lieu</span><span>${esc(e.lieu)}</span>` : ''}
-        ${e.rdv ? `<span>Rendez-vous</span><span>${esc(e.rdv)}</span>` : ''}
-        ${e.tenue ? `<span>Tenue</span><span>${esc(e.tenue)}</span>` : ''}
+        <span>📅 Date</span><span>${esc(fmtDate(d))}, ${fmtHeure(d)}${fin ? ' à ' + fmtHeure(fin) : ''}</span>
+        ${e.lieu ? `<span>📍 Lieu</span><span>${esc(e.lieu)}</span>` : ''}
+        ${e.rdv ? `<span>⏰ Rendez-vous</span><span>${esc(e.rdv)}</span>` : ''}
+        ${e.tenue ? `<span>👗 Tenue</span><span>${esc(e.tenue)}</span>` : ''}
       </div>
       ${e.description ? `<p style="margin:0;white-space:pre-line">${esc(e.description)}</p>` : ''}
-      ${isBureau() ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}" style="display:inline-flex;align-items:center;text-decoration:none">Modifier</a><button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button></div>` : ''}
+      ${isBureau() ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a><button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button></div>` : ''}
     </div>
     ${avecDanseurs ? `<div class="card">
-      <strong>Danseurs présents</strong>
-      ${e.besoinEchasses ? `<div class="row between"><span>Échasses</span><b>${nEch} / ${e.besoinEchasses}</b></div><div class="bar"><div style="width:${pct(nEch, e.besoinEchasses)}%"></div></div>` : ''}
-      ${e.besoinSol ? `<div class="row between"><span>Au sol</span><b>${nSol} / ${e.besoinSol}</b></div><div class="bar sol"><div style="width:${pct(nSol, e.besoinSol)}%"></div></div>` : ''}
+      <strong class="card-titre">💃 Danseurs présents</strong>
+      ${e.besoinEchasses ? `<div class="row between"><span>🦩 Échasses</span><b>${nEch} / ${e.besoinEchasses}</b></div><div class="bar"><div style="width:${pct(nEch, e.besoinEchasses)}%"></div></div>` : ''}
+      ${e.besoinSol ? `<div class="row between"><span>💃 Au sol</span><b>${nSol} / ${e.besoinSol}</b></div><div class="bar sol"><div style="width:${pct(nSol, e.besoinSol)}%"></div></div>` : ''}
       ${dancerCat() ? `<span class="muted">Ma présence</span><div class="grid3">
-        ${[['oui', 'Présent'], ['peut', 'Peut-être'], ['non', 'Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}">${l}</button>`).join('')}
+        ${[['oui', '✅ Présent'], ['peut', '🤔 Peut-être'], ['non', '❌ Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}">${l}</button>`).join('')}
       </div>` : '<span class="muted">Seuls les danseurs (échasses ou au sol) répondent ici.</span>'}
       ${isBureau() ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
         <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Peut-être :</b> ${listeNoms('peut')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}
     </div>` : ''}
-    ${taches.length ? `<div class="card"><strong>Coups de main recherchés</strong>
+    ${taches.length ? `<div class="card"><strong class="card-titre">🙌 Coups de main recherchés</strong>
       ${taches.map((t, i) => {
         const inscrits = Object.values(benev).filter((b) => (b.taches || []).includes(i));
         const moi = mesTaches.includes(i);
         const plein = !moi && t.besoin && inscrits.length >= t.besoin;
         return `<div class="row between"><div class="grow"><div>${esc(t.label)}</div><div class="muted">${inscrits.length}${t.besoin ? ' / ' + t.besoin : ''} bénévole(s)${inscrits.length ? ' : ' + inscrits.map((b) => esc(b.nom)).join(', ') : ''}</div></div>
-          <button class="btn petit ${moi ? 'on' : 'secondaire'}" data-action="tache" data-id="${esc(id)}" data-i="${i}" ${plein ? 'disabled' : ''}>${moi ? 'Inscrit' : plein ? 'Complet' : 'Je m’inscris'}</button></div>`;
+          <button class="btn petit ${moi ? 'on' : 'secondaire'}" data-action="tache" data-id="${esc(id)}" data-i="${i}" ${plein ? 'disabled' : ''}>${moi ? '✓ Inscrit' : plein ? 'Complet' : '✋ Je m’inscris'}</button></div>`;
       }).join('')}
     </div>` : ''}
   `, { back: true });
@@ -336,23 +399,24 @@ async function screenMembres() {
     demandes = s.docs.map((d) => ({ id: d.id, ...d.data() }));
   }
   const groupes = [
-    ['Bureau', (m) => m.roles.some((r) => BUREAU.includes(r))],
-    ['Danseurs échasses', (m) => m.roles.includes('echasses')],
-    ['Danseuses au sol', (m) => m.roles.includes('sol')],
-    ['Membres de l’association', (m) => m.roles.includes('membre') || !m.roles.length]
+    ['🏛️ Bureau', (m) => (m.roles || []).some((r) => BUREAU.includes(r))],
+    ['🦩 Danseurs échasses', (m) => (m.roles || []).includes('echasses')],
+    ['💃 Danseuses au sol', (m) => (m.roles || []).includes('sol')],
+    ['💙 Membres de l’association', (m) => (m.roles || []).includes('membre') || !(m.roles || []).length]
   ];
   const ligne = (m) => `<div class="item">
       ${m.photo ? `<img class="avatar" src="${safeUrl(m.photo)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${initiales(m.nom)}</span>`}
-      <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="muted ellipsis">${esc((m.roles || []).map(roleLabel).join(', ') || 'Sans rôle')}${m.telephone ? ' · ' + esc(m.telephone) : ''}</div></div>
-      ${isPresidente() ? `<a class="btn secondaire petit" href="#roles/${esc(m.id)}" style="display:inline-flex;align-items:center;text-decoration:none">Rôles</a>` : ''}
+      <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="badges">${roleBadges(m.roles, true) || '<span class="muted">Sans rôle</span>'}</div>${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}</div>
+      ${isPresidente() ? `<a class="btn secondaire petit" href="#roles/${esc(m.id)}">✨ Rôles</a>` : ''}
     </div>`;
   layout('Membres', `
-    ${demandes.length ? `<div class="section-title">Demandes d'accès (${demandes.length})</div><div class="liste">${demandes.map((m) => `<div class="item">
+    ${pageHead('Le groupe', '👥', 'Membres', `${membres.length} membre${membres.length > 1 ? 's' : ''} actif${membres.length > 1 ? 's' : ''}.${isPresidente() ? ' Vous seule pouvez changer les rôles.' : ''}`)}
+    ${demandes.length ? `<div class="section-title">🙋 Demandes d'accès (${demandes.length})</div><div class="liste">${demandes.map((m) => `<div class="item">
         <span class="avatar">${initiales(m.nom)}</span>
         <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="muted ellipsis">${esc(m.email)}</div></div>
-        <a class="btn petit" href="#roles/${esc(m.id)}" style="display:inline-flex;align-items:center;text-decoration:none">Examiner</a>
+        <a class="btn petit" href="#roles/${esc(m.id)}">Examiner</a>
       </div>`).join('')}</div>` : ''}
-    <label class="field">Rechercher<input id="recherche" placeholder="Nom ou rôle"></label>
+    <label class="field recherche"><input id="recherche" placeholder="🔎 Rechercher un nom ou un rôle…" aria-label="Rechercher"></label>
     <div id="groupes">
     ${groupes.map(([titre, f]) => {
       const l = membres.filter(f);
@@ -377,7 +441,7 @@ async function screenRoles(uid) {
       <span class="muted">${esc(m.email)}</span>
       <span class="pill ${m.statut === 'actif' ? 't-entrainement' : m.statut === 'refuse' ? 't-sortie' : 't-evenement'}" style="align-self:flex-start">${m.statut === 'actif' ? 'Accès validé' : m.statut === 'refuse' ? 'Accès refusé' : 'En attente'}</span>
       <div class="section-title">Rôles (plusieurs possibles)</div>
-      ${ROLES.map((r) => `<label class="check"><input type="checkbox" name="roles" value="${r.id}" ${(m.roles || []).includes(r.id) ? 'checked' : ''}>${r.label}</label>`).join('')}
+      <div class="choix-roles">${ROLES.map((r) => `<label class="choix-role r-${r.id}"><input type="checkbox" name="roles" value="${r.id}" ${(m.roles || []).includes(r.id) ? 'checked' : ''}><span class="ico" aria-hidden="true">${r.emoji}</span><span>${r.label}</span></label>`).join('')}</div>
       <button class="btn" type="submit">Valider l'accès et enregistrer les rôles</button>
       ${m.statut !== 'refuse' ? `<button class="btn danger" type="button" data-action="refuser" data-id="${esc(uid)}">${m.statut === 'actif' ? 'Retirer l’accès' : 'Refuser la demande'}</button>` : ''}
     </form>
@@ -389,8 +453,9 @@ async function screenRoles(uid) {
     safe(async () => {
       await updateDoc(doc(db, 'users', uid), { roles: rs, statut: 'actif' });
       if (uid === state.user.uid) await loadProfil();
-      toast('Rôles enregistrés');
-      history.back();
+      confettis(ev.submitter);
+      toast('✨ Rôles enregistrés');
+      setTimeout(() => history.back(), 700);
     });
   });
 }
@@ -417,39 +482,39 @@ async function screenBureau() {
   const saison = `${annee}-${annee + 1}`;
   const payees = membres.filter((m) => cot[m.id] && cot[m.id].saison === saison && cot[m.id].payee).length;
 
-  layout('Bureau', `
-    <span class="muted">Chacun modifie son pôle, les autres membres du bureau consultent.</span>
-    <label class="field">Rechercher un document<input id="recherche-doc" placeholder="Statuts, compte-rendu, budget…"></label>
-    <div class="section-title">Les pôles du bureau</div>
-    ${POLES.map((p) => {
+  layout('Espace Bureau', `
+    ${pageHead('Bureau des Bergers', '🗂️', 'Espace Bureau', 'Tous les documents du bureau, rangés par pôle. Chacun modifie son pôle, les autres consultent.')}
+    <label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label>
+    <div class="section-title">🏛️ Les pôles du bureau</div>
+    <div class="poles">${POLES.map((p) => {
       const l = docs.filter((d) => d.pole === p.id);
       const peut = canPole(p.id);
       return `<div class="card pole ${p.id}">
-        <div class="row between"><strong>${p.titre}</strong><span class="pill ${peut ? 't-evenement' : ''}" style="${peut ? '' : 'background:#efe5d1'}">${peut ? 'Modifier' : 'Consulter'}</span></div>
+        <div class="row between"><strong class="pole-titre"><span class="ico" aria-hidden="true">${p.emoji}</span>${p.titre}</strong><span class="pill ${peut ? 't-evenement' : ''}" style="${peut ? '' : 'background:#efe5d1'}">${peut ? 'Modifier' : 'Consulter'}</span></div>
         <span class="muted">${p.detail} · ${p.qui}</span>
-        ${p.id === 'tresorerie' ? `<div class="info-box">Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>` : ''}
+        ${p.id === 'tresorerie' ? `<div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>` : ''}
         <div class="liste docs">${l.map((d) => `<div class="item"><div class="grow"><a href="${safeUrl(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.titre)}</a><div class="muted">${d.modifieLe ? 'modifié le ' + toDate(d.modifieLe).toLocaleDateString('fr-FR') : ''}${d.par ? ' par ' + esc(d.par) : ''}</div></div>
           ${peut ? `<button class="btn danger petit" data-action="del-doc" data-id="${esc(d.id)}" aria-label="Retirer le document">Retirer</button>` : ''}</div>`).join('') || '<div class="item muted">Aucun document pour l’instant.</div>'}</div>
-        ${peut ? `<form class="add-doc" data-pole="${p.id}" style="display:flex;flex-direction:column;gap:8px">
-          <div class="grid2"><label class="field">Nom du document<input name="titre" required maxlength="150"></label><label class="field">Lien (Google Drive…)<input name="url" type="url" required placeholder="https://"></label></div>
-          <button class="btn secondaire petit" type="submit">Ajouter le document</button></form>` : ''}
+        ${peut ? `<details class="ajout"><summary>➕ Ajouter un document</summary><form class="add-doc" data-pole="${p.id}">
+          <label class="field">Nom du document<input name="titre" required maxlength="150"></label><label class="field">Lien (Google Drive…)<input name="url" type="url" required placeholder="https://"></label>
+          <button class="btn secondaire petit" type="submit">Ajouter le document</button></form></details>` : ''}
       </div>`;
-    }).join('')}
+    }).join('')}</div>
 
-    <div class="row between"><div class="section-title">Réunions à venir</div></div>
-    ${reunions.map((r) => `<div class="card">
-      <strong>${esc(r.titre)}</strong>
+    <div class="section-title">📣 Réunions à venir</div>
+    ${reunions.map((r) => `<div class="card reunion">
+      <div class="row"><div class="date t-reunion"><b>${toDate(r.debut).getDate()}</b><small>${fmtMois(toDate(r.debut))}</small></div><div class="grow"><strong>${esc(r.titre)}</strong> ${compteRebours(toDate(r.debut))}</div></div>
       <span class="muted">${esc(fmtDate(toDate(r.debut)))}, ${fmtHeure(toDate(r.debut))}${r.lieu ? ' · ' + esc(r.lieu) : ''}</span>
       <span class="muted">Convoqués : ${esc((r.convoques || []).map((c) => (c === 'bureau' ? 'Bureau' : roleLabel(c))).join(', '))}</span>
       ${r.ordreDuJour ? `<p style="margin:0;white-space:pre-line">${esc(r.ordreDuJour)}</p>` : ''}
       <div class="row wrap">
-        <button class="btn petit rep-oui ${mesRep[r.id] === true ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="1">Je viens</button>
-        <button class="btn petit rep-non ${mesRep[r.id] === false ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="0">Je ne viens pas</button>
+        <button class="btn petit rep-oui ${mesRep[r.id] === true ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="1">✅ Je viens</button>
+        <button class="btn petit rep-non ${mesRep[r.id] === false ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="0">❌ Je ne viens pas</button>
         <button class="btn danger petit" data-action="del-reunion" data-id="${esc(r.id)}">Supprimer</button>
       </div>
     </div>`).join('') || '<p class="muted">Aucune réunion prévue.</p>'}
     <form class="card" id="form-reunion">
-      <strong>Nouvelle réunion</strong>
+      <strong class="card-titre">➕ Nouvelle réunion</strong>
       <label class="field">Titre<input name="titre" required maxlength="120" placeholder="Réunion de bureau"></label>
       <div class="grid2"><label class="field">Date et heure<input type="datetime-local" name="debut" required></label><label class="field">Lieu<input name="lieu" maxlength="150" placeholder="Visio, au local…"></label></div>
       <label class="field">Ordre du jour<textarea name="ordreDuJour" rows="3" maxlength="2000"></textarea></label>
@@ -502,6 +567,7 @@ async function screenCotisations() {
   const peut = isOwner() || hasRole('tresoriere');
   membres.sort((a, b) => String(a.nom).localeCompare(String(b.nom)));
   layout('Cotisations', `
+    ${pageHead('Trésorerie', '💶', 'Cotisations', '')}
     <span class="muted">Saison ${saison}. ${peut ? 'Cochez quand une cotisation est payée.' : 'Seule la trésorière peut modifier.'}</span>
     <div class="liste">${membres.map((m) => {
       const ok = cot[m.id] && cot[m.id].saison === saison && cot[m.id].payee;
@@ -517,10 +583,14 @@ async function screenCotisations() {
 function screenProfil() {
   const p = state.profil || {};
   layout('Profil', `
-    <form class="card" id="form-profil">
-      <h2 style="font-size:20px">${esc(p.nom || state.user.displayName || '')}</h2>
+    <section class="carte-membre">
+      ${p.photo ? `<img class="avatar xl" src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar xl">${initiales(p.nom)}</span>`}
+      <h2>${esc(p.nom || state.user.displayName || '')}</h2>
       <span class="muted">${esc(state.user.email)}</span>
-      <span class="muted">Rôles : ${esc((p.roles || []).map(roleLabel).join(', ') || (isOwner() ? 'Administrateur (Gmail des Bergers)' : 'aucun'))}</span>
+      <div class="badges centre">${roleBadges(p.roles) || (isOwner() ? '<span class="role r-presidente"><i>🔑</i>Administrateur</span>' : '<span class="muted">Aucun rôle</span>')}</div>
+    </section>
+    <form class="card" id="form-profil">
+      <strong class="card-titre">✏️ Mes informations</strong>
       <label class="field">Nom affiché<input name="nom" required maxlength="80" value="${esc(p.nom || '')}"></label>
       <label class="field">Téléphone<input name="telephone" type="tel" maxlength="20" value="${esc(p.telephone || '')}"></label>
       <button class="btn" type="submit">Enregistrer</button>
@@ -548,7 +618,9 @@ const actions = {
   'open-event': (el) => { location.hash = '#evenement/' + el.dataset.id; },
   filtre: (el) => { agendaFiltre = el.dataset.id; render(); },
   passes: () => { agendaPasses = !agendaPasses; render(); },
+  menu: () => document.body.classList.toggle('menu-ouvert'),
   repondre: (el) => safe(async () => {
+    if (el.dataset.rep === 'oui') confettis(el);
     await setDoc(doc(db, 'evenements', el.dataset.id, 'presences', state.user.uid), {
       reponse: el.dataset.rep, categorie: dancerCat(), nom: state.profil ? state.profil.nom : '', le: serverTimestamp()
     });
@@ -560,6 +632,7 @@ const actions = {
     const cur = (s.exists() && s.data().taches) || [];
     const i = Number(el.dataset.i);
     const taches = cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i];
+    if (!cur.includes(i)) confettis(el);
     await setDoc(ref, { taches, nom: state.profil ? state.profil.nom : '' });
     render();
   }),
@@ -567,6 +640,7 @@ const actions = {
   'del-doc': (el) => { if (confirm('Retirer ce document de la liste ? (le fichier du Drive n’est pas supprimé)')) safe(async () => { await deleteDoc(doc(db, 'documents', el.dataset.id)); render(); }); },
   'del-reunion': (el) => { if (confirm('Supprimer cette réunion ?')) safe(async () => { await deleteDoc(doc(db, 'reunions', el.dataset.id)); render(); }); },
   reunion: (el) => safe(async () => {
+    if (el.dataset.v === '1') confettis(el);
     await setDoc(doc(db, 'reunions', el.dataset.id, 'reponses', state.user.uid), { vient: el.dataset.v === '1', nom: state.profil ? state.profil.nom : '' });
     render();
   }),
