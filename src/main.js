@@ -68,7 +68,7 @@ const voitTout = () => isBureau() || isDanseur() || hasRole('entraineur');
 const mesCommissions = () => (state.profil && state.profil.commissions) || [];
 const voitCommissions = () => isBureau() || mesCommissions().length > 0;
 const canAgenda = (type) => isSecretariat() || (type === 'entrainement' && hasRole('entraineur'));
-const peutRepondre = (e) => e.type === 'evenement' || isDanseur();
+const peutRepondre = (e) => e.type === 'evenement' || isDanseur() || isPresidence();
 const canPole = (p) => (p === 'presidence' ? isPresidence() : p === 'secretariat' ? isSecretariat() : p === 'tresorerie' ? canTreso() : p === 'projets' ? isBureau() : false);
 const isActive = () => isOwner() || (state.profil && state.profil.statut === 'actif');
 const dancerCat = () => (hasRole('echasses') ? 'echasses' : hasRole('sol') ? 'sol' : null);
