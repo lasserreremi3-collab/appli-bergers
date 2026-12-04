@@ -42,6 +42,13 @@ const TYPE_EMOJI = { sortie: '🚌', entrainement: '👟', evenement: '🎉' };
 const roleEmoji = (id) => (ROLES.find((r) => r.id === id) || {}).emoji || '⭐';
 const roleBadge = (id, petit) => `<span class="role r-${esc(id)}${petit ? ' petit' : ''}"><i aria-hidden="true">${roleEmoji(id)}</i>${esc(roleLabel(id))}</span>`;
 const roleBadges = (rs, petit) => (rs || []).map((r) => roleBadge(r, petit)).join('');
+// Affichage court (demande de Rémi) : seulement le grade le plus haut, plus le type de danseur (et musicien).
+const ROLES_PRATIQUE = ['echasses', 'sol', 'musicien'];
+const roleBadgesCourts = (rs, petit) => {
+  const l = rs || [], pratique = ROLES_PRATIQUE.filter((r) => l.includes(r));
+  const grade = ROLES.find((r) => !ROLES_PRATIQUE.includes(r.id) && l.includes(r.id) && !(r.id === 'membre' && pratique.length));
+  return [...(grade ? [grade.id] : []), ...pratique].map((r) => roleBadge(r, petit)).join('');
+};
 const POLES = [
   { id: 'presidence', emoji: '👑', titre: 'Présidence', detail: 'Décisions, représentation, courriers officiels', qui: 'Présidente, Vice-président', roles: ['presidente', 'vice_president'] },
   { id: 'secretariat', emoji: '🗒️', titre: 'Secrétariat', detail: 'Comptes-rendus, statuts, assemblées, convocations', qui: 'Secrétaire', roles: ['secretaire'] },
@@ -198,7 +205,7 @@ function layout(titre, contenu, { back } = {}) {
       <nav class="menu">
         ${items.map((n) => `<a href="#${n.id}" class="${current === '#' + n.id ? 'on' : ''}"><span class="ico c-${n.couleur}" aria-hidden="true">${n.emoji}</span>${n.label}</a>`).join('')}
       </nav>
-      <div class="drawer-roles">${roleBadges(roles(), true) || (isOwner() ? '<span class="role r-presidente petit"><i>🔑</i>Administrateur</span>' : '')}</div>
+      <div class="drawer-roles">${roleBadgesCourts(roles(), true) || (isOwner() ? '<span class="role r-presidente petit"><i>🔑</i>Administrateur</span>' : '')}</div>
       <nav class="menu drawer-bas" aria-label="Mon compte">
         ${isPresidence() ? `<a href="#membres" class="${current === '#membres' ? 'on' : ''}"><span class="ico c-vert" aria-hidden="true">👥</span>Membres</a>` : ''}
         <a href="#profil" class="${current === '#profil' ? 'on' : ''}"><span class="ico c-violet" aria-hidden="true">🙂</span>Mon profil</a>
@@ -537,7 +544,7 @@ async function screenAccueil() {
         <p class="hero-date">${esc(now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
         <h2>Bonjour ${prenom} ! <span class="coucou" aria-hidden="true">👋</span></h2>
         ${prochains.length ? `<ul class="hero-prochains">${prochains.map((x) => `<li><span class="hp-l">${x.ico} ${x.lib}</span> <b>${esc(x.titre)}</b>, ${esc(fmtDate(x.d))}${x.journee ? '' : ' à ' + fmtHeure(x.d)}</li>`).join('')}</ul>` : '<p>Rien de prévu pour le moment.</p>'}
-        <div class="hero-roles">${roleBadges(roles()) || (isOwner() ? '<span class="role r-presidente"><i>🔑</i>Administrateur</span>' : '')}</div>
+        <div class="hero-roles">${roleBadgesCourts(roles()) || (isOwner() ? '<span class="role r-presidente"><i>🔑</i>Administrateur</span>' : '')}</div>
       </div>
       <img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx">
     </section>
@@ -855,7 +862,7 @@ async function screenMembres() {
   ];
   const ligne = (m) => `<div class="item">
       ${m.photo ? `<img class="avatar" src="${safeUrl(m.photo)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${initiales(m.nom)}</span>`}
-      <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="badges">${roleBadges(m.roles, true) || '<span class="muted">Sans rôle</span>'}</div>${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}</div>
+      <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="badges">${roleBadgesCourts(m.roles, true) || '<span class="muted">Sans rôle</span>'}</div>${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}</div>
       ${isPresidente() ? `<a class="btn secondaire petit" href="#roles/${esc(m.id)}">✨ Rôles</a>` : ''}
     </div>`;
   layout('Membres', `
@@ -2259,7 +2266,7 @@ function screenProfil() {
       ${p.photo ? `<img class="avatar xl" src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar xl">${initiales(p.nom)}</span>`}
       <h2>${esc(p.nom || state.user.displayName || '')}</h2>
       <span class="muted">${esc(state.user.email)}</span>
-      <div class="badges centre">${roleBadges(p.roles) || (isOwner() ? '<span class="role r-presidente"><i>🔑</i>Administrateur</span>' : '<span class="muted">Aucun rôle</span>')}</div>
+      <div class="badges centre">${roleBadgesCourts(p.roles) || (isOwner() ? '<span class="role r-presidente"><i>🔑</i>Administrateur</span>' : '<span class="muted">Aucun rôle</span>')}</div>
     </section>
     <form class="card" id="form-profil">
       <strong class="card-titre">✏️ Mes informations</strong>
