@@ -587,7 +587,7 @@ button.tile { border: 1px solid #efe6d3; font: inherit; text-align: left; cursor
 .pr-oui.on { background: var(--vert-clair); border-color: var(--vert); }
 .pr-peut.on { background: var(--or-clair); border-color: var(--or); }
 .pr-non.on { background: var(--rouge-clair); border-color: var(--rouge); }
-.pres-rapide.grand { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+.pres-rapide.grand { display: grid; grid-template-columns: repeat(2, 1fr); width: 100%; }
 .pres-rapide.grand .pr { font-size: 14px; font-weight: 800; color: var(--encre); height: 44px; }
 @media (max-width: 420px) { .pr { min-width: 36px; height: 38px; padding: 0 6px; font-size: 15px; } .rdv-ligne { gap: 5px; } }
 .memo-cat { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 6px; }

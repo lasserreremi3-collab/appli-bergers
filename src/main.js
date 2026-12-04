@@ -119,10 +119,10 @@ function resumeEvt(e) {
   </div>`;
 }
 const memeJourR = (a, b) => a.toDateString() === b.toDateString();
-// Boutons « je viens / peut-être / je ne viens pas », utilisables partout (accueil, résumé, fiche).
+// Boutons « je viens / je ne viens pas » (plus de « peut-être », demande de Rémi), utilisables partout (accueil, résumé, fiche).
 function boutonsPresence(id, mine, grand) {
   const r = mine && mine.reponse;
-  return `<div class="pres-rapide${grand ? ' grand' : ''}" role="group" aria-label="Ma présence">${[['oui', '✅', 'Je viens'], ['peut', '🤔', 'Peut-être'], ['non', '❌', 'Je ne viens pas']].map(([k, ico, l]) => `<button class="pr pr-${k}${r === k ? ' on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${k}" title="${l}" aria-label="${l}" aria-pressed="${r === k}">${ico}${grand ? ' ' + l : ''}</button>`).join('')}</div>`;
+  return `<div class="pres-rapide${grand ? ' grand' : ''}" role="group" aria-label="Ma présence">${[['oui', '✅', 'Je viens'], ['non', '❌', 'Je ne viens pas']].map(([k, ico, l]) => `<button class="pr pr-${k}${r === k ? ' on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${k}" title="${l}" aria-label="${l}" aria-pressed="${r === k}">${ico}${grand ? ' ' + l : ''}</button>`).join('')}</div>`;
 }
 function listeResume(evts) {
   if (!evts.length) return '<p class="muted">Rien de prévu pour l’instant.</p>';
@@ -238,7 +238,7 @@ function eventCard(e, mine) {
   let statut = '';
   if (peutRepondre(e)) {
     const r = mine && mine.reponse;
-    statut = r === 'oui' ? '<span class="statut ok">✓ Présent</span>' : r === 'non' ? '<span class="statut">Absent</span>' : r === 'peut' ? '<span class="statut peut">Peut-être</span>' : '<span class="statut attente">✋ À répondre</span>';
+    statut = r === 'oui' ? '<span class="statut ok">✓ Présent</span>' : r === 'non' ? '<span class="statut">Absent</span>' : '<span class="statut attente">✋ À répondre</span>';
   }
   return `<button class="event e-${esc(e.type)}" data-action="open-event" data-id="${esc(e.id)}">
     <div class="date t-${esc(e.type)}"><small>${d ? fmtJour(d) : ''}</small><b>${d ? d.getDate() : ''}</b><small>${d ? fmtMois(d) : ''}</small></div>
@@ -281,7 +281,7 @@ async function screenAccueil() {
   }));
   const prochaineSortie = futurs.find((e) => e.type === 'sortie');
   const dans30j = new Date(now.getTime() + 30 * 86400e3);
-  const aRepondreL = futurs.slice(0, 12).filter((e) => peutRepondre(e) && !myPres[e.id] && toDate(e.debut) < dans30j);
+  const aRepondreL = futurs.slice(0, 12).filter((e) => peutRepondre(e) && (!myPres[e.id] || myPres[e.id].reponse === 'peut') && toDate(e.debut) < dans30j);
   const aRepondre = aRepondreL.length;
   const prenom = esc((state.profil && state.profil.nom || '').split(' ')[0]);
   const nbSorties = futurs.filter((e) => e.type === 'sortie').length;
@@ -523,10 +523,10 @@ async function screenEvenement(id) {
       ${canAgenda(e.type) ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a><button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button></div>` : ''}
       ${isEntraineur() && e.type !== 'evenement' ? `<a class="btn petit" href="#memo/${esc(id)}">🎯 Mémo de l’entraîneur</a>` : ''}
     </div>
-    ${peutRepondre(e) ? `<div class="card"><strong class="card-titre">🙋 Ma présence</strong><div class="grid3">
-        ${[['oui', '✅ Présent'], ['peut', '🤔 Peut-être'], ['non', '❌ Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}">${l}</button>`).join('')}
+    ${peutRepondre(e) ? `<div class="card"><strong class="card-titre">🙋 Ma présence</strong><div class="grid2">
+        ${[['oui', '✅ Présent'], ['non', '❌ Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}">${l}</button>`).join('')}
       </div>${!avecDanseurs && (isBureau() || isEntraineur()) ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
-        <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Peut-être :</b> ${listeNoms('peut')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}</div>` : ''}
+        <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}</div>` : ''}
     ${memo && ((memo.danses || []).length || memo.note) ? `<div class="card memo-vue"><strong class="card-titre">🎯 Programme de l’entraîneur</strong>${memo.note ? `<p style="margin:0;white-space:pre-line">${esc(memo.note)}</p>` : ''}
       ${(memo.danses || []).map((d, i) => `<div class="memo-danse"><b>${i + 1}. ${esc(d.nom)}</b>${d.notes ? `<span class="muted">${esc(d.notes)}</span>` : ''}${(d.danseurs || []).length ? `<span class="memo-noms">${(d.danseurs || []).map((u) => `<span class="chip-nom">${(pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂'} ${esc((pres[u] && pres[u].nom) || (d.noms && d.noms[u]) || '?')}</span>`).join('')}</span>` : ''}</div>`).join('')}</div>` : ''}
     ${avecDanseurs ? `<div class="card">
@@ -534,7 +534,7 @@ async function screenEvenement(id) {
       ${e.besoinEchasses ? `<div class="row between"><span>🦩 Échasses</span><b>${nEch} / ${e.besoinEchasses}</b></div><div class="bar"><div style="width:${pct(nEch, e.besoinEchasses)}%"></div></div>` : ''}
       ${e.besoinSol ? `<div class="row between"><span>💃 Au sol</span><b>${nSol} / ${e.besoinSol}</b></div><div class="bar sol"><div style="width:${pct(nSol, e.besoinSol)}%"></div></div>` : ''}
       ${isBureau() || isEntraineur() ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
-        <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Peut-être :</b> ${listeNoms('peut')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}
+        <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}
     </div>` : ''}
     ${taches.length ? `<div class="card"><strong class="card-titre">🙌 Coups de main recherchés</strong>
       ${taches.map((t, i) => {
@@ -1223,7 +1223,6 @@ async function screenMemo(id) {
     </section>
     <section class="bloc"><h3 class="bloc-titre">🙋 Réponses des danseurs</h3>
       <div class="memo-rep"><b>✅ Présents (${groupe('oui').length})</b>${parCat(groupe('oui'), (g) => `<span class="chip-nom">${esc(g.nom)}</span>`) || '<span class="muted">personne pour l’instant</span>'}</div>
-      <div class="memo-rep"><b>🤔 Peut-être (${groupe('peut').length})</b>${parCat(groupe('peut'), (g) => `<span class="chip-nom peut">${esc(g.nom)}</span>`) || '<span class="muted">personne</span>'}</div>
       <div class="memo-rep"><b>❌ Absents (${groupe('non').length})</b><span>${groupe('non').map((g) => `<span class="chip-nom non">${esc(g.nom)}</span>`).join('') || '<span class="muted">personne</span>'}</span></div>
     </section>
     <form id="form-memo" class="vue-col">
@@ -1238,7 +1237,7 @@ async function screenMemo(id) {
     </form>
   `, { back: true });
   const zone = document.getElementById('memo-danses');
-  const candidats = [...groupe('oui'), ...groupe('peut')];
+  const candidats = groupe('oui');
   const dessiner = () => {
     zone.innerHTML = danses.map((x, i) => `<div class="memo-danse edit" data-i="${i}">
       <div class="row"><b class="memo-num">${i + 1}</b><input class="champ grow" data-k="nom" value="${esc(x.nom)}" maxlength="120" aria-label="Nom de la danse">
@@ -1275,7 +1274,7 @@ async function screenMemo(id) {
       <section><h2>🎵 Danses (${danses.filter((x) => x.nom.trim()).length})</h2>
       ${danses.filter((x) => x.nom.trim()).map((x, i) => `<div class="fp-danse"><h3>${i + 1}. ${esc(x.nom)}</h3>${x.notes ? `<p>${esc(x.notes)}</p>` : ''}${x.danseurs.length ? CATS.map(([k, t]) => { const l = x.danseurs.filter((u) => deCat([{ categorie: (pres[u] || {}).categorie }], k).length); return l.length ? `<p class="fp-noms">${t} : ${l.map((u) => esc(nom(u))).join(' · ')}</p>` : ''; }).join('') : '<p class="fp-noms"><i>danseurs à placer</i></p>'}</div>`).join('') || '<p><i>Aucune danse prévue.</i></p>'}</section>
       <section class="fp-pres"><h2>🙋 Présences</h2>${CATS.map(([k, t]) => { const l = deCat(groupe('oui'), k); return l.length ? `<p><b>Présents ${t} (${l.length}) :</b> ${l.map((g) => esc(g.nom)).join(', ')}</p>` : ''; }).join('') || '<p><b>Présents :</b> —</p>'}
-      <p><b>Peut-être (${groupe('peut').length}) :</b> ${groupe('peut').map((g) => esc(g.nom)).join(', ') || '—'}</p><p><b>Absents (${groupe('non').length}) :</b> ${groupe('non').map((g) => esc(g.nom)).join(', ') || '—'}</p></section>
+      <p><b>Absents (${groupe('non').length}) :</b> ${groupe('non').map((g) => esc(g.nom)).join(', ') || '—'}</p></section>
       <footer>Imprimé le ${esc(new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}</footer>`;
     document.body.appendChild(f);
     const t = document.title;
@@ -1572,7 +1571,7 @@ const actions = {
   repondre: (el) => safe(async () => {
     if (el.dataset.rep === 'oui') confettis(el);
     fermerFenetre();
-    toast(el.dataset.rep === 'oui' ? '✅ C’est noté, vous venez !' : el.dataset.rep === 'peut' ? '🤔 Noté : peut-être' : '❌ Noté : vous ne venez pas');
+    toast(el.dataset.rep === 'oui' ? '✅ C’est noté, vous venez !' : '❌ Noté : vous ne venez pas');
     await setDoc(doc(db, 'evenements', el.dataset.id, 'presences', state.user.uid), {
       reponse: el.dataset.rep, categorie: dancerCat() || 'membre', nom: state.profil ? state.profil.nom : '', le: serverTimestamp()
     });
