@@ -25,7 +25,7 @@ if (useEmulators) {
 // ---------- Rôles ----------
 export const ROLES = [
   { id: 'presidente', label: 'Présidente', emoji: '🥇' },
-  { id: 'vice_president', label: 'Vice-président', emoji: '🥇' },
+  { id: 'vice_president', label: 'Vice-président', emoji: '🥈' },
   { id: 'secretaire', label: 'Secrétaire', emoji: '🖋️' },
   { id: 'tresoriere', label: 'Trésorière', emoji: '💰' },
   { id: 'bureau', label: 'Membre du bureau', emoji: '🗂️' },
@@ -265,7 +265,7 @@ function masquerExt(id) { const o = extMasques(); o[id] = Date.now(); try { loca
 function extEvt(a, x) {
   const debut = x.j ? new Date(x.d + 'T00:00:00') : new Date(x.d);
   const fin = x.f ? (x.j ? new Date(new Date(x.f + 'T00:00:00').getTime() - 60e3) : new Date(x.f)) : null;
-  return { id: 'x~' + a.key + '~' + x.i, externe: true, key: a.key, gid: x.i, agenda: a.nom, couleur: a.couleur, modifiable: peutModifierAgenda(a), roles: a.roles || [], type: 'externe', titre: x.t, lieu: x.l, description: x.x, debut, fin, journee: !!x.j };
+  return { id: 'x~' + a.key + '~' + x.i, externe: true, key: a.key, gid: x.i, agenda: a.nom, couleur: a.couleur, modifiable: peutModifierAgenda(a), roles: a.roles || [], genreAg: a.genre || '', type: 'externe', titre: x.t, lieu: x.l, description: x.x, debut, fin, journee: !!x.j };
 }
 async function loadAgendasExt(force) {
   if (!force && Date.now() - agendasExt.at < 60e3) return agendasExt;
@@ -293,7 +293,10 @@ async function loadAgendasExt(force) {
 // Entraînements et sorties scintillent partout (demande de Rémi), y compris dans les autres agendas Google.
 // Type déduit du nom d'un agenda relié (« Entraînements », « Sorties Bergers », « Évènements Bergers »…).
 const genreNom = (n) => (/entra[iî]n/i.test(n || '') ? 'entrainement' : /sortie/i.test(n || '') ? 'sortie' : /[ée]v[èéeê]nement/i.test(n || '') ? 'evenement' : '');
-const genreExt = (e) => (e && e.externe ? genreNom(e.agenda) : '');
+// Type d'un agenda relié : choisi par la présidence dans les réglages, sinon deviné d'après son nom.
+// Un agenda au nom libre (« Buvette », « Animations »…) compte comme des événements, sauf réunions, fériés, vacances, anniversaires.
+const genreAgenda = (nom, choix) => (choix === 'autre' ? '' : choix || genreNom(nom) || (/r[ée]union|bureau|\bca\b|conseil|f[ée]ri|vacances|holiday|anniv|commission/i.test(nom || '') ? '' : 'evenement'));
+const genreExt = (e) => (e && e.externe ? genreAgenda(e.agenda, e.genreAg) : '');
 const typeDe = (e) => (e && e.externe ? genreExt(e) : e && e.type);
 const brille = (e) => (e && (e.type === 'entrainement' || e.type === 'sortie') ? ' brille' : ['entrainement', 'sortie'].includes(genreExt(e)) ? ' brille t-' + genreExt(e) : genreExt(e) ? ' t-' + genreExt(e) : '');
 const extStyle = (e) => (e && e.externe && !genreExt(e) ? ` style="--ext:${esc(e.couleur || '#5b8def')}"` : '');
@@ -375,6 +378,7 @@ async function reglagesAgendas() {
     <form id="form-agendas" class="vue-col">
       <p class="muted">Choisissez qui voit chaque agenda dans l’appli. La présidence et le bureau voient tout. Les agendas « modifiable » se mettent à jour dans les deux sens (présidence, secrétariat, et l’entraîneur sur les agendas des entraîneurs).</p>
       ${trouves.length ? trouves.map((a) => ({ ...a, roles: Array.isArray((conf.roles || {})[a.id]) ? conf.roles[a.id] : a.roles, choisi: a.choisi || Array.isArray((conf.roles || {})[a.id]) })).map((a) => `<div class="ag-ligne" data-cal="${esc(a.id)}"><b>${esc(a.nom)}</b> <span class="statut ${['owner', 'writer'].includes(a.acces) ? 'ok' : 'attente'}">${['owner', 'writer'].includes(a.acces) ? '✏️ modifiable' : '👁️ lecture seule'}</span>${a.choisi ? '' : ' <span class="muted">(proposé d’après le nom)</span>'}
+        <label class="field petit">Type de rendez-vous<select class="champ" data-genre>${[['', 'Automatique (d’après le nom)'], ['evenement', '🎉 Événements'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['autre', '📅 Autre (réunions, fériés…)']].map(([k, l]) => `<option value="${k}" ${((conf.genres || {})[a.id] || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <div class="chips">${GROUPES_AGENDA.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" ${(a.roles || []).includes(k) || (a.roles || []).includes('tous') ? 'checked' : ''}>${l}</label>`).join('')}</div></div>`).join('') : '<p class="muted">Aucun autre agenda trouvé pour l’instant (la liste se met à jour toutes les 5 minutes). Si un agenda partagé n’apparaît pas, ajoutez son identifiant ci-dessous : Google Agenda › Paramètres de l’agenda › « Intégrer l’agenda » › ID de l’agenda.</p>'}
       ${echecs.length ? `<div class="info-box">⚠️ ${echecs.length > 1 ? 'Ces agendas ne sont pas accessibles' : 'Cet agenda n’est pas accessible'} : partagez-${echecs.length > 1 ? 'les' : 'le'} avec firebase-adminsdk-fbsvc@bergers-du-seignanx.iam.gserviceaccount.com (« Apporter des modifications aux événements »).<br>${echecs.map((x) => `<code>${esc(x.id)}</code>`).join('<br>')}</div>` : ''}
       <label class="field">Ajouter un agenda par son identifiant<input name="ajout" placeholder="ID xxxx@group.calendar.google.com ou lien « Intégrer l’agenda »" maxlength="400"></label>
@@ -395,8 +399,8 @@ function brancherReglagesAgendas() {
   });
   fo.addEventListener('submit', (ev) => {
     ev.preventDefault();
-    const roles = {};
-    fo.querySelectorAll('.ag-ligne').forEach((l) => { const v = [...l.querySelectorAll('input:checked')].map((x) => x.value); roles[l.dataset.cal] = v.includes('tous') ? ['tous'] : v; });
+    const roles = {}, genres = {};
+    fo.querySelectorAll('.ag-ligne').forEach((l) => { const v = [...l.querySelectorAll('input:checked')].map((x) => x.value); roles[l.dataset.cal] = v.includes('tous') ? ['tous'] : v; const g = l.querySelector('[data-genre]'); if (g && g.value) genres[l.dataset.cal] = g.value; });
     const brut = fo.querySelector('[name=ajout]').value.trim();
     // On accepte aussi le lien « Intégrer l'agenda » : l'ID est dans le paramètre src.
     let ajout = brut;
@@ -406,7 +410,7 @@ function brancherReglagesAgendas() {
       const m = await getDoc(doc(db, 'agendasConf', 'main'));
       const ajouts = (m.exists() ? m.data().ajouts : []) || [];
       if (ajout && !ajouts.includes(ajout)) ajouts.push(ajout);
-      await setDoc(doc(db, 'agendasConf', 'main'), { roles, ajouts, maj: serverTimestamp() }, { merge: true });
+      await setDoc(doc(db, 'agendasConf', 'main'), { roles, genres, ajouts, maj: serverTimestamp() }, { merge: true });
       toast('✅ Enregistré : appliqué dans les 5 minutes'); render();
     });
   });

@@ -133,7 +133,7 @@ export async function synchroniserAgendas() {
     let evts;
     try { evts = await lister(c.id, timeMin, timeMax); } catch { stats.erreurs++; continue; }
     stats.agendas++; stats.evenements += evts.length; gardes.add(k);
-    publics.push({ key: k, nom, couleur: c.backgroundColor || '#5b8def', roles, modifiable: ['owner', 'writer'].includes(c.accessRole) });
+    publics.push({ key: k, nom, couleur: c.backgroundColor || '#5b8def', roles, genre: String((conf.genres || {})[c.id] || ''), modifiable: ['owner', 'writer'].includes(c.accessRole) });
     const empreinte = createHash('sha1').update(JSON.stringify([nom, roles, c.backgroundColor, evts])).digest('hex');
     const ref = db.collection('agendasEvts').doc(k);
     const avant = await ref.get();
