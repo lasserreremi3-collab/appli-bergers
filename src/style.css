@@ -654,5 +654,3 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .memo-danse, .trbud, .convoc-ligne + .convoc-ligne { border-bottom-color: #d3e5f1; }
 .btn { box-shadow: 0 3px 0 #164a72; }
 .btn.secondaire, .btn.google { box-shadow: 0 3px 0 var(--beige-fonce); }
-.bandeau-apercu { position: sticky; top: 62px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px; background: #fff4d6; color: #6b4a00; font-weight: 700; font-size: 14px; border-bottom: 2px solid var(--or); }
-.bandeau-apercu .btn { min-height: 32px; }

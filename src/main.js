@@ -50,24 +50,8 @@ const POLES = [
 
 // ---------- État ----------
 const state = { user: null, profil: null, loading: true };
-const vraiOwner = () => !!state.user && String(state.user.email || '').toLowerCase() === OWNER_EMAIL.toLowerCase() && state.user.emailVerified;
-// Mode « Essayer un rôle » (présidence seulement) : l'appli s'affiche comme pour ce rôle, rien n'est enregistré.
-const APERCUS = [
-  { k: 'membre', l: '💙 Membre', roles: ['membre'] },
-  { k: 'echasses', l: '🦩 Danseur échasses', roles: ['echasses'] },
-  { k: 'sol', l: '💃 Danseuse au sol', roles: ['sol'] },
-  { k: 'entraineur', l: '🎯 Entraîneur', roles: ['entraineur'] },
-  { k: 'commission', l: '🧩 Membre d’une commission', roles: ['membre'], commission: true },
-  { k: 'ca', l: '🏛️ Membre du CA', roles: ['ca', 'membre'] },
-  { k: 'bureau', l: '🗂️ Membre du bureau', roles: ['bureau'] },
-  { k: 'secretaire', l: '🖋️ Secrétaire', roles: ['secretaire'] },
-  { k: 'tresoriere', l: '💰 Trésorière', roles: ['tresoriere'] },
-  { k: 'vice_president', l: '🎖️ Vice-président', roles: ['vice_president'] }
-];
-const peutEssayer = () => vraiOwner() || ((state.profil && state.profil.roles) || []).some((r) => r === 'presidente' || r === 'vice_president');
-const apercu = () => { if (!peutEssayer()) return null; try { return JSON.parse(sessionStorage.getItem('bergers-apercu') || 'null'); } catch { return null; } };
-const isOwner = () => vraiOwner() && !apercu();
-const roles = () => { const a = apercu(); return a ? a.roles : (state.profil && state.profil.roles) || []; };
+const isOwner = () => !!state.user && String(state.user.email || '').toLowerCase() === OWNER_EMAIL.toLowerCase() && state.user.emailVerified;
+const roles = () => (state.profil && state.profil.roles) || [];
 const hasRole = (r) => roles().includes(r);
 // Droits (demande de Rémi 2026-12-04) :
 //  présidence (présidente, vice-président) voit et fait tout ; seule la présidente change les rôles ;
@@ -81,7 +65,7 @@ const isSecretariat = () => isPresidence() || hasRole('secretaire');
 const isEntraineur = () => isPresidence() || hasRole('entraineur');
 const isDanseur = () => hasRole('echasses') || hasRole('sol');
 const voitTout = () => isBureau() || isDanseur() || hasRole('entraineur');
-const mesCommissions = () => { const a = apercu(); return a ? a.commissions || [] : (state.profil && state.profil.commissions) || []; };
+const mesCommissions = () => (state.profil && state.profil.commissions) || [];
 const voitCommissions = () => isBureau() || mesCommissions().length > 0;
 const canAgenda = (type) => isSecretariat() || (type === 'entrainement' && hasRole('entraineur'));
 const peutRepondre = (e) => e.type === 'evenement' || isDanseur();
@@ -156,9 +140,7 @@ function toast(msg) {
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 2800);
 }
-async function safe0(fn) { try { await fn(); } catch (e) { console.error(e); toast('Erreur : ' + (e.code || e.message)); } }
 async function safe(fn) {
-  if (apercu()) { toast('👁️ Mode aperçu : rien n’est enregistré'); return; }
   try { await fn(); } catch (e) { console.error(e); toast('Erreur : ' + (e.code || e.message || 'action impossible')); }
 }
 
@@ -217,7 +199,6 @@ function layout(titre, contenu, { back } = {}) {
         <strong class="titre">${esc(titre)}</strong>
         <a class="avatar top-avatar" href="#profil" aria-label="Mon profil">${avatar}</a>
       </header>
-      ${apercu() ? `<div class="bandeau-apercu">👁️ Aperçu : <b>${esc(apercu().l)}</b> · rien n’est enregistré <button class="btn petit" data-action="apercu-fin">Quitter l’aperçu</button></div>` : ''}
       <main>${contenu}</main>
     </div>
   </div>`;
@@ -1538,10 +1519,6 @@ function screenProfil() {
       <label class="field">Téléphone<input name="telephone" type="tel" maxlength="20" value="${esc(p.telephone || '')}"></label>
       <button class="btn" type="submit">Enregistrer</button>
     </form>
-    ${peutEssayer() ? `<section class="card"><strong class="card-titre">👁️ Essayer un rôle</strong>
-      <span class="muted">Voyez l’appli exactement comme une personne qui a ce rôle (menus, pages, droits). Rien n’est enregistré pendant l’essai.</span>
-      <div class="chips">${APERCUS.map((a) => `<button class="chip ${apercu() && apercu().k === a.k ? 'on' : ''}" data-action="apercu" data-k="${a.k}">${esc(a.l)}</button>`).join('')}</div>
-      ${apercu() ? '<button class="btn secondaire petit" data-action="apercu-fin">Revenir à mon vrai rôle</button>' : ''}</section>` : ''}
     <button class="btn danger" data-action="logout">Se déconnecter</button>
   `);
   document.getElementById('form-profil').addEventListener('submit', (ev) => {
@@ -1617,14 +1594,6 @@ const actions = {
     await setDoc(doc(db, 'reunions', el.dataset.id, 'reponses', state.user.uid), { vient: el.dataset.v === '1', nom: state.profil ? state.profil.nom : '' });
     render();
   }),
-  apercu: (el) => safe0(async () => {
-    const a = APERCUS.find((x) => x.k === el.dataset.k);
-    let commissions = [];
-    if (a.commission) { const c = listeCommissions(await chargerDrive().catch(() => null))[0]; commissions = c ? [c.id] : []; }
-    sessionStorage.setItem('bergers-apercu', JSON.stringify({ k: a.k, l: a.l, roles: a.roles, commissions }));
-    toast('👁️ Vous voyez l’appli comme : ' + a.l); location.hash = '#accueil'; render();
-  }),
-  'apercu-fin': () => { sessionStorage.removeItem('bergers-apercu'); toast('Retour à votre vrai rôle'); render(); },
   'voir-lettre': (el) => voirLettre((resumes.reunionsParId || {})[el.dataset.id]),
   'treso-tab': (el) => { treso.tab = el.dataset.k; render(); },
   'treso-ev': (el) => { Object.assign(treso, { tab: 'ops', ev: el.dataset.ev, q: '', bud: '', cpt: '', sens: '' }); render(); },
