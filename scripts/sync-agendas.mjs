@@ -92,9 +92,10 @@ export async function synchroniserAgendas() {
   // Agendas ajoutés à la main par la présidente (identifiant d'agenda) : on les met dans la liste du compte.
   const liste = await api('GET', '/users/me/calendarList?maxResults=250&showHidden=true');
   const connus = new Set((liste.items || []).map((c) => c.id));
+  const echecs = [];
   for (const id of (conf.ajouts || []).map(idAgenda)) {
     if (!id || connus.has(id) || id === PRINCIPAL) continue;
-    try { await api('POST', '/users/me/calendarList', { id }); stats.ajoutes++; } catch { stats.erreurs++; }
+    try { await api('POST', '/users/me/calendarList', { id }); stats.ajoutes++; } catch (e) { stats.erreurs++; echecs.push({ id, code: e.status || 0 }); }
   }
   const items = stats.ajoutes ? (await api('GET', '/users/me/calendarList?maxResults=250&showHidden=true')).items || [] : liste.items || [];
   const agendas = items.filter((c) => c.id !== PRINCIPAL && !c.primary && !/gserviceaccount\.com$/.test(c.id) && !(conf.masques || []).includes(c.id));
@@ -141,7 +142,7 @@ export async function synchroniserAgendas() {
   for (const d of (await db.collection('agendasEvts').get()).docs) {
     if (!gardes.has(d.id)) { await d.ref.delete(); stats.retires++; }
   }
-  await db.collection('agendasConf').doc('trouves').set({ liste: trouves, maj: Timestamp.now() });
+  await db.collection('agendasConf').doc('trouves').set({ liste: trouves, echecs, maj: Timestamp.now() });
   await db.collection('config').doc('agendasListe').set({ liste: publics, maj: Timestamp.now() });
   return stats;
 }
