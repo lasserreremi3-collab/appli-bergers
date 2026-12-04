@@ -546,7 +546,8 @@ function chipEvt(e, mine, compact) {
 }
 
 async function screenAgenda() {
-  const tous = (await loadEvents()).filter((e) => agendaFiltre === 'tout' || e.type === agendaFiltre);
+  // Filtre : un type (les agendas reliés nommés « entraînement » / « sortie » comptent aussi), ou un agenda relié (ag:<clé>).
+  const tous = (await loadEvents()).filter((e) => agendaFiltre === 'tout' || (agendaFiltre.startsWith('ag:') ? e.key === agendaFiltre.slice(3) : e.type === agendaFiltre || genreExt(e) === agendaFiltre));
   const auj = new Date();
   let debut, fin, titre;
   if (agendaVue === 'mois') {
@@ -615,7 +616,8 @@ async function screenAgenda() {
       <button class="btn secondaire petit" data-action="passes">${agendaPasses ? 'Voir les événements à venir' : 'Voir les événements passés'}</button>`;
   }
 
-  const chips = [['tout', 'Tout'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['evenement', '🎉 Événements'], ...(agendasExt.liste.length ? [['externe', '📅 Autres agendas']] : [])];
+  const chips = [['tout', 'Tout'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['evenement', '🎉 Événements'], ];
+  const chipsAgendas = agendasExt.liste.map((a) => `<button class="leg leg-ag ${agendaFiltre === 'ag:' + a.key ? 'on' : ''}" style="--ext:${esc(a.couleur || '#5b8def')}" data-action="filtre" data-id="ag:${esc(a.key)}">📅 ${esc(a.nom)}</button>`).join('');
   const reglages = await reglagesAgendas();
   // Résumé du mois affiché, lisible d'un coup d'œil (pour tout le monde).
   const mRef = agendaVue === 'liste' ? auj : agendaRef;
@@ -646,7 +648,7 @@ async function screenAgenda() {
           ${agendaVue !== 'liste' ? '<button class="nav-btn" data-action="cal-nav" data-d="1" aria-label="Suivant">›</button>' : ''}
         </div>
       </div>
-      <div class="legende" ${voitTout() || agendasExt.liste.length ? '' : 'hidden'}>${chips.map(([id, l]) => `<button class="leg ${id !== 'tout' ? 't-' + id : ''} ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}</div>
+      <div class="legende" ${voitTout() || agendasExt.liste.length ? '' : 'hidden'}>${chips.map(([id, l]) => `<button class="leg ${id !== 'tout' ? 't-' + id : ''} ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}${chipsAgendas}</div>
       ${vue}
     </section>
     ${resumeMois}
