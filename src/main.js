@@ -1611,6 +1611,23 @@ function cvImprimer(html, titre) {
   document.title = titre.replace(/[\\/:*?"<>|]/g, '-');
   setTimeout(() => { window.print(); document.title = t; }, 200);
 }
+// Convocation en PDF dans le Drive du secrétariat (demande de Rémi) : même script Google que les contrats.
+const CV_PDF_CSS = `body{margin:0;font-family:Georgia,'Times New Roman',serif;font-size:11pt;line-height:1.45;color:#1a1a1a}
+.cv-in p{margin:0 0 8pt}.cv-entete{border-bottom:2pt solid #1b3a9c;padding-bottom:6pt;margin-bottom:14pt}
+.cv-entete img{width:52pt;height:52pt;vertical-align:middle;margin-right:10pt}.cv-entete div{display:inline-block;vertical-align:middle}
+.cv-entete b{display:block;font-family:Arial,sans-serif;font-size:17pt;color:#1b3a9c}.cv-entete span{font-family:Arial,sans-serif;font-size:9pt;color:#586074}
+.cv-haut{text-align:right;margin-bottom:14pt}.cv-dest{font-weight:bold;margin-top:4pt}.cv-objet{margin-bottom:12pt}
+.cv-odj ol{margin:4pt 0 10pt;padding-left:18pt}.cv-extra{font-style:italic}.cv-signe{text-align:right;margin-top:14pt}.cv-signe span,.cv-signe b{display:block}
+.cv-pouvoir{margin-top:22pt;border-top:1pt dashed #888;padding-top:10pt;font-size:10pt}.cv-pouvoir p{margin:5pt 0 0}`;
+const cvNomFichier = (d) => `${d.date || ''} Convocation ${d.titre || 'réunion'}`.trim().replace(/[\\/:*?"<>|]/g, '-').slice(0, 150);
+async function cvPdf(d, faiteLe) {
+  const logo = await ctDataUrl('/logo-contrat.png').catch(() => '');
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(cvNomFichier(d))}</title><style>@page{size:A4;margin:16mm}${CV_PDF_CSS}</style></head><body>${cvLettre(d, faiteLe).replace('src="/logo.png"', `src="${logo}"`)}</body></html>`;
+  return { etat: 'demande', html, nom: cvNomFichier(d) };
+}
+const cvBadgeDrive = (r) => (!r.pdf ? (isSecretariat() ? `<button class="btn petit secondaire" data-action="cv-drive" data-id="${esc(r.id)}">📁 Ranger dans le Drive</button>` : '')
+  : r.pdf.etat === 'ok' && r.pdf.lien ? `<a class="btn petit secondaire" href="${esc(r.pdf.lien)}" target="_blank" rel="noopener noreferrer">📁 PDF dans le Drive</a>`
+  : r.pdf.etat === 'erreur' ? `<span class="chip-nom non" title="${esc(r.pdf.erreur || '')}">⚠️ Pas rangé dans le Drive</span>` : '<span class="chip-nom">⏳ Drive d’ici 5 min</span>');
 async function carteConvocs() {
   return `<a class="treso-carte convoc-carte" href="#convocations"><span class="pole-ico" aria-hidden="true">📨</span><span class="grow"><strong>Convocations</strong><span class="muted">Bureau, CA, AG, danseurs, commission… la lettre se fait toute seule</span></span><span class="fleche">→</span></a>`;
 }
@@ -1670,7 +1687,7 @@ async function screenConvocations() {
       ${envoyees.length ? `<div class="liste">${envoyees.map((r) => { const l = reps[r.id] || [], oui = l.filter((x) => x.vient), non = l.filter((x) => !x.vient); const dd = toDate(r.debut);
         return `<div class="item cv-envoi"><div class="date t-reunion"><b>${dd.getDate()}</b><small>${fmtMois(dd)}</small></div><div class="grow"><b>${esc(r.titre)}</b><div class="muted">${esc(fmtDate(dd))}, ${fmtHeure(dd)}${r.lieu ? ' · ' + esc(r.lieu) : ''}</div><div class="muted">Convoqués : ${esc((r.convoques || []).map((c) => libConv(c, comms)).join(', ') || '—')}</div>
           <div class="cv-reps"><span class="chip-nom">✅ ${oui.length} viennent</span><span class="chip-nom non">❌ ${non.length} excusés</span></div>${l.length ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary><p class="muted"><b>Viennent :</b> ${oui.map((x) => esc(x.nom)).join(', ') || 'personne'}</p><p class="muted"><b>Ne viennent pas :</b> ${non.map((x) => esc(x.nom)).join(', ') || 'personne'}</p></details>` : ''}</div>
-          ${r.lettre ? `<button class="btn petit secondaire" data-action="voir-lettre" data-id="${esc(r.id)}">📄 Lettre</button>` : ''}</div>`; }).join('')}</div>` : '<p class="muted">Aucune convocation à venir.</p>'}
+          ${r.lettre ? `<div class="vue-col" style="gap:6px"><button class="btn petit secondaire" data-action="voir-lettre" data-id="${esc(r.id)}">📄 Lettre</button>${cvBadgeDrive(r)}</div>` : ''}</div>`; }).join('')}</div>` : '<p class="muted">Aucune convocation à venir.</p>'}
     </section>
   `, { back: true });
   resumes.reunionsParId = Object.fromEntries(envoyees.map((r) => [r.id, r]));
@@ -1709,13 +1726,15 @@ async function screenConvocations() {
     if (!(d.convoques || []).length) { err.textContent = 'Choisissez qui reçoit la convocation dans l’appli.'; return; }
     const debut = new Date(`${d.date}T${d.debut}`);
     safe(async () => {
+      const pdf = await cvPdf(d, new Date());
       await addDoc(collection(db, 'reunions'), {
+        pdf,
         titre: d.titre.trim(), debut: Timestamp.fromDate(debut), fin: d.fin ? Timestamp.fromDate(new Date(`${d.date}T${d.fin}`)) : null, lieu: d.lieu.trim(),
         ordreDuJour: d.odj.trim(), convoques: d.convoques, creePar: state.profil ? state.profil.nom : '', creeLe: serverTimestamp(),
         lettre: { type: d.type, dest: d.dest, intro: d.intro, visio: d.visio, extra: d.extra, pouvoir: !!d.pouvoir, ville: d.ville, signe: d.signe, nomSigne: d.nomSigne, date: d.date, debut: d.debut, fin: d.fin, faiteLe: new Date().toISOString() }
       });
       confettis(ev.submitter);
-      toast('📣 Convocation envoyée dans l’appli');
+      toast('📣 Convocation envoyée dans l’appli · PDF dans le Drive d’ici 5 min');
       render();
     });
   });
@@ -2175,6 +2194,13 @@ const actions = {
   reunion: (el) => safe(async () => {
     if (el.dataset.v === '1') confettis(el);
     await setDoc(doc(db, 'reunions', el.dataset.id, 'reponses', state.user.uid), { vient: el.dataset.v === '1', nom: state.profil ? state.profil.nom : '' });
+    render();
+  }),
+  'cv-drive': (el) => safe(async () => {
+    const r = (resumes.reunionsParId || {})[el.dataset.id];
+    if (!r || !r.lettre) return;
+    await updateDoc(doc(db, 'reunions', r.id), { pdf: await cvPdf(lettreDeReunion(r), r.lettre.faiteLe ? new Date(r.lettre.faiteLe) : null) });
+    toast('📁 Le PDF arrive dans le Drive d’ici 5 minutes');
     render();
   }),
   'voir-lettre': (el) => voirLettre((resumes.reunionsParId || {})[el.dataset.id]),
