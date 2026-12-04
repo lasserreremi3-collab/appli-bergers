@@ -8,7 +8,7 @@
     "build": "vite build",
     "test:rules": "firebase emulators:exec --only firestore --project demo-bergers \"node --test tests/rules.test.js\"",
     "deploy": "vite build && firebase deploy",
-    "test:sync": "firebase emulators:exec --only firestore --project demo-bergers \"node --test tests/sync-agenda.test.mjs\""
+    "test:sync": "firebase emulators:exec --only firestore --project demo-bergers \"node --test tests/sync-agenda.test.mjs tests/sync-drive.test.mjs\""
   },
   "dependencies": {
     "firebase": "^12.19.0"

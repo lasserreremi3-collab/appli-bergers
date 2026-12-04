@@ -1,4 +1,4 @@
-name: Synchro agenda Google
+name: Synchro agenda Google et Drive
 
 on:
   schedule:
@@ -33,6 +33,15 @@ jobs:
           printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
           node scripts/sync-agenda.mjs
+      - name: Copier le Drive du bureau dans l'appli
+        if: always()
+        continue-on-error: true
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          node scripts/sync-drive.mjs
       # GitHub met en pause les tâches planifiées d'un dépôt public sans activité pendant 60 jours :
       # on la réactive une fois par jour pour qu'elle tourne pour toujours.
       - name: Garder la synchro active

@@ -32,30 +32,31 @@ const demain = new Date(Date.now() + 86400e3);
 
 test('synchro dans les deux sens', async () => {
   for (const d of (await db.collection('evenements').get()).docs) await db.recursiveDelete(d.ref);
+  await db.collection('config').doc('agenda').delete();
   const a = await db.collection('evenements').add({ type: 'sortie', titre: 'Fête', lieu: 'Ondres', debut: Timestamp.fromDate(demain), modifieLe: Timestamp.now() });
   events.set('gx', { id: 'gx', summary: 'Entraînement du mardi', start: { dateTime: demain.toISOString() }, end: { dateTime: demain.toISOString() }, updated: stamp(), status: 'confirmed' });
 
-  let s = await synchroniser();
+  let s = await synchroniser({ complet: true });
   assert.equal(s.envoyes, 1); assert.equal(s.importes, 1);
   const aDoc = (await a.get()).data();
   assert.ok(aDoc.googleId && events.get(aDoc.googleId).summary === '🚌 Fête');
   const imp = (await db.collection('evenements').where('googleId', '==', 'gx').get()).docs[0];
   assert.equal(imp.data().type, 'entrainement');
 
-  s = await synchroniser();
+  s = await synchroniser({ complet: false });
   assert.deepEqual([s.envoyes, s.importes, s.versAppli, s.versGoogle], [0, 0, 0, 0], 'rien ne doit bouger au 2e passage');
 
   await new Promise((r) => setTimeout(r, 1700));
   await a.update({ titre: 'Grande fête', modifieLe: Timestamp.now() });
   events.set('gx', { ...events.get('gx'), summary: 'Entraînement déplacé', location: 'Salle B', updated: stamp() });
-  s = await synchroniser();
+  s = await synchroniser({ complet: false });
   assert.equal(s.versGoogle, 1); assert.equal(s.versAppli, 1);
   assert.equal(events.get(aDoc.googleId).summary, '🚌 Grande fête');
   assert.equal((await imp.ref.get()).data().lieu, 'Salle B');
 
   events.delete('gx');
   await a.delete();
-  s = await synchroniser();
+  s = await synchroniser({ complet: true });
   assert.equal(s.supprAppli, 1); assert.equal(s.supprGoogle, 1);
   assert.equal((await imp.ref.get()).exists, false);
   assert.equal(events.size, 0);

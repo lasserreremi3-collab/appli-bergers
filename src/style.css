@@ -388,3 +388,24 @@ details.ajout form { display: flex; flex-direction: column; gap: 8px; margin-top
   .cal-actions .seg { flex: none; }
   .cal-barre h3 { font-size: 20px; }
 }
+
+/* Accueil : la semaine en liste simple */
+.semaine-liste { display: flex; flex-direction: column; gap: 14px; }
+.sj { display: flex; flex-direction: column; gap: 6px; }
+.sj-nom { font-weight: 900; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--gris); }
+.sj-nom.auj { color: var(--bleu-vif); }
+.rdv { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; border-left: 5px solid var(--bleu); background: #f8f9fc; border-radius: 10px; padding: 10px 12px; cursor: pointer; font-size: 15px; color: var(--encre); transition: background .15s, transform .1s; }
+.rdv:hover { background: var(--bleu-clair); transform: translateX(2px); }
+.rdv.t-sortie { border-left-color: var(--rouge); }
+.rdv.t-entrainement { border-left-color: var(--vert); }
+.rdv.t-evenement { border-left-color: #d9a21b; }
+.rdv-h { font-weight: 900; font-size: 14px; color: var(--gris); min-width: 52px; }
+.rdv-t { flex: 1; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rdv-a { font-size: 12px; font-weight: 800; color: var(--rouge); background: var(--rouge-clair); padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+@media (min-width: 960px) { .semaine-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; } }
+a.drive-item, a.pole-lien { text-decoration: none; color: inherit; }
+a.pole-lien:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(27, 58, 156, .14); }
+a.pole-lien { transition: transform .15s, box-shadow .15s; }
+.fil { font-size: 13.5px; font-weight: 700; color: var(--gris); }
+.fil a { text-decoration: none; }
+#resultats:not([hidden]) { display: flex; }

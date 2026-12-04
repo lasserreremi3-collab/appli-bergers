@@ -241,8 +241,26 @@ async function screenAccueil() {
   const bureau = [];
   if (nbReunions !== null) bureau.push(tile('violet', '📣', nbReunions, 'réunion' + (nbReunions > 1 ? 's' : '') + ' à venir', '#bureau'));
   if (nbDemandes !== null) bureau.push(tile(nbDemandes ? 'rouge' : 'vert', '🙋', nbDemandes, 'demande' + (nbDemandes > 1 ? 's' : '') + ' d’accès', '#membres'));
-  if (isBureau()) bureau.push(tile('or', '🗂️', POLES.length, 'pôles et leurs documents', '#bureau'));
-  const prochains = futurs.slice(0, 6);
+  if (isBureau()) bureau.push(tile('or', '🗂️', 'Drive', 'documents du bureau', '#bureau'));
+  const finSemaine = new Date(debutJour(now).getTime() + 7 * 86400e3);
+  const semaine = futurs.filter((e) => toDate(e.debut) < finSemaine);
+  const jours = [];
+  semaine.forEach((e) => {
+    const d = toDate(e.debut);
+    const cle = debutJour(d).getTime();
+    let j = jours.find((x) => x.cle === cle);
+    if (!j) { j = { cle, d, evts: [] }; jours.push(j); }
+    j.evts.push(e);
+  });
+  const nomJour = (d) => {
+    const n = Math.round((debutJour(d) - debutJour(now)) / 86400e3);
+    return n <= 0 ? 'Aujourd’hui' : n === 1 ? 'Demain' : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  };
+  const ligneRdv = (e) => {
+    const mine = myPres[e.id];
+    const attente = dancerCat() && (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 && !mine;
+    return `<button class="rdv t-${esc(e.type)}" data-action="open-event" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente ? '<span class="rdv-a">✋ À répondre</span>' : mine && mine.reponse === 'oui' ? '<span class="rdv-ok">✅</span>' : ''}</button>`;
+  };
   layout('Accueil', `
     <section class="hero">
       <div class="hero-txt">
@@ -254,11 +272,11 @@ async function screenAccueil() {
       <img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx">
     </section>
     ${extra}
+    <section class="bloc"><h3 class="bloc-titre">📅 Cette semaine <a class="voir" href="#agenda">Tout l’agenda →</a></h3>
+    ${jours.length ? `<div class="semaine-liste">${jours.map((j) => `<div class="sj"><div class="sj-nom${Math.round((debutJour(j.d) - debutJour(now)) / 86400e3) <= 0 ? ' auj' : ''}">${esc(nomJour(j.d))}</div>${j.evts.map(ligneRdv).join('')}</div>`).join('')}</div>` : '<div class="vide">🌿 Rien de prévu cette semaine. Profitez-en pour réviser vos pas !</div>'}
+    </section>
     <section class="bloc"><h3 class="bloc-titre">🗓️ Agenda du groupe</h3><div class="tiles">${groupe.join('')}</div></section>
     ${bureau.length ? `<section class="bloc"><h3 class="bloc-titre">🏛️ Bureau</h3><div class="tiles">${bureau.join('')}</div></section>` : ''}
-    <section class="bloc"><h3 class="bloc-titre">📅 Prochains rendez-vous <a class="voir" href="#agenda">Tout voir →</a></h3>
-    ${prochains.length ? `<div class="grid-events">${prochains.map((e) => eventCard(e, myPres[e.id])).join('')}</div>` : '<div class="vide">🌿 Rien de prévu pour l’instant. Profitez-en pour réviser vos pas !</div>'}
-    </section>
   `);
 }
 
@@ -562,15 +580,75 @@ async function screenRoles(uid) {
   });
 }
 
-async function screenBureau() {
+// ---------- Drive du bureau ----------
+const DRIVE_RACINE = '1Lm26g9a79dZwJVv4RuJMbJb_mAV1Pe2z';
+function iconeFichier(m) {
+  if (m === 'application/vnd.google-apps.folder') return '📁';
+  if (/spreadsheet|excel|csv/.test(m)) return '📊';
+  if (/presentation|powerpoint/.test(m)) return '📽️';
+  if (/google-apps.form/.test(m)) return '📋';
+  if (/document|word|text/.test(m)) return '📝';
+  if (/pdf/.test(m)) return '📕';
+  if (/^image\//.test(m)) return '🖼️';
+  if (/^video\//.test(m)) return '🎬';
+  if (/^audio\//.test(m)) return '🎵';
+  if (/zip|compressed/.test(m)) return '🗜️';
+  return '📄';
+}
+function styleDossier(nom) {
+  const n = nom.toLowerCase();
+  if (/pr[ée]sid/.test(n)) return { e: '👑', c: 'presidence' };
+  if (/secr[ée]t/.test(n)) return { e: '🗒️', c: 'secretariat' };
+  if (/tr[ée]so|banque|compta|budget/.test(n)) return { e: '💶', c: 'tresorerie' };
+  if (/partenai|projet|commission|sponsor/.test(n)) return { e: '🤝', c: 'projets' };
+  if (/[ée]v[ée]nement|sortie|animation|festival/.test(n)) return { e: '🎉', c: 'projets' };
+  if (/photo|image|vid[ée]o/.test(n)) return { e: '📸', c: 'secretariat' };
+  return { e: '📁', c: 'autre' };
+}
+const estDossier = (it) => it.m === 'application/vnd.google-apps.folder';
+const quand = (t) => (t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '');
+function ligneDrive(it, chemin) {
+  if (estDossier(it)) {
+    return `<a class="item drive-item" href="#bureau/${esc(it.c || it.i)}"><span class="ico c-bleu" aria-hidden="true">📁</span><div class="grow"><div class="ellipsis"><b>${esc(it.n)}</b></div>${chemin ? `<div class="muted ellipsis">📁 ${esc(chemin)}</div>` : ''}</div><span class="fleche">→</span></a>`;
+  }
+  return `<a class="item drive-item" href="${safeUrl(it.l)}" target="_blank" rel="noopener noreferrer"><span class="ico c-or" aria-hidden="true">${iconeFichier(it.m)}</span><div class="grow"><div class="ellipsis"><b>${esc(it.n)}</b></div><div class="muted ellipsis">modifié le ${esc(quand(it.t))}${it.u ? ' · par ' + esc(it.u) : ''}${chemin ? ' · 📁 ' + esc(chemin) : ''}</div></div><span class="fleche">↗</span></a>`;
+}
+async function chargerDrive() {
+  const s = await getDoc(doc(db, 'config', 'drive')).catch(() => null);
+  if (!s || !s.exists() || !s.data().items) return null;
+  const d = s.data();
+  const parId = new Map(d.items.map((x) => [x.i, x]));
+  const enfants = (id) => d.items.filter((x) => x.p === id);
+  const chemin = (it) => { const n = []; let p = parId.get(it.p); let k = 0; while (p && k++ < 8) { n.unshift(p.n); p = parId.get(p.p); } return n.join(' › '); };
+  return { ...d, parId, enfants, chemin };
+}
+
+async function screenDossier(id) {
+  const drive = await chargerDrive();
+  if (!drive) { location.hash = '#bureau'; return; }
+  const dossier = [...drive.parId.values()].find((x) => (x.c || x.i) === id);
+  const fil = [];
+  let p = dossier;
+  let k = 0;
+  while (p && k++ < 8) { fil.unshift(p); p = drive.parId.get(p.p); }
+  const contenu = drive.enfants(id);
+  const st = styleDossier(dossier ? dossier.n : '');
+  layout(dossier ? dossier.n : 'Dossier', `
+    <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Bureau</a>${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
+    ${pageHead('Espace Bureau', st.e, dossier ? dossier.n : 'Dossier', `${contenu.length} élément${contenu.length > 1 ? 's' : ''}. Touchez un dossier pour l’ouvrir, un fichier pour le lire dans Google Drive.`, `<div class="row wrap"><a class="btn secondaire petit" href="https://drive.google.com/drive/folders/${esc(id)}" target="_blank" rel="noopener noreferrer">Ouvrir dans Google Drive ↗</a></div>`)}
+    <div class="liste">${contenu.map((it) => ligneDrive(it)).join('') || '<div class="item muted">Ce dossier est vide.</div>'}</div>
+  `, { back: true });
+}
+
+async function screenBureau(param) {
   if (!isBureau()) { location.hash = '#accueil'; return; }
-  const [docsSnap, reuSnap, cotSnap, membres] = await Promise.all([
-    getDocs(query(collection(db, 'documents'), orderBy('modifieLe', 'desc'))),
+  if (param) return screenDossier(param);
+  const [drive, reuSnap, cotSnap, membres] = await Promise.all([
+    chargerDrive(),
     getDocs(query(collection(db, 'reunions'), orderBy('debut'))),
     getDocs(collection(db, 'cotisations')),
     loadMembres()
   ]);
-  const docs = docsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const now = new Date(Date.now() - 3 * 3600e3);
   const reunions = reuSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => toDate(r.debut) >= now);
   const mesRep = {};
@@ -584,24 +662,28 @@ async function screenBureau() {
   const saison = `${annee}-${annee + 1}`;
   const payees = membres.filter((m) => cot[m.id] && cot[m.id].saison === saison && cot[m.id].payee).length;
 
+  const fichiers = drive ? drive.items.filter((x) => !estDossier(x)).sort((x, y) => String(y.t).localeCompare(String(x.t))) : [];
+  const poles = drive ? drive.enfants(drive.racine || DRIVE_RACINE) : [];
+  const maj = drive && drive.verifieLe ? toDate(drive.verifieLe) : null;
   layout('Espace Bureau', `
-    ${pageHead('Bureau des Bergers', '🗂️', 'Espace Bureau', 'Tous les documents du bureau, rangés par pôle. Chacun modifie son pôle, les autres consultent.')}
+    ${pageHead('Bureau des Bergers', '🗂️', 'Espace Bureau', 'Tous les documents du bureau, rangés comme dans le Drive. Touchez un dossier pour l’ouvrir, un fichier pour le lire.', `<div class="row wrap">${maj ? `<span class="synchro">🔄 Mis à jour le ${esc(maj.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · toutes les 5 min</span>` : ''}<a class="btn secondaire petit" href="https://drive.google.com/drive/folders/${DRIVE_RACINE}" target="_blank" rel="noopener noreferrer">Ouvrir le Drive ↗</a></div>`)}
+    ${drive ? `
     <label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label>
-    <div class="section-title">🏛️ Les pôles du bureau</div>
-    <div class="poles">${POLES.map((p) => {
-      const l = docs.filter((d) => d.pole === p.id);
-      const peut = canPole(p.id);
-      return `<div class="card pole ${p.id}">
-        <div class="row between"><strong class="pole-titre"><span class="ico" aria-hidden="true">${p.emoji}</span>${p.titre}</strong><span class="pill ${peut ? 't-evenement' : ''}" style="${peut ? '' : 'background:#efe5d1'}">${peut ? 'Modifier' : 'Consulter'}</span></div>
-        <span class="muted">${p.detail} · ${p.qui}</span>
-        ${p.id === 'tresorerie' ? `<div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>` : ''}
-        <div class="liste docs">${l.map((d) => `<div class="item"><div class="grow"><a href="${safeUrl(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.titre)}</a><div class="muted">${d.modifieLe ? 'modifié le ' + toDate(d.modifieLe).toLocaleDateString('fr-FR') : ''}${d.par ? ' par ' + esc(d.par) : ''}</div></div>
-          ${peut ? `<button class="btn danger petit" data-action="del-doc" data-id="${esc(d.id)}" aria-label="Retirer le document">Retirer</button>` : ''}</div>`).join('') || '<div class="item muted">Aucun document pour l’instant.</div>'}</div>
-        ${peut ? `<details class="ajout"><summary>➕ Ajouter un document</summary><form class="add-doc" data-pole="${p.id}">
-          <label class="field">Nom du document<input name="titre" required maxlength="150"></label><label class="field">Lien (Google Drive…)<input name="url" type="url" required placeholder="https://"></label>
-          <button class="btn secondaire petit" type="submit">Ajouter le document</button></form></details>` : ''}
-      </div>`;
-    }).join('')}</div>
+    <div id="resultats" class="liste" hidden></div>
+    <div id="vue-bureau">
+      <div class="section-title">🏛️ Les dossiers du Bureau</div>
+      <div class="poles">${poles.map((it) => {
+        if (!estDossier(it)) return '';
+        const st = styleDossier(it.n);
+        const nb = drive.enfants(it.c || it.i).length;
+        return `<a class="card pole ${st.c} pole-lien" href="#bureau/${esc(it.c || it.i)}"><div class="row between"><strong class="pole-titre"><span class="ico" aria-hidden="true">${st.e}</span>${esc(it.n)}</strong><span class="fleche">→</span></div><span class="muted">${nb} élément${nb > 1 ? 's' : ''}</span></a>`;
+      }).join('')}</div>
+      ${poles.some((x) => !estDossier(x)) ? `<div class="liste">${poles.filter((x) => !estDossier(x)).map((it) => ligneDrive(it)).join('')}</div>` : ''}
+      <div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>
+      <div class="section-title">🕑 Derniers documents modifiés</div>
+      <div class="liste">${fichiers.slice(0, 8).map((it) => ligneDrive(it, drive.chemin(it))).join('') || '<div class="item muted">Aucun document.</div>'}</div>
+    </div>` : `<div class="vide">📂 Le Drive du bureau arrive bientôt ici. Il apparaîtra quelques minutes après le partage du dossier avec l’appli.</div>
+      <div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>`}
 
     <div class="section-title">📣 Réunions à venir</div>
     ${reunions.map((r) => `<div class="card reunion">
@@ -630,17 +712,6 @@ async function screenBureau() {
       <button class="btn" type="submit">Créer la réunion</button>
     </form>
   `);
-  document.querySelectorAll('form.add-doc').forEach((f) => f.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const fd = new FormData(f);
-    const url = String(fd.get('url')).trim();
-    if (!/^https:\/\//i.test(url)) { toast('Le lien doit commencer par https://'); return; }
-    safe(async () => {
-      await addDoc(collection(db, 'documents'), { titre: String(fd.get('titre')).trim(), url, pole: f.dataset.pole, modifieLe: serverTimestamp(), par: state.profil ? state.profil.nom : state.user.email });
-      toast('Document ajouté');
-      render();
-    });
-  }));
   document.getElementById('form-reunion').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
@@ -653,9 +724,15 @@ async function screenBureau() {
       render();
     });
   });
-  document.getElementById('recherche-doc').addEventListener('input', (ev) => {
-    const q = ev.target.value.toLowerCase();
-    document.querySelectorAll('.docs .item').forEach((it) => { it.style.display = it.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+  const champ = document.getElementById('recherche-doc');
+  if (champ && drive) champ.addEventListener('input', () => {
+    const q = champ.value.trim().toLowerCase();
+    const res = document.getElementById('resultats');
+    document.getElementById('vue-bureau').hidden = !!q;
+    res.hidden = !q;
+    if (!q) return;
+    const trouves = drive.items.filter((x) => x.n.toLowerCase().includes(q)).slice(0, 40);
+    res.innerHTML = trouves.map((it) => ligneDrive(it, drive.chemin(it))).join('') || '<div class="item muted">Aucun document ne correspond.</div>';
   });
 }
 
@@ -774,7 +851,7 @@ async function render() {
   try {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), editer: () => screenEditer(param),
-      membres: screenMembres, roles: () => screenRoles(param), bureau: screenBureau, cotisations: screenCotisations, profil: screenProfil
+      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, profil: screenProfil
     };
     if (seq !== renderSeq) return;
     await (screens[route] || screenAccueil)();

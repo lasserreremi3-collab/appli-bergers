@@ -106,7 +106,7 @@ async function listerGoogle(timeMin, timeMax) {
   return items.filter((g) => g.status !== 'cancelled' && g.start);
 }
 
-export async function synchroniser() {
+export async function synchroniser(options = {}) {
   const maintenant = new Date();
   const timeMin = new Date(maintenant.getTime() - 86400e3);
   const timeMax = new Date(maintenant.getTime() + 365 * 86400e3);
@@ -118,58 +118,109 @@ export async function synchroniser() {
   if (sansDetails) {
     throw new Error('Google ne donne que les disponibilités : partagez l’agenda des Bergers avec le compte de service, droit « Apporter des modifications aux événements ».');
   }
-  const snap = await db.collection('evenements').get();
-  const appli = snap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
-  const parId = new Map(appli.map((e) => [e.id, e]));
-  const parGoogleId = new Map(appli.filter((e) => e.googleId).map((e) => [e.googleId, e]));
-  const vus = new Set();
+  // Pour rester dans les limites gratuites de Firebase, on garde un index (googleId → événement)
+  // dans un seul document, et on ne relit tous les événements qu'une fois toutes les 30 minutes.
+  const cfgRef = db.collection('config').doc('agenda');
+  const cfgSnap = await cfgRef.get();
+  const cfg = cfgSnap.exists ? cfgSnap.data() : {};
+  const index = { ...(cfg.index || {}) };
+  const derniere = cfg.derniereSynchro ? cfg.derniereSynchro.toMillis() : 0;
+  const complet = options.complet ?? (!cfg.index || maintenant.getMinutes() % 30 < 5 || maintenant - derniere > 20 * 60e3);
+
+  const charge = new Map();
+  const garder = (d) => { const e = { id: d.id, ref: d.ref, ...d.data() }; charge.set(e.id, e); return e; };
+  if (complet) {
+    (await db.collection('evenements').where('debut', '>=', Timestamp.fromDate(timeMin)).get()).docs.forEach(garder);
+  } else {
+    (await db.collection('evenements').where('modifieLe', '>', Timestamp.fromMillis(derniere - 120e3)).get()).docs.forEach(garder);
+  }
+  const parGoogleId = new Map([...charge.values()].filter((e) => e.googleId).map((e) => [e.googleId, e]));
+  const lire = async (id) => { if (charge.has(id)) return charge.get(id); const d = await db.collection('evenements').doc(id).get(); return d.exists ? garder(d) : null; };
+  const vusGoogle = new Set();
+  const vusAppli = new Set();
 
   for (const g of google) {
+    vusGoogle.add(g.id);
     const bergersId = g.extendedProperties && g.extendedProperties.private && g.extendedProperties.private.bergersId;
-    const e = parGoogleId.get(g.id) || (bergersId && parId.get(bergersId));
-    const now = Timestamp.now();
-    if (!e) {
-      if (bergersId) {
-        // Créé par l'appli puis supprimé dans l'appli : on le retire de Google.
+    const entree = index[g.id];
+    let e = parGoogleId.get(g.id) || (bergersId && charge.get(bergersId)) || null;
+    if (!e && entree) {
+      // Connu : on ne relit l'événement que si Google l'a modifié, ou lors du passage complet.
+      if (!complet && g.updated === entree.u) { vusAppli.add(entree.id); continue; }
+      e = await lire(entree.id);
+      if (!e) {
+        // Supprimé dans l'appli : on le retire de Google.
+        await api('DELETE', '/' + encodeURIComponent(g.id));
+        delete index[g.id];
+        stats.supprGoogle++;
+        continue;
+      }
+    }
+    if (!e && bergersId) {
+      e = await lire(bergersId);
+      if (!e) {
         await api('DELETE', '/' + encodeURIComponent(g.id));
         stats.supprGoogle++;
-      } else {
-        // Ajouté directement dans Google Agenda : on l'ajoute à l'appli.
-        const f = depuisGoogle(g);
-        await db.collection('evenements').add({
-          type: devinerType(f.titre), ...f, rdv: '', tenue: '', description: String(g.description || '').slice(0, 2000),
-          besoinEchasses: 0, besoinSol: 0, taches: [], googleId: g.id, gMaj: g.updated || '',
-          modifieLe: now, gSyncLe: now, modifiePar: 'Google Agenda'
-        });
-        stats.importes++;
+        continue;
       }
+    }
+    const now = Timestamp.now();
+    if (!e) {
+      // Ajouté directement dans Google Agenda : on l'ajoute à l'appli.
+      const f = depuisGoogle(g);
+      const ref = await db.collection('evenements').add({
+        type: devinerType(f.titre), ...f, rdv: '', tenue: '', description: String(g.description || '').slice(0, 2000),
+        besoinEchasses: 0, besoinSol: 0, taches: [], googleId: g.id, gMaj: g.updated || '', origine: 'google',
+        modifieLe: now, gSyncLe: now, modifiePar: 'Google Agenda'
+      });
+      index[g.id] = { id: ref.id, u: g.updated || '', d: f.debut.toMillis() };
+      vusAppli.add(ref.id);
+      stats.importes++;
       continue;
     }
-    vus.add(e.id);
-    const reparer = e.titre === 'Sans titre' && !!g.summary;
+    vusAppli.add(e.id);
+    const reparer = (e.titre === 'Sans titre' && !!g.summary) || (!bergersId && e.type === 'evenement' && devinerType(e.titre) !== 'evenement');
     const googleChange = reparer || (!!e.gMaj && g.updated !== e.gMaj);
     const appliChange = !e.gMaj || !e.gSyncLe || (e.modifieLe && e.modifieLe.toMillis() > e.gSyncLe.toMillis() + 1500);
+    let u = e.gMaj || g.updated || '';
     if (googleChange) {
       // Modifié dans Google Agenda : la modification revient dans l'appli.
       const f = depuisGoogle(g);
-      if (!bergersId) f.description = String(g.description || '').slice(0, 2000);
+      if (!bergersId) {
+        f.description = String(g.description || '').slice(0, 2000);
+        if (e.type === 'evenement') f.type = devinerType(f.titre);
+      }
       await e.ref.update({ ...f, googleId: g.id, gMaj: g.updated || '', modifieLe: now, gSyncLe: now, modifiePar: 'Google Agenda' });
+      u = g.updated || '';
       stats.versAppli++;
     } else if (appliChange) {
       // Modifié dans l'appli : on met à jour Google.
       const r = await api('PATCH', '/' + encodeURIComponent(g.id), versGoogle(e.id, e));
       await e.ref.update({ googleId: g.id, gMaj: r.updated || '', gSyncLe: now, modifieLe: now });
+      u = r.updated || '';
       stats.versGoogle++;
     }
+    const d = versDate(e.debut);
+    index[g.id] = { id: e.id, u, d: d ? d.getTime() : 0 };
   }
 
-  for (const e of appli) {
-    if (vus.has(e.id)) continue;
+  // Supprimés dans Google Agenda : on les retire aussi de l'appli.
+  for (const [gid, entree] of Object.entries(index)) {
+    if (vusGoogle.has(gid)) continue;
+    if (entree.d >= timeMin.getTime() && entree.d <= timeMax.getTime()) {
+      await db.recursiveDelete(db.collection('evenements').doc(entree.id));
+      vusAppli.add(entree.id);
+      stats.supprAppli++;
+    }
+    delete index[gid];
+  }
+
+  for (const e of charge.values()) {
+    if (vusAppli.has(e.id)) continue;
     const d = versDate(e.debut);
     if (!d) continue;
     if (e.googleId) {
-      if (d >= timeMin && d <= timeMax) {
-        // Supprimé dans Google Agenda : on le retire aussi de l'appli.
+      if (!vusGoogle.has(e.googleId) && d >= timeMin && d <= timeMax) {
         await db.recursiveDelete(e.ref);
         stats.supprAppli++;
       }
@@ -178,10 +229,11 @@ export async function synchroniser() {
       const r = await api('POST', '', versGoogle(e.id, e));
       const now = Timestamp.now();
       await e.ref.update({ googleId: r.id, gMaj: r.updated || '', gSyncLe: now, modifieLe: now });
+      index[r.id] = { id: e.id, u: r.updated || '', d: d.getTime() };
       stats.envoyes++;
     }
   }
-  await db.collection('config').doc('agenda').set({ derniereSynchro: Timestamp.now(), ...stats });
+  await cfgRef.set({ derniereSynchro: Timestamp.now(), complet, index, ...stats });
   return stats;
 }
 
