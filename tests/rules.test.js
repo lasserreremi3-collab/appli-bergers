@@ -1,0 +1,106 @@
+import { test, before, after, beforeEach } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where } from 'firebase/firestore';
+
+const rules = readFileSync('firestore.rules', 'utf8');
+const OWNER = (rules.match(/ownerEmail\(\) \{ return '([^']+)'/) || [])[1];
+let env;
+
+before(async () => {
+  env = await initializeTestEnvironment({ projectId: 'demo-bergers', firestore: { rules, host: '127.0.0.1', port: 8080 } });
+});
+after(async () => { await env.cleanup(); });
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const u = (uid, roles, statut = 'actif') => setDoc(doc(db, 'users', uid), { nom: uid, email: uid + '@x.fr', photo: '', statut, roles, creeLe: 1 });
+    await u('presidente', ['presidente']);
+    await u('vice', ['vice_president']);
+    await u('tresoriere', ['tresoriere', 'sol']);
+    await u('secretaire', ['secretaire']);
+    await u('danseur', ['echasses']);
+    await u('membre', ['membre']);
+    await u('attente', [], 'en_attente');
+    await setDoc(doc(db, 'evenements', 'e1'), { type: 'sortie', titre: 'Marché', debut: 1 });
+    await setDoc(doc(db, 'documents', 'd1'), { titre: 'Budget', url: 'https://x', pole: 'tresorerie' });
+    await setDoc(doc(db, 'reunions', 'r1'), { titre: 'Bureau', debut: 1, convoques: ['bureau'] });
+  });
+});
+const as = (uid, email) => env.authenticatedContext(uid, { email: email || uid + '@x.fr', email_verified: true }).firestore();
+
+test('un nouveau compte ne peut créer qu’une demande en attente sans rôle', async () => {
+  const db = as('nouveau');
+  await assertFails(setDoc(doc(db, 'users', 'nouveau'), { nom: 'N', email: 'nouveau@x.fr', statut: 'actif', roles: ['presidente'], creeLe: 1 }));
+  await assertFails(setDoc(doc(db, 'users', 'nouveau'), { nom: 'N', email: 'nouveau@x.fr', statut: 'en_attente', roles: ['membre'], creeLe: 1 }));
+  await assertFails(setDoc(doc(db, 'users', 'nouveau'), { nom: 'N', email: 'autre@x.fr', statut: 'en_attente', roles: [], creeLe: 1 }));
+  await assertSucceeds(setDoc(doc(db, 'users', 'nouveau'), { nom: 'N', email: 'nouveau@x.fr', photo: '', statut: 'en_attente', roles: [], creeLe: 1 }));
+});
+
+test('une personne en attente ne voit rien d’autre que sa fiche', async () => {
+  const db = as('attente');
+  await assertSucceeds(getDoc(doc(db, 'users', 'attente')));
+  await assertFails(getDoc(doc(db, 'users', 'membre')));
+  await assertFails(getDoc(doc(db, 'evenements', 'e1')));
+  await assertFails(updateDoc(doc(db, 'users', 'attente'), { statut: 'actif' }));
+});
+
+test('seule la présidente change les rôles et valide les accès', async () => {
+  await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'attente'), { statut: 'actif', roles: ['membre'] }));
+  await assertFails(updateDoc(doc(as('vice'), 'users', 'membre'), { roles: ['presidente'] }));
+  await assertFails(updateDoc(doc(as('tresoriere'), 'users', 'membre'), { roles: ['secretaire'] }));
+  await assertFails(updateDoc(doc(as('membre'), 'users', 'membre'), { roles: ['presidente'] }));
+  await assertFails(updateDoc(doc(as('presidente'), 'users', 'membre'), { roles: ['roi'] }));
+  await assertSucceeds(updateDoc(doc(as('membre'), 'users', 'membre'), { nom: 'Nouveau nom', telephone: '0600000000' }));
+});
+
+test('la Gmail des Bergers est administratrice', async () => {
+  const db = as('owner', OWNER);
+  await assertSucceeds(setDoc(doc(db, 'users', 'owner'), { nom: 'Bergers', email: OWNER, photo: '', statut: 'actif', roles: ['presidente'], creeLe: 1 }));
+  await assertSucceeds(updateDoc(doc(db, 'users', 'membre'), { roles: ['secretaire'], statut: 'actif' }));
+  const pirate = env.authenticatedContext('pirate', { email: OWNER, email_verified: false }).firestore();
+  await assertFails(setDoc(doc(pirate, 'users', 'pirate'), { nom: 'P', email: OWNER, statut: 'actif', roles: ['presidente'], creeLe: 1 }));
+});
+
+test('événements : le bureau crée, les membres lisent et répondent pour eux seuls', async () => {
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'evenements', 'e2'), { type: 'entrainement', titre: 'Entraînement', debut: 2 }));
+  await assertFails(setDoc(doc(as('danseur'), 'evenements', 'e3'), { type: 'sortie', titre: 'X', debut: 2 }));
+  await assertFails(setDoc(doc(as('secretaire'), 'evenements', 'e4'), { type: 'fete', titre: 'X', debut: 2 }));
+  await assertSucceeds(getDoc(doc(as('membre'), 'evenements', 'e1')));
+  await assertSucceeds(setDoc(doc(as('danseur'), 'evenements', 'e1', 'presences', 'danseur'), { reponse: 'oui', categorie: 'echasses' }));
+  await assertFails(setDoc(doc(as('danseur'), 'evenements', 'e1', 'presences', 'membre'), { reponse: 'oui' }));
+  await assertSucceeds(setDoc(doc(as('membre'), 'evenements', 'e1', 'benevoles', 'membre'), { taches: [0] }));
+  await assertFails(setDoc(doc(as('attente'), 'evenements', 'e1', 'benevoles', 'attente'), { taches: [0] }));
+  await assertSucceeds(deleteDoc(doc(as('presidente'), 'evenements', 'e1')));
+});
+
+test('documents des pôles : chacun modifie son pôle, le bureau consulte, les autres non', async () => {
+  await assertSucceeds(getDoc(doc(as('secretaire'), 'documents', 'd1')));
+  await assertFails(getDoc(doc(as('danseur'), 'documents', 'd1')));
+  await assertFails(setDoc(doc(as('secretaire'), 'documents', 'd2'), { titre: 'Budget', url: 'https://x', pole: 'tresorerie' }));
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'documents', 'd2'), { titre: 'Budget', url: 'https://x', pole: 'tresorerie' }));
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'documents', 'd3'), { titre: 'CR', url: 'https://x', pole: 'secretariat' }));
+  await assertSucceeds(setDoc(doc(as('vice'), 'documents', 'd4'), { titre: 'Courrier', url: 'https://x', pole: 'presidence' }));
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'documents', 'd5'), { titre: 'Projet', url: 'https://x', pole: 'projets' }));
+  await assertFails(deleteDoc(doc(as('secretaire'), 'documents', 'd1')));
+});
+
+test('cotisations : la trésorière modifie, le membre voit la sienne', async () => {
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'cotisations', 'membre'), { saison: '2026-2027', payee: true }));
+  await assertFails(setDoc(doc(as('presidente'), 'cotisations', 'membre'), { saison: '2026-2027', payee: false }));
+  await assertSucceeds(getDoc(doc(as('membre'), 'cotisations', 'membre')));
+  await assertFails(getDoc(doc(as('membre'), 'cotisations', 'danseur')));
+});
+
+test('réunions : le bureau les crée, chacun répond pour soi', async () => {
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'reunions', 'r2'), { titre: 'CA', debut: 2, convoques: ['bureau'] }));
+  await assertFails(setDoc(doc(as('danseur'), 'reunions', 'r3'), { titre: 'X', debut: 2, convoques: [] }));
+  await assertSucceeds(setDoc(doc(as('vice'), 'reunions', 'r1', 'reponses', 'vice'), { vient: true }));
+  await assertFails(setDoc(doc(as('vice'), 'reunions', 'r1', 'reponses', 'presidente'), { vient: true }));
+});
+
+test('la présidente liste les demandes en attente', async () => {
+  const s = await assertSucceeds(getDocs(query(collection(as('presidente'), 'users'), where('statut', '==', 'en_attente'))));
+  if (s.size !== 1) throw new Error('attendu 1 demande');
+});

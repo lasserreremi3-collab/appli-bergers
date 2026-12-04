@@ -1,0 +1,20 @@
+{
+  "name": "appli-bergers-du-seignanx",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-bergers \"node --test tests/rules.test.js\"",
+    "deploy": "vite build && firebase deploy"
+  },
+  "dependencies": {
+    "firebase": "^12.19.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase-tools": "^15.38.1",
+    "vite": "^6.4.6"
+  }
+}

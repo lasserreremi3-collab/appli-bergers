@@ -1,0 +1,94 @@
+rules_version = '2';
+
+// Règles de sécurité de l'appli des Bergers du Seignanx.
+// Remplacez l'adresse ci-dessous par la Gmail des Bergers (le compte administrateur).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function ownerEmail() { return 'lesbergersduseignanx@gmail.com'; }
+
+    function signedIn() { return request.auth != null; }
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email.lower() == ownerEmail().lower()
+        && request.auth.token.email_verified == true;
+    }
+    function myDocPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function hasDoc() { return signedIn() && exists(myDocPath()); }
+    function me() { return get(myDocPath()).data; }
+    function isActive() { return isOwner() || (hasDoc() && me().statut == 'actif'); }
+    function myRoles() { return hasDoc() ? me().roles : []; }
+    function hasRole(r) { return isActive() && myRoles().hasAny([r]); }
+    function isBureau() {
+      return isOwner() || (isActive() && myRoles().hasAny(['presidente', 'vice_president', 'secretaire', 'tresoriere']));
+    }
+    function isPresidente() { return isOwner() || hasRole('presidente'); }
+    function validRoles(rs) {
+      return rs is list && rs.size() <= 7
+        && rs.toSet().difference(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'echasses', 'sol', 'membre'].toSet()).size() == 0;
+    }
+    function canPole(p) {
+      return isOwner()
+        || (p == 'presidence' && (hasRole('presidente') || hasRole('vice_president')))
+        || (p == 'secretariat' && hasRole('secretaire'))
+        || (p == 'tresorerie' && hasRole('tresoriere'))
+        || (p == 'projets' && isBureau());
+    }
+
+    // Membres : chacun crée sa demande d'accès, seule la présidente valide et change les rôles.
+    match /users/{uid} {
+      allow read: if isActive() || (signedIn() && request.auth.uid == uid);
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['nom', 'email', 'photo', 'statut', 'roles', 'creeLe', 'telephone'])
+        && request.resource.data.email == request.auth.token.email
+        && validRoles(request.resource.data.roles)
+        && (isOwner() || (request.resource.data.statut == 'en_attente' && request.resource.data.roles.size() == 0));
+      allow update: if (isPresidente()
+          && validRoles(request.resource.data.roles)
+          && request.resource.data.statut in ['en_attente', 'actif', 'refuse'])
+        || (signedIn() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nom', 'telephone', 'photo']));
+      allow delete: if isPresidente();
+    }
+
+    // Sorties, entraînements et autres événements : créés par le bureau, lus par tous les membres validés.
+    match /evenements/{eventId} {
+      allow read: if isActive();
+      allow create, update: if isBureau()
+        && request.resource.data.type in ['sortie', 'entrainement', 'evenement'];
+      allow delete: if isBureau();
+
+      match /presences/{uid} {
+        allow read: if isActive();
+        allow write: if isActive() && request.auth.uid == uid;
+      }
+      match /benevoles/{uid} {
+        allow read: if isActive();
+        allow write: if isActive() && request.auth.uid == uid;
+      }
+    }
+
+    // Réunions (convocations) : créées par le bureau.
+    match /reunions/{reunionId} {
+      allow read: if isActive();
+      allow create, update, delete: if isBureau();
+      match /reponses/{uid} {
+        allow read: if isActive();
+        allow write: if isActive() && request.auth.uid == uid;
+      }
+    }
+
+    // Documents des pôles du bureau (liens vers le Drive).
+    match /documents/{docId} {
+      allow read: if isBureau();
+      allow create, update: if canPole(request.resource.data.pole);
+      allow delete: if canPole(resource.data.pole);
+    }
+
+    // Cotisations : gérées par la trésorière, visibles par le bureau et par le membre concerné.
+    match /cotisations/{uid} {
+      allow read: if isBureau() || (signedIn() && request.auth.uid == uid);
+      allow write: if isOwner() || hasRole('tresoriere');
+    }
+  }
+}

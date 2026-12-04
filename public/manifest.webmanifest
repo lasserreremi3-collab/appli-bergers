@@ -1,0 +1,12 @@
+{
+  "name": "Bergers du Seignanx",
+  "short_name": "Bergers",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4ead6",
+  "theme_color": "#1b3a9c",
+  "icons": [
+    { "src": "/logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
