@@ -121,7 +121,7 @@ function resumeEvt(e) {
     </div>
     ${e.description ? `<p class="resume-desc">${esc(e.description.length > 280 ? e.description.slice(0, 280) + '…' : e.description)}</p>` : ''}
     ${peutRepondre(e) ? `<span class="muted">Ma présence</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}` : ''}
-    <a class="btn petit" href="#evenement/${esc(e.id)}">Voir la fiche${(e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 ? ' et répondre' : ''} →</a>
+    <div class="row wrap"><a class="btn petit" href="#evenement/${esc(e.id)}">Voir la fiche${(e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 ? ' et répondre' : ''} →</a>${canAgenda(e.type) ? `<a class="btn petit secondaire" href="#editer/${esc(e.id)}">✏️ Modifier</a><button class="btn petit danger" data-action="del-event" data-id="${esc(e.id)}">🗑️ Supprimer</button>` : ''}</div>
   </div>`;
 }
 const memeJourR = (a, b) => a.toDateString() === b.toDateString();
@@ -217,6 +217,9 @@ const GROUPES_AGENDA = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bure
 const voitAgenda = (a) => isPresidence() || (a.roles || []).includes('tous') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
 const peutModifierAgenda = (a) => !!a.modifiable && (isSecretariat() || (hasRole('entraineur') && (a.roles || []).includes('entraineur')));
 let agendasExt = { at: 0, liste: [], evts: [] };
+// Rendez-vous supprimés dans l'appli : cachés tout de suite, le temps que Google confirme (15 min max).
+const extMasques = () => { try { const o = JSON.parse(localStorage.getItem('bergers-ext-suppr') || '{}'); return Object.fromEntries(Object.entries(o).filter(([, t]) => Date.now() - t < 15 * 60e3)); } catch { return {}; } };
+function masquerExt(id) { const o = extMasques(); o[id] = Date.now(); try { localStorage.setItem('bergers-ext-suppr', JSON.stringify(o)); } catch { /* plein */ } agendasExt.evts = agendasExt.evts.filter((x) => x.id !== id); }
 function extEvt(a, x) {
   const debut = x.j ? new Date(x.d + 'T00:00:00') : new Date(x.d);
   const fin = x.f ? (x.j ? new Date(new Date(x.f + 'T00:00:00').getTime() - 60e3) : new Date(x.f)) : null;
@@ -229,7 +232,8 @@ async function loadAgendasExt(force) {
   const docs = await Promise.all(visibles.map((a) => getDoc(doc(db, 'agendasEvts', a.key)).catch(() => null)));
   const evts = [], liste = [];
   docs.forEach((d, i) => { if (!d || !d.exists()) return; const a = { ...visibles[i], ...d.data() }; liste.push(a); (a.evts || []).forEach((x) => evts.push(extEvt(a, x))); });
-  agendasExt = { at: Date.now(), liste, evts };
+  const caches = extMasques();
+  agendasExt = { at: Date.now(), liste, evts: evts.filter((x) => !caches[x.id]) };
   return agendasExt;
 }
 // Entraînements et sorties scintillent partout (demande de Rémi), y compris dans les autres agendas Google.
@@ -2055,7 +2059,7 @@ const actions = {
   'ext-suppr': (el) => {
     const x = extParId(el.dataset.id);
     if (!x || !confirm(`Supprimer « ${x.titre} » de l’agenda ${x.agenda} ?`)) return;
-    safe(async () => { await addDoc(collection(db, 'agendasOps'), { kind: 'delete', key: x.key, eventId: x.gid, titre: x.titre, status: 'pending', uid: state.user.uid, at: serverTimestamp() }); fermerFenetre(); toast('🗑️ Supprimé de l’agenda Google d’ici 5 minutes'); });
+    safe(async () => { await addDoc(collection(db, 'agendasOps'), { kind: 'delete', key: x.key, eventId: x.gid, titre: x.titre, status: 'pending', uid: state.user.uid, at: serverTimestamp() }); masquerExt(x.id); fermerFenetre(); toast('🗑️ Supprimé : retiré de l’agenda Google d’ici 5 minutes'); render(); });
   },
   filtre: (el) => { agendaFiltre = el.dataset.id; render(); },
   vue: (el) => { agendaVue = el.dataset.v; localStorage.setItem('agendaVue', agendaVue); agendaJour = null; render(); },
@@ -2106,7 +2110,7 @@ const actions = {
     await setDoc(ref, { taches, nom: state.profil ? state.profil.nom : '' });
     render();
   }),
-  'del-event': (el) => { if (confirm('Supprimer cet événement ? Il sera aussi retiré de l’agenda Google.')) safe(async () => { await deleteDoc(doc(db, 'evenements', el.dataset.id)); location.hash = '#agenda'; }); },
+  'del-event': (el) => { if (confirm('Supprimer cet événement ? Il sera aussi retiré de l’agenda Google.')) safe(async () => { await deleteDoc(doc(db, 'evenements', el.dataset.id)); fermerFenetre(); toast('🗑️ Supprimé : retiré de l’agenda Google d’ici 5 minutes'); if (location.hash.startsWith('#evenement')) location.hash = '#agenda'; else render(); }); },
   reunion: (el) => safe(async () => {
     if (el.dataset.v === '1') confettis(el);
     await setDoc(doc(db, 'reunions', el.dataset.id, 'reponses', state.user.uid), { vient: el.dataset.v === '1', nom: state.profil ? state.profil.nom : '' });
