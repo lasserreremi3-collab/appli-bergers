@@ -144,17 +144,6 @@ function confettis(el) {
   }
 }
 
-// Petits flocons en décembre et janvier, comme sur Folk'ondres.
-function neige() {
-  const m = new Date().getMonth();
-  if ((m !== 11 && m !== 0) || document.querySelector('.neige')) return;
-  const n = document.createElement('div');
-  n.className = 'neige';
-  n.setAttribute('aria-hidden', 'true');
-  n.innerHTML = Array.from({ length: 18 }, (_, i) => `<span style="left:${(i * 37) % 100}%;animation-delay:${-(i * 1.7) % 14}s;animation-duration:${10 + (i % 5) * 2}s;font-size:${10 + (i % 4) * 4}px">❄</span>`).join('');
-  document.body.appendChild(n);
-}
-
 function pageHead(surtitre, emoji, titre, texte, extra = '') {
   return `<section class="module-tete"><span class="surtitre">${esc(surtitre)}</span><h2>${esc(titre)} <span class="emoji" aria-hidden="true">${emoji}</span></h2>${texte ? `<p>${texte}</p>` : ''}${extra}</section>`;
 }
@@ -187,7 +176,6 @@ function layout(titre, contenu, { back } = {}) {
     </div>
   </div>`;
   document.body.classList.remove('menu-ouvert');
-  neige();
 }
 
 // ---------- Données ----------
