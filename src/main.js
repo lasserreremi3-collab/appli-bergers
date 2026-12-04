@@ -810,7 +810,7 @@ const STATUTS = [['a_faire', '⏳ À faire'], ['en_cours', '🔧 En cours'], ['f
 const libStatut = (s) => (STATUTS.find((x) => x[0] === s) || STATUTS[0])[1];
 const gensDe = (t) => (Array.isArray(t.gens) ? t.gens : t.qui ? [t.qui] : []);
 const nomDe = (t, u) => (t.noms && t.noms[u]) || (t.qui === u ? t.quiNom : '') || '?';
-const estProjet = (e) => ['evenement', 'sortie'].includes(typeDe(e));
+const estProjet = (e) => typeDe(e) === 'evenement';
 const peutTache = (t) => isSecretariat() || gensDe(t).includes(state.user.uid) || t.responsable === state.user.uid;
 function etatProjet(e) {
   const d = toDate(e.debut), f = toDate(e.fin) || d, now = new Date();
@@ -847,7 +847,7 @@ async function screenEvenements() {
   layout('Événements', `
     ${pageHead('Bergers du Seignanx', '🎉', 'Événements Bergers', 'Touchez un événement pour voir ses informations et ses tâches. Chacun peut prendre une tâche avec « C’est moi ! ».',
       canAgenda('evenement') ? '<div class="row wrap"><a class="btn" href="#editer/nouveau-evenement">➕ Nouvel événement</a></div>' : '')}
-    ${cartes ? `<div class="projets-grille">${cartes}</div>` : '<div class="vide">🌿 Aucun événement ni sortie à venir pour le moment.</div>'}`);
+    ${cartes ? `<div class="projets-grille">${cartes}</div>` : '<div class="vide">🌿 Aucun événement à venir pour le moment.</div>'}`);
 }
 
 let projetFiltre = 'toutes';
