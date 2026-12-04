@@ -1318,10 +1318,10 @@ async function screenBureau(param) {
       ${POLES_DRIVE.some((p) => canPole(p.id)) ? `<section class="bloc"><h3 class="bloc-titre">🏛️ Les pôles du Bureau</h3>
       <div class="grille-poles">${POLES_DRIVE.filter((p) => canPole(p.id)).map((p) => `<a class="pole-carte ${p.couleur}" href="#bureau/p-${p.id}"><span class="pole-ico" aria-hidden="true">${p.emoji}</span><span class="grow"><strong>${p.titre}</strong><span class="muted">${p.detail}</span></span><span class="fleche">→</span></a>`).join('')}</div>
       </section>` : ''}
-      <div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>
+      ${carteCotis(saison, payees, membres.length)}
 
     </div>` : `<div class="vide">📂 Le Drive du bureau arrive bientôt ici. Il apparaîtra quelques minutes après le partage du dossier avec l’appli.</div>
-      <div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>`}
+      ${carteCotis(saison, payees, membres.length)}`}
 
     <div class="section-title">📣 Réunions à venir</div>
     ${reunions.map((r) => `<div class="card reunion">
@@ -2482,6 +2482,16 @@ async function screenContrats() {
   }, () => { const el = document.getElementById('ct-liste'); if (el) el.innerHTML = '<p class="muted">Impossible de charger les contrats.</p>'; });
 }
 
+// Cotisations (demande de Rémi) : encart visible et ludique ; la secrétaire et la trésorière les gèrent.
+const gereCotis = () => canTreso() || isSecretariat();
+function carteCotis(saison, payees, total) {
+  const pct = total ? Math.round((payees / total) * 100) : 0, reste = total - payees;
+  return `<a class="cotis-carte${reste ? '' : ' complet'}" href="#cotisations"><span class="cotis-anneau" style="--p:${pct}"><b>${pct}%</b></span>
+    <span class="grow"><span class="surtitre">💶 Cotisations ${esc(saison)}</span><strong>${payees} / ${total} payées</strong>
+    <span class="muted">${reste ? `${reste} membre${reste > 1 ? 's' : ''} à relancer` : '🎉 Tout le monde est à jour !'}</span></span>
+    <span class="btn petit">${gereCotis() ? '✅ Gérer' : 'Voir'} →</span></a>`;
+}
+let cotisFiltre = 'apayer';
 async function screenCotisations() {
   if (!isBureau()) { location.hash = '#accueil'; return; }
   const [membres, cotSnap] = await Promise.all([loadMembres(), getDocs(collection(db, 'cotisations'))]);
@@ -2489,18 +2499,31 @@ async function screenCotisations() {
   cotSnap.docs.forEach((d) => { cot[d.id] = d.data(); });
   const annee = new Date().getMonth() >= 8 ? new Date().getFullYear() : new Date().getFullYear() - 1;
   const saison = `${annee}-${annee + 1}`;
-  const peut = canTreso();
-  membres.sort((a, b) => String(a.nom).localeCompare(String(b.nom)));
+  const peut = gereCotis();
+  membres.sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
+  const paye = (m) => !!(cot[m.id] && cot[m.id].saison === saison && cot[m.id].payee);
+  const nb = membres.filter(paye).length, reste = membres.length - nb, pct = membres.length ? Math.round((nb / membres.length) * 100) : 0;
+  const filtres = [['apayer', `⏳ À payer (${reste})`, (m) => !paye(m)], ['payees', `✅ Payées (${nb})`, paye], ['toutes', `👥 Tous (${membres.length})`, () => true]];
+  const f = (filtres.find((x) => x[0] === cotisFiltre) || filtres[0]);
   layout('Cotisations', `
-    ${pageHead('Trésorerie', '💶', 'Cotisations', '')}
-    <span class="muted">Saison ${saison}. ${peut ? 'Cochez quand une cotisation est payée.' : 'Seule la trésorière peut modifier.'}</span>
-    <div class="liste">${membres.map((m) => {
-      const ok = cot[m.id] && cot[m.id].saison === saison && cot[m.id].payee;
-      return `<label class="item check" style="min-height:52px"><input type="checkbox" data-action="cotisation" data-id="${esc(m.id)}" ${ok ? 'checked' : ''} ${peut ? '' : 'disabled'}><span class="grow">${esc(m.nom)}</span><span class="statut ${ok ? 'ok' : 'attente'}">${ok ? 'Payée' : 'À payer'}</span></label>`;
-    }).join('')}</div>
+    ${pageHead('Bureau des Bergers', '💶', 'Cotisations ' + saison, peut ? 'Touchez un membre quand il a payé sa cotisation. Tout repart à zéro chaque 1er septembre.' : 'En lecture seule : la secrétaire et la trésorière les mettent à jour.')}
+    <section class="cotis-tete${reste ? '' : ' complet'}"><span class="cotis-anneau grand" style="--p:${pct}"><b>${pct}%</b></span>
+      <div class="grow"><strong>${nb} sur ${membres.length} membres ont payé</strong><span>${reste ? `Encore ${reste} à relancer 💪` : '🎉 Bravo, tout le monde est à jour !'}</span></div></section>
+    <div class="chips">${filtres.map(([k, l]) => `<button class="leg ${f[0] === k ? 'on' : ''}" data-cf="${k}">${l}</button>`).join('')}</div>
+    <label class="field recherche"><input id="cotis-cherche" placeholder="🔎 Chercher un membre…" aria-label="Chercher un membre"></label>
+    <div class="cotis-liste">${membres.filter(f[2]).map((m) => { const ok = paye(m);
+      return `<button class="cotis-ligne${ok ? ' ok' : ''}" data-cotis="${esc(m.id)}" data-nom="${esc(String(m.nom || '').toLowerCase())}" ${peut ? '' : 'disabled'}><span class="avatar">${m.photo ? `<img src="${safeUrl(m.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(m.nom)}</span><span class="grow"><b>${esc(m.nom)}</b><span class="muted">${roleBadgesCourts(m.roles, true)}</span></span><span class="cotis-etat">${ok ? '✅ Payée' : '⏳ À payer'}</span></button>`;
+    }).join('') || `<div class="vide">${f[0] === 'apayer' ? '🎉 Plus personne à relancer !' : 'Personne ici.'}</div>`}</div>
   `, { back: true });
-  document.querySelectorAll('[data-action="cotisation"]').forEach((c) => c.addEventListener('change', () => safe(async () => {
-    await setDoc(doc(db, 'cotisations', c.dataset.id), { saison, payee: c.checked, modifieLe: serverTimestamp() });
+  document.querySelectorAll('[data-cf]').forEach((x) => x.addEventListener('click', () => { cotisFiltre = x.dataset.cf; render(); }));
+  const ch = document.getElementById('cotis-cherche');
+  ch.addEventListener('input', () => { const q = ch.value.trim().toLowerCase(); document.querySelectorAll('.cotis-ligne').forEach((l) => { l.hidden = q && !l.dataset.nom.includes(q); }); });
+  if (peut) document.querySelectorAll('[data-cotis]').forEach((c) => c.addEventListener('click', () => safe(async () => {
+    const m = membres.find((x) => x.id === c.dataset.cotis), ok = !paye(m);
+    if (ok) confettis(c);
+    await setDoc(doc(db, 'cotisations', m.id), { saison, payee: ok, modifieLe: serverTimestamp(), par: (state.profil && state.profil.nom) || '' });
+    toast(ok ? `✅ Cotisation de ${m.nom} notée` : `↺ ${m.nom} remis à payer`);
+    if (ok && reste === 1) setTimeout(() => toast('🎉 Tout le monde a payé !'), 900);
     render();
   })));
 }

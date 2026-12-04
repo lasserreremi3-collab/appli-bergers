@@ -93,10 +93,11 @@ test('documents des pôles : chacun modifie son pôle, le bureau consulte, les a
   await assertFails(deleteDoc(doc(as('secretaire'), 'documents', 'd1')));
 });
 
-test('cotisations : la trésorerie et la présidence modifient, le membre voit la sienne', async () => {
+test('cotisations : la trésorerie, la secrétaire et la présidence modifient, le membre voit la sienne', async () => {
   await assertSucceeds(setDoc(doc(as('tresoriere'), 'cotisations', 'membre'), { saison: '2026-2027', payee: true }));
   await assertSucceeds(setDoc(doc(as('presidente'), 'cotisations', 'membre'), { saison: '2026-2027', payee: false }));
-  await assertFails(setDoc(doc(as('secretaire'), 'cotisations', 'membre'), { saison: '2026-2027', payee: false }));
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'cotisations', 'membre'), { saison: '2026-2027', payee: false }));
+  await assertFails(setDoc(doc(as('bureau'), 'cotisations', 'membre'), { saison: '2026-2027', payee: true }));
   await assertSucceeds(getDoc(doc(as('membre'), 'cotisations', 'membre')));
   await assertFails(getDoc(doc(as('membre'), 'cotisations', 'danseur')));
 });

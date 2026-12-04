@@ -1032,3 +1032,26 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adju
 .memo-danse.edit { border-left: 5px solid var(--bleu-vif); }
 @media (max-width: 400px) { .memo-barre { padding: 8px; gap: 6px; } .memo-barre .btn { padding-left: 12px; padding-right: 12px; } .me-etape { font-size: 12px; } }
 @media print { .memo-barre, .memo-etapes, .coach-score { display: none !important; } }
+
+/* ---------- Cotisations, plus visibles et ludiques ---------- */
+.cotis-carte, .cotis-tete { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 20px; background: linear-gradient(135deg, #fff8df, #fff); border: 2px solid var(--or); box-shadow: var(--ombre); text-decoration: none; color: var(--encre); }
+.cotis-carte .grow, .cotis-tete .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cotis-carte strong, .cotis-tete strong { font-family: Fredoka, sans-serif; font-size: 20px; color: var(--bleu); }
+.cotis-carte .surtitre { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: #8a5a00; }
+.cotis-carte.complet, .cotis-tete.complet { border-color: var(--vert); background: linear-gradient(135deg, var(--vert-clair), #fff); }
+.cotis-anneau { --p: 0; flex-shrink: 0; width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--vert) calc(var(--p) * 1%), #f1e3bf 0); position: relative; }
+.cotis-anneau::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: #fff; }
+.cotis-anneau b { position: relative; font-family: Fredoka, sans-serif; font-size: 15px; color: var(--vert); }
+.cotis-anneau.grand { width: 86px; height: 86px; }
+.cotis-anneau.grand b { font-size: 20px; }
+.cotis-tete span:not(.cotis-anneau) { font-weight: 700; color: var(--gris); }
+.cotis-liste { display: flex; flex-direction: column; gap: 8px; }
+.cotis-ligne { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 16px; border: 2px solid #f1e3bf; background: #fff; font: inherit; text-align: left; cursor: pointer; transition: transform .12s; }
+.cotis-ligne:active { transform: scale(.98); }
+.cotis-ligne:disabled { cursor: default; }
+.cotis-ligne .grow { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cotis-ligne .avatar { width: 40px; height: 40px; flex-shrink: 0; }
+.cotis-etat { font-weight: 900; font-size: 13px; padding: 6px 11px; border-radius: 999px; background: #ffe6d4; color: #a24e00; white-space: nowrap; }
+.cotis-ligne.ok { border-color: #b9e4cb; background: #f6fcf8; }
+.cotis-ligne.ok .cotis-etat { background: var(--vert-clair); color: #145c3c; }
+@media (max-width: 400px) { .cotis-carte .btn { display: none; } .cotis-carte strong { font-size: 18px; } }

@@ -212,10 +212,10 @@ service cloud.firestore {
       allow read, write: if isPresidence();
     }
 
-    // Cotisations : gérées par la trésorière, visibles par le bureau et par le membre concerné.
+    // Cotisations : gérées par la trésorière et la secrétaire, visibles par le bureau et par le membre concerné.
     match /cotisations/{uid} {
       allow read: if isBureau() || (signedIn() && request.auth.uid == uid);
-      allow write: if canTreso();
+      allow write: if canTreso() || isSecretariat();
     }
   }
 }
