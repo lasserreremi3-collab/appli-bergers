@@ -235,7 +235,7 @@ function layout(titre, contenu, { back } = {}) {
 // ---------- Autres agendas Google (copiés toutes les 5 min par scripts/sync-agendas.mjs, dans les deux sens) ----------
 const GROUPES_AGENDA = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['ca', '🏛️ CA'], ['echasses', '🦩 Danseurs échasses'], ['sol', '💃 Danseurs au sol'], ['entraineur', '🎯 Entraîneurs'], ['musicien', '🎵 Musiciens'], ['membre', '💙 Membres']];
 // « Membres » = tous les membres validés, quel que soit leur rôle (bureau, CA, danseurs… sont aussi membres de l'association).
-const voitAgenda = (a) => isPresidence() || (a.roles || []).some((r) => r === 'tous' || r === 'membre') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
+const voitAgenda = (a) => isBureau() || (a.roles || []).some((r) => r === 'tous' || r === 'membre') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
 const peutModifierAgenda = (a) => !!a.modifiable && (isSecretariat() || (hasRole('entraineur') && (a.roles || []).includes('entraineur')));
 let agendasExt = { at: 0, liste: [], evts: [] };
 // Rendez-vous supprimés dans l'appli : cachés tout de suite, le temps que Google confirme (15 min max).
@@ -273,6 +273,7 @@ async function loadAgendasExt(force) {
 // Type déduit du nom d'un agenda relié (« Entraînements », « Sorties Bergers », « Évènements Bergers »…).
 const genreNom = (n) => (/entra[iî]n/i.test(n || '') ? 'entrainement' : /sortie/i.test(n || '') ? 'sortie' : /[ée]v[èéeê]nement/i.test(n || '') ? 'evenement' : '');
 const genreExt = (e) => (e && e.externe ? genreNom(e.agenda) : '');
+const typeDe = (e) => (e && e.externe ? genreExt(e) : e && e.type);
 const brille = (e) => (e && (e.type === 'entrainement' || e.type === 'sortie') ? ' brille' : ['entrainement', 'sortie'].includes(genreExt(e)) ? ' brille t-' + genreExt(e) : genreExt(e) ? ' t-' + genreExt(e) : '');
 const extStyle = (e) => (e && e.externe && !genreExt(e) ? ` style="--ext:${esc(e.couleur || '#5b8def')}"` : '');
 const libType = (e) => (e.externe ? `📅 ${esc(e.agenda)}` : `${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}`);
@@ -349,7 +350,7 @@ async function reglagesAgendas() {
   const echecs = (t && t.exists() ? t.data().echecs : []) || [];
   return `<details class="bloc ag-reglages"><summary><b>⚙️ Agendas Google reliés</b> <span class="muted">(${trouves.length})</span></summary>
     <form id="form-agendas" class="vue-col">
-      <p class="muted">Choisissez qui voit chaque agenda dans l’appli. La présidence voit tout. Les agendas « modifiable » se mettent à jour dans les deux sens (présidence, secrétariat, et l’entraîneur sur les agendas des entraîneurs).</p>
+      <p class="muted">Choisissez qui voit chaque agenda dans l’appli. La présidence et le bureau voient tout. Les agendas « modifiable » se mettent à jour dans les deux sens (présidence, secrétariat, et l’entraîneur sur les agendas des entraîneurs).</p>
       ${trouves.length ? trouves.map((a) => ({ ...a, roles: Array.isArray((conf.roles || {})[a.id]) ? conf.roles[a.id] : a.roles, choisi: a.choisi || Array.isArray((conf.roles || {})[a.id]) })).map((a) => `<div class="ag-ligne" data-cal="${esc(a.id)}"><b>${esc(a.nom)}</b> <span class="statut ${['owner', 'writer'].includes(a.acces) ? 'ok' : 'attente'}">${['owner', 'writer'].includes(a.acces) ? '✏️ modifiable' : '👁️ lecture seule'}</span>${a.choisi ? '' : ' <span class="muted">(proposé d’après le nom)</span>'}
         <div class="chips">${GROUPES_AGENDA.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" ${(a.roles || []).includes(k) || (a.roles || []).includes('tous') ? 'checked' : ''}>${l}</label>`).join('')}</div></div>`).join('') : '<p class="muted">Aucun autre agenda trouvé pour l’instant (la liste se met à jour toutes les 5 minutes). Si un agenda partagé n’apparaît pas, ajoutez son identifiant ci-dessous : Google Agenda › Paramètres de l’agenda › « Intégrer l’agenda » › ID de l’agenda.</p>'}
       ${echecs.length ? `<div class="info-box">⚠️ ${echecs.length > 1 ? 'Ces agendas ne sont pas accessibles' : 'Cet agenda n’est pas accessible'} : partagez-${echecs.length > 1 ? 'les' : 'le'} avec firebase-adminsdk-fbsvc@bergers-du-seignanx.iam.gserviceaccount.com (« Apporter des modifications aux événements »).<br>${echecs.map((x) => `<code>${esc(x.id)}</code>`).join('<br>')}</div>` : ''}
@@ -477,16 +478,16 @@ async function screenAccueil() {
   const aRepondreL = futurs.slice(0, 12).filter((e) => peutRepondre(e) && (!myPres[e.id] || myPres[e.id].reponse === 'peut') && toDate(e.debut) < dans30j);
   const aRepondre = aRepondreL.length;
   const prenom = esc((state.profil && state.profil.nom || '').split(' ')[0]);
-  const nbSorties = futurs.filter((e) => e.type === 'sortie').length;
-  const nbEntr = futurs.filter((e) => e.type === 'entrainement' && toDate(e.debut) < new Date(now.getTime() + 30 * 86400e3)).length;
-  const nbEvt = futurs.filter((e) => e.type === 'evenement').length;
+  const nbSorties = futurs.filter((e) => typeDe(e) === 'sortie').length;
+  const nbEntr = futurs.filter((e) => typeDe(e) === 'entrainement' && toDate(e.debut) < new Date(now.getTime() + 30 * 86400e3)).length;
+  const nbEvt = futurs.filter((e) => typeDe(e) === 'evenement').length;
   let nbReunions = null, nbDemandes = null;
   resumes.evts = Object.fromEntries(futurs.map((e) => [e.id, e]));
   resumes.pres = myPres;
   resumes.listes = {
-    sortie: futurs.filter((e) => e.type === 'sortie'),
-    entrainement: futurs.filter((e) => e.type === 'entrainement' && toDate(e.debut) < new Date(now.getTime() + 30 * 86400e3)),
-    evenement: futurs.filter((e) => e.type === 'evenement'),
+    sortie: futurs.filter((e) => typeDe(e) === 'sortie'),
+    entrainement: futurs.filter((e) => typeDe(e) === 'entrainement' && toDate(e.debut) < new Date(now.getTime() + 30 * 86400e3)),
+    evenement: futurs.filter((e) => typeDe(e) === 'evenement'),
     repondre: aRepondreL
   };
   // Réunions : le bureau les voit toutes ; chacun voit celles où il est convoqué, et peut répondre depuis l'accueil.
