@@ -294,7 +294,7 @@ async function loadAgendasExt(force) {
 }
 // Entraînements et sorties scintillent partout (demande de Rémi), y compris dans les autres agendas Google.
 // Type déduit du nom d'un agenda relié (« Entraînements », « Sorties Bergers », « Évènements Bergers »…).
-const genreNom = (n) => (/entra[iî]n/i.test(n || '') ? 'entrainement' : /sortie/i.test(n || '') ? 'sortie' : /[ée]v[èéeê]nement/i.test(n || '') ? 'evenement' : '');
+const genreNom = (n) => (/entra[iî]n/i.test(n || '') ? 'entrainement' : /sortie/i.test(n || '') ? 'sortie' : /[ée]v[èéeê]n/i.test(n || '') ? 'evenement' : '');
 // Type d'un agenda relié : choisi par la présidence dans les réglages, sinon deviné d'après son nom.
 // Un agenda au nom libre (« Buvette », « Animations »…) compte comme des événements, sauf réunions, fériés, vacances, anniversaires.
 const genreAgenda = (nom, choix) => (choix === 'autre' ? '' : choix || genreNom(nom) || (/r[ée]union|bureau|\bca\b|conseil|f[ée]ri|vacances|holiday|anniv|commission/i.test(nom || '') ? '' : 'evenement'));
@@ -714,7 +714,7 @@ async function screenAgenda() {
 
   const chips = [['tout', 'Tout'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['evenement', '🎉 Événements'], ];
   // Les agendas Sorties / Entraînements / Événements sont rangés sous les boutons de type : pas de doublon.
-  const chipsAgendas = agendasExt.liste.filter((a) => !genreNom(a.nom)).map((a) => `<button class="leg leg-ag ${agendaFiltre === 'ag:' + a.key ? 'on' : ''}" style="--ext:${esc(a.couleur || '#5b8def')}" data-action="filtre" data-id="ag:${esc(a.key)}">📅 ${esc(a.nom)}</button>`).join('');
+  const chipsAgendas = agendasExt.liste.filter((a) => !genreAgenda(a.nom, a.genre)).map((a) => `<button class="leg leg-ag ${agendaFiltre === 'ag:' + a.key ? 'on' : ''}" style="--ext:${esc(a.couleur || '#5b8def')}" data-action="filtre" data-id="ag:${esc(a.key)}">📅 ${esc(a.nom)}</button>`).join('');
   const reglages = await reglagesAgendas();
   // Résumé du mois affiché, lisible d'un coup d'œil (pour tout le monde).
   const mRef = agendaVue === 'liste' ? auj : agendaRef;
