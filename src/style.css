@@ -729,3 +729,18 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .raccourci-unique { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 16px; border-radius: 18px; border: 2px solid var(--beige-fonce); background: #fff; box-shadow: var(--ombre); color: var(--bleu); font-weight: 900; font-size: 16px; cursor: pointer; transition: transform .12s, border-color .12s; }
 .raccourci-unique span { font-size: 22px; }
 .raccourci-unique:hover { transform: translateY(-2px); border-color: var(--bleu-vif); }
+
+/* ---------- Résumé du mois sous l'agenda ---------- */
+.rm-totaux { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.rm-totaux .pill:not([class*="t-"]) { background: var(--bleu-clair); color: var(--bleu); }
+.rm-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 18px; }
+.rm-ligne { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border: 0; border-bottom: 1px dashed var(--beige-fonce); background: none; text-align: left; font: inherit; cursor: pointer; color: var(--encre); }
+.rm-ligne:hover { background: var(--beige-clair); }
+.rm-ligne.passe { opacity: .5; }
+.rm-j { width: 52px; flex-shrink: 0; font-size: 12px; color: #667; text-transform: capitalize; }
+.rm-j b { font-size: 15px; color: var(--encre); }
+.rm-pt { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.rm-pt.t-sortie { background: var(--jaune); } .rm-pt.t-entrainement { background: var(--vert); } .rm-pt.t-evenement { background: var(--orange); } .rm-pt.t-externe { background: var(--ext, #5b8def); }
+.rm-pt.t-externe.t-entrainement { background: var(--vert); } .rm-pt.t-externe.t-sortie { background: var(--jaune); }
+.rm-t { flex: 1; min-width: 0; font-weight: 800; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-h { font-size: 12.5px; font-weight: 800; color: var(--bleu); flex-shrink: 0; }
