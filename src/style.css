@@ -654,3 +654,22 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .memo-danse, .trbud, .convoc-ligne + .convoc-ligne { border-bottom-color: #d3e5f1; }
 .btn { box-shadow: 0 3px 0 #164a72; }
 .btn.secondaire, .btn.google { box-shadow: 0 3px 0 var(--beige-fonce); }
+
+/* ---------- Raccourcis de la présidence (accueil) ---------- */
+.raccourcis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.raccourci { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 8px; border-radius: 16px; background: #fff; box-shadow: var(--ombre); border: 2px solid var(--beige-fonce); color: var(--bleu); font-weight: 800; font-size: 14px; text-align: center; text-decoration: none; transition: transform .12s, border-color .12s; }
+.raccourci span { font-size: 24px; }
+.raccourci:hover { transform: translateY(-2px); border-color: var(--bleu-vif); }
+@media (max-width: 420px) { .raccourci { font-size: 12.5px; padding: 10px 4px; } }
+
+/* ---------- Contrats de prestation (présidence) ---------- */
+#ct-prev { background: #dfe9f1; border-radius: 10px; padding: 8px; overflow: hidden; }
+#ct-prev .ct-page { width: 210mm; min-height: 297mm; padding: 12mm; margin: 0 auto 8mm; box-shadow: 0 6px 22px rgba(0, 0, 0, .14); }
+#ct-prev .ct-page:last-child { margin-bottom: 0; }
+.ct-total-app { margin: 0; }
+.ct-reglages summary { cursor: pointer; }
+.ct-reglages[open] summary { margin-bottom: 10px; }
+.ct-ligne { flex-wrap: wrap; }
+@media print {
+  .fiche-print.ct-print { font-family: "Times New Roman", serif; font-size: 10.5pt; }
+}

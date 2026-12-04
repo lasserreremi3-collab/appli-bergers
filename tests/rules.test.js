@@ -170,3 +170,16 @@ test('commissions et Drive : bureau et membres d’une commission lisent, l’en
   await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'membre'), { commissions: ['c1'] }));
   await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'membre'), { roles: ['entraineur', 'bureau', 'ca'] }));
 });
+
+test('contrats de prestation : présidence seulement', async () => {
+  const c = { donnees: { orgNom: 'X' }, organisateur: 'X', date: '2026-09-11', total: 1000, majPar: 'P', majLe: 1, pdf: { etat: 'demande', html: '<p>x</p>', nom: 'c' } };
+  await assertSucceeds(setDoc(doc(as('presidente'), 'contrats', 'c1'), c));
+  await assertSucceeds(getDoc(doc(as('vice'), 'contrats', 'c1')));
+  await assertSucceeds(setDoc(doc(as('vice'), 'presidence', 'contrat'), { nom: 'N' }));
+  for (const u of ['secretaire', 'tresoriere', 'bureau', 'danseur', 'membre']) {
+    await assertFails(getDoc(doc(as(u), 'contrats', 'c1')));
+    await assertFails(setDoc(doc(as(u), 'contrats', 'c2'), c));
+    await assertFails(getDoc(doc(as(u), 'presidence', 'contrat')));
+  }
+  await assertFails(setDoc(doc(as('presidente'), 'contrats', 'c3'), { ...c, autre: 1 }));
+});

@@ -174,7 +174,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#tresorerie' || route === '#convocations' ? '#bureau' : route === '#memo' ? '#entraineur' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#memo' ? '#entraineur' : route;
   const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -353,6 +353,7 @@ async function screenAccueil() {
       </div>
       <img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx">
     </section>
+    ${isPresidence() ? `<nav class="raccourcis" aria-label="Raccourcis de la présidence"><a class="raccourci t-reunion" href="#convocations"><span aria-hidden="true">📨</span>Créer une réunion</a><a class="raccourci t-evenement" href="#editer/nouveau-evenement"><span aria-hidden="true">🎉</span>Créer un événement</a><a class="raccourci t-entrainement" href="#editer/nouveau-entrainement"><span aria-hidden="true">🎯</span>Ajouter un entraînement</a></nav>` : ''}
     ${extra}
     ${mesConvocs.length ? `<section class="bloc convocs-accueil"><h3 class="bloc-titre">📨 Vous êtes convoqué(e)</h3>${mesConvocs.slice(0, 6).map((r) => { const dd = toDate(r.debut), v = mesRepReu[r.id];
       return `<div class="convoc-ligne"><div class="date t-reunion"><b>${dd.getDate()}</b><small>${fmtMois(dd)}</small></div><div class="grow"><b>${esc(r.titre)}</b><span class="muted">${esc(fmtDate(dd))}, ${fmtHeure(dd)}${r.lieu ? ' · ' + esc(r.lieu) : ''}</span>
@@ -550,7 +551,10 @@ async function screenEvenement(id) {
 
 async function screenEditer(id) {
   if (!isSecretariat() && !hasRole('entraineur')) { location.hash = '#agenda'; return; }
-  let e = { type: isSecretariat() ? 'sortie' : 'entrainement', titre: '', lieu: '', rdv: '', tenue: '', description: '', besoinEchasses: 0, besoinSol: 0, taches: [] };
+  // Raccourcis de l'accueil : #editer/nouveau-<type> ouvre un formulaire vide déjà sur le bon type.
+  const typeImpose = id && id.startsWith('nouveau-') && TYPES[id.slice(8)] && canAgenda(id.slice(8)) ? id.slice(8) : '';
+  if (id && id.startsWith('nouveau-')) id = '';
+  let e = { type: typeImpose || (isSecretariat() ? 'sortie' : 'entrainement'), titre: '', lieu: '', rdv: '', tenue: '', description: '', besoinEchasses: 0, besoinSol: 0, taches: [] };
   if (id) {
     const s = await getDoc(doc(db, 'evenements', id));
     if (s.exists()) e = { ...e, ...s.data() };
@@ -823,7 +827,7 @@ async function screenDossier(param) {
       ${choixDossier}
     </section>
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a>${poleDe ? ` › <a href="#bureau/p-${poleDe.id}">${poleDe.emoji} ${esc(poleDe.titre)}</a>` : ''}${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
-    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}
+    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}${pole && pole.id === 'presidence' && isPresidence() ? carteContrats() : ''}
     ${id ? `<section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau" class="vue-col">${contenuDossier(drive, id, !!pole)}</div>` : `<div class="vide">📂 Aucun dossier Drive n’est encore relié à ce pôle.${isPresidente() ? ' Choisissez-le juste au-dessus.' : ' La présidente peut le choisir.'}</div>`}
@@ -1480,6 +1484,286 @@ function voirLettre(r) {
   document.getElementById('cv-print-r').addEventListener('click', () => cvImprimer(html, `${r.lettre.date || ''} Convocation ${r.titre}`));
 }
 
+// ---------- Présidence : devis / contrats de prestation (d'après le modèle Word des Bergers) ----------
+const CT_ASSO = { civilite: 'Mme', prenom: '', nom: '', tel: '', adresse1: '', adresse2: '', mail: 'lesbergersduseignanx@gmail.com', site: 'www.les-bergers-du-seignanx.fr', jo: 'Association Loi 1901 parue au J.O. n°1048 p.64 du 05/03/2016', signature: '' };
+const CT_PARTICULIERES = 'L’organisateur devra prévoir une personne pour nous accueillir, afin de faciliter l’installation de tout le matériel : accès, places de parking pour plusieurs véhicules ou mini bus + 1 remorque.';
+const ctAujourdhui = () => { const n = new Date(), p = (x) => String(x).padStart(2, '0'); return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`; };
+const ctDefaut = () => ({ id: '', orgNom: '', orgTel: '', orgMail: '', orgRep: '', lieu: '', animation: 'Démonstrations de danses échasses et sol', date: '', hDebut: '', hFin: '', prestation: '', frais: '', restauration: 'NON', hebergement: 'NON', personnes: '', faitLe: ctAujourdhui(), particulieres: CT_PARTICULIERES, signer: true });
+const ctCharger = () => { try { return JSON.parse(localStorage.getItem('bergers-contrat') || 'null'); } catch { return null; } };
+const ctGarder = (d) => { try { localStorage.setItem('bergers-contrat', JSON.stringify(d)); } catch { /* plein */ } };
+const ctNum = (v) => Number(String(v || '').replace(/[\s  ]/g, '').replace(',', '.')) || 0;
+const ctEur = (n) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 }).replace(/[  ]/g, ' ');
+const ctDateLongue = (iso) => { if (!iso) return ''; const s = new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' }); return s.replace(/ (\p{L})/u, (m, l) => ' ' + l.toUpperCase()); };
+const ctDateCourte = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+const ctHeure = (h) => (h ? h.replace(/^0(\d)/, '$1').replace(':00', 'H').replace(':', 'H') : '');
+const ctInitiales = (a) => ((a.prenom || '').trim().charAt(0) + (a.nom || '').trim().charAt(0)).toUpperCase();
+const CT_CSS = `.ct{font-family:"Times New Roman",Times,serif;color:#111;font-size:10.5pt;line-height:1.28}
+.ct-page{width:186mm;box-sizing:border-box;background:#fff}
+.ct-page + .ct-page{page-break-before:always;break-before:page}
+.ct p{margin:0 0 3pt}.ct b{font-weight:bold}
+.ct table{border-collapse:collapse;width:100%}.ct td{vertical-align:top;padding:0}
+.ct-titre{font-family:Arial,Helvetica,sans-serif;font-size:30pt;color:#2f6fd6;text-align:center;font-weight:bold;letter-spacing:.5pt;padding-bottom:2pt}
+.ct-logo{width:31mm;height:31mm}
+.ct-cadre{border:1.5pt solid #111;text-align:center;padding:7pt 4pt;font-weight:bold;font-size:12.5pt;color:#c00000;margin-top:3mm;line-height:1.3}
+.ct-cadre span{color:#111}
+.ct-boite{border:1pt solid #111;padding:7pt 9pt;margin-top:2mm}
+.ct-ind{padding-left:12mm}.ct-sec{margin-top:9pt !important}
+.ct ul{margin:3pt 0 3pt 5mm;padding-left:5mm}.ct li{margin-bottom:4pt}
+.ct-prix td.ct-tc{width:44%;vertical-align:middle;text-align:center}
+.ct-total{border:1.5pt solid #111;padding:5pt 9pt;font-weight:bold;font-size:11.5pt;white-space:nowrap;display:inline-block}
+.ct-tva{text-align:center;font-style:italic;font-size:8.5pt;margin-top:7pt !important}
+.ct-payable{text-align:center;font-weight:bold;margin-top:5pt !important}
+.ct-fait{font-size:11.5pt;margin-top:4pt !important}
+.ct-signe td{padding-top:5pt}.ct-signe td.d{width:38%}
+.ct-petit{font-size:7pt}.ct-sig{height:17mm;max-width:45mm;display:block;margin-top:2pt}
+.ct-bandeau{border:1pt solid #111;background:#ffff00;text-align:center;font-weight:bold;font-size:9pt;padding:3pt}
+.ct-pied td{border:1pt solid #111;padding:6pt 8pt;font-size:8.5pt;vertical-align:top}
+.ct-pied a{color:#1155cc}
+.ct-annexe h4{font-size:11pt;margin:12pt 0 6pt;text-decoration:underline}
+.ct-annexe p{font-size:9pt;margin:0 0 4pt 9mm}
+.ct-annexe .n{font-weight:bold;font-size:10.5pt;margin-right:5pt}
+.ct-annexe .ct-b4{font-size:11pt;margin-left:4mm}
+.ct-paraphe{border:1pt solid #111;padding:4pt 9mm;margin-top:3mm;font-style:italic}
+.ct-vide{color:#999}`;
+function ctHtml(d, a, img = {}) {
+  const v = (x) => (String(x || '').trim() ? `<b>${esc(x)}</b>` : '<span class="ct-vide">………………</span>');
+  const pres = ctNum(d.prestation), frais = ctNum(d.frais), total = pres + frais;
+  const nomP = `${(a.nom || '').toUpperCase()} ${a.prenom || ''}`.trim();
+  const titreP = a.civilite === 'M.' ? 'Président' : 'Présidente';
+  const quand = (d.date ? ctDateCourte(d.date) : '') + (d.hDebut ? (d.hFin ? `, entre ${ctHeure(d.hDebut)} et ${ctHeure(d.hFin)}` : `, à ${ctHeure(d.hDebut)}`) : '');
+  const logo = img.logo || '/logo-contrat.png';
+  const sig = d.signer && (img.signature || a.signature);
+  return `<div class="ct"><div class="ct-page">
+    <table><tr><td class="ct-titre" colspan="3">Les Bergers du Seignanx</td></tr>
+    <tr><td style="width:31%"></td><td style="text-align:center"><img class="ct-logo" src="${esc(logo)}" alt=""></td><td style="width:31%"><div class="ct-cadre">CONTRAT${d.id || d.numero ? '' : ''}</div></td></tr></table>
+    <div class="ct-boite">
+      <p><u><b>Entre les soussignés :</b></u>&nbsp; ${esc(a.civilite || 'Mme')} ${v(nomP)} agissant en tant que ${titreP} des <b><i>Bergers du Seignanx</i></b> d’une part, et d’autre part :</p>
+      <p>nom et adresse : ${v(d.orgNom)} <i>dénommé ci-après <b>l’organisateur</b></i> ;</p>
+      <p class="ct-ind">Téléphone : ${v(d.orgTel)}&nbsp;&nbsp; Mail : ${v(d.orgMail)}</p>
+      <p>représenté par : ${v(d.orgRep)}</p>
+      <p class="ct-sec"><u><b>Proposition de contrat :</b></u></p>
+      <p>L’organisateur engage le Groupe Folklorique "Les Bergers du Seignanx" d’Ondres :</p>
+      <ul><li>Lieu : ${v(d.lieu)}</li><li>Type d’animation : ${v(d.animation)}</li><li>Dates et horaires : ${v(quand)}</li>
+        <li>Les aménagements matériels selon <i>l’annexe § A ci-jointe</i> devront être effectués par l’organisateur.</li></ul>
+      <table class="ct-prix"><tr><td><ul><li>Prestation du Groupe, forfait pour un spectacle : ${v(d.prestation ? ctEur(pres) : '')} €uros</li><li>Frais déplacements : ${v(d.frais ? ctEur(frais) : '')} €uros</li></ul></td>
+        <td class="ct-tc"><span class="ct-total">TOTAL = ${total ? ctEur(total) : '………'} €uros*</span></td></tr></table>
+      <ul><li>Restauration à fournir par l’organisateur : ${v(d.restauration)}</li><li>Hébergement : ${v(d.hebergement)}</li>
+        <li>Le nombre de personnes est fixé à environ ${v(d.personnes)} personnes.</li></ul>
+      <p class="ct-tva">* TVA non applicable, article 261-7-1° b du CGI</p>
+      <p class="ct-payable">PAYABLE IMMEDIATEMENT A L'ISSUE DE LA PRESTATION</p>
+    </div>
+    <div class="ct-boite">
+      <p>Les conditions de maintien ou d’annulation de la manifestation sont précisées dans <b><i>l’annexe § B ci-jointe</i></b>.<br>Les points divers sont précisés dans <b><i>l’annexe § C ci-jointe</i></b>.</p>
+      <p class="ct-fait">Fait à Ondres, en double exemplaires, le ${v(ctDateLongue(d.faitLe))},</p>
+      <table class="ct-signe"><tr><td><b>L’organisateur,</b> ______________________________<br><span class="ct-petit">Indiquer : nom, prénom et faire précéder la signature de la mention « <b><i>lu et approuvé</i></b> »</span></td>
+        <td class="d"><b>La ${titreP} du Groupe,</b><br>${esc(nomP.toUpperCase())}${sig ? `<img class="ct-sig" src="${esc(sig)}" alt="">` : '<div class="ct-sig"></div>'}</td></tr></table>
+    </div>
+    <table style="margin-top:2mm"><tr><td style="width:25%"></td><td><div class="ct-bandeau">1 EXEMPLAIRE A RETOURNER SIGNE PAR MAIL OU A L'ADRESSE CI-DESSOUS</div></td></tr></table>
+    <table class="ct-pied" style="margin-top:2mm"><tr><td style="width:52%"><b>Les Bergers du Seignanx</b>, plus de 40 ans d’existence !<br>${esc(a.jo || '')}<br><a>${esc(a.site || '')}</a></td>
+      <td>Adresse : <b>Les Bergers du Seignanx</b><br>${a.adresse1 ? `<b>${esc(a.adresse1)}</b><br>` : ''}${a.adresse2 ? `<b>${esc(a.adresse2)}</b><br>` : ''}Mail : ${esc(a.mail || '')}<br><b>Tel ${titreP}</b>${a.prenom || a.nom ? ` (${esc(`${a.prenom || ''} ${a.nom || ''}`.trim())})` : ''} : <b>${esc(a.tel || '')}</b></td></tr></table>
+  </div><div class="ct-page">
+    <table><tr><td style="width:66%"></td><td><div class="ct-cadre"><span>ANNEXES<br>Au contrat</span></div></td></tr></table>
+    <div class="ct-boite ct-annexe">
+      <h4>A]&nbsp;&nbsp; Aménagements matériels à respecter par l’organisateur :</h4>
+      <p><span class="n">A.1</span> L’espace scénique devra comporter un espace central d’au moins 100 mètres carrés (environ 10 m X 10 m), dégagé de toute décoration et d’accès aisé pour les échassiers.</p>
+      <p><span class="n">A.2</span> Le spectacle sera présenté sur un sol en dur comme : un plancher non ciré, de base stable, ou un sol goudronné mais dans tous les cas : sec, non plastifié ni carrelé. (NOTA : les sols sablonneux ne permettent pas la présentation de danses de qualité)</p>
+      <p><span class="n">A.3</span> Aucune banderole, guirlande décorative, électrique ou non, aucune poutre, armature ou faux plafond ne devra se trouver à moins de <b>4 mètres</b> à partir du sol de l’espace scénique.</p>
+      <p><span class="n">A.4</span> L'organisateur mettra à disposition des danseuses, des danseurs et des musiciens, des boissons désaltérantes.</p>
+      <p><span class="n">A.5</span> L'organisateur devra prévoir la sonorisation de l’espace scénique avec au moins 5 entrées micros de type XLR qui devront être disponibles pour nos microphones.</p>
+      <p><span class="n">A.6</span> L'organisateur devra prévoir un éclairage général de l’espace scénique (si nécessaire).</p>
+      <h4>B]&nbsp;&nbsp; Conditions de maintien ou d'annulation de la manifestation :</h4>
+      <p><span class="n">B.1</span> Il est précisé que la pluie ou le mauvais temps ne constituent pas un cas de force majeure. En cas de manifestation en plein air, l’organisateur se doit de prévoir une salle couverte de repli où les conditions de l’<i>Annexe §A</i> devront être respectées. Le coût total de la prestation : <b>${total ? ctEur(total) : '………'} €uros</b>, restant dû au Groupe qui est présent sur place, que la manifestation ait lieu ou non.</p>
+      <p><span class="n">B.2</span> Les cas de force majeure pouvant annuler ou interrompre les représentations seront ceux définis au sens de la loi. Les divers scrutins électoraux ne rentrent pas dans les cas de force majeure.</p>
+      <p><span class="n">B.3</span> En cas de résiliation du contrat par l'organisateur :<br>Passé le délai de 24 heures avant la prestation, 50 % du forfait prestation restent acquis pour le Groupe, soit : <b>${pres ? ctEur(Math.round(pres * 50) / 100) : '………'} €uros</b>.<br>Si l'annulation de la manifestation a lieu alors que le Groupe se trouve déjà sur place (ou en cas de conditions dangereuses : sol glissant par exemple, voir §B.1 ci-dessus), le coût total de la prestation : <b>${total ? ctEur(total) : '………'} €uros</b>, sera versé au Groupe.</p>
+      ${String(d.particulieres || '').trim() ? `<p><span class="n">B.4</span> Conditions particulières :</p><p class="ct-b4">${esc(d.particulieres).replace(/\n/g, '<br>')}</p>` : ''}
+      <h4>C]&nbsp;&nbsp; Divers :</h4>
+      <p><span class="n">C.1</span> Le Groupe se réserve le droit de réévaluer le défraiement si les durées des animations sont dépassées à la demande de l’organisateur.</p>
+      <p><span class="n">C.2</span> Le Groupe certifie être assuré pour ses activités. L’organisateur certifie qu’il est à jour des assurances en qualité d’organisateur de spectacles et qu’il a fait diligence nominale auprès des autorités de police, afin d’assurer le bon déroulement sur la voie publique de la manifestation faisant l’objet du présent contrat.</p>
+      <p><span class="n">C.3</span> Le tribunal territorialement compétent sera celui dans le ressort duquel se trouve le siège de l’association Les Bergers du Seignanx. Les parties s’engagent à régler les litiges par voie amiable (conciliation, arbitrage, …) avant de les porter devant un tribunal.</p>
+    </div>
+    <div class="ct-paraphe"><u>Paraphes</u> : ${esc(ctInitiales(a))}</div>
+  </div></div>`;
+}
+const ctNomFichier = (d) => `${d.date || ctAujourdhui()} Contrat ${d.orgNom || 'prestation'}`.replace(/[\\/:*?"<>|\n]/g, '-').slice(0, 120);
+async function ctDataUrl(url) {
+  const b = await (await fetch(url)).blob();
+  return new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ko; r.readAsDataURL(b); });
+}
+// Document HTML complet, envoyé au script Google de la Gmail des Bergers qui le transforme en PDF dans le Drive.
+async function ctDocumentPdf(d, a) {
+  const logo = await ctDataUrl('/logo-contrat.png');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(ctNomFichier(d))}</title><style>@page{size:A4;margin:12mm}body{margin:0}${CT_CSS}</style></head><body>${ctHtml(d, a, { logo })}</body></html>`;
+}
+function ctImprimer(d, a) {
+  document.querySelectorAll('.fiche-print').forEach((x) => x.remove());
+  const f = document.createElement('div');
+  f.className = 'fiche-print ct-print';
+  f.innerHTML = `<style>${CT_CSS}</style>${ctHtml(d, a)}`;
+  document.body.appendChild(f);
+  const t = document.title;
+  document.title = ctNomFichier(d);
+  const img = f.querySelector('img');
+  const go = () => setTimeout(() => { window.print(); document.title = t; }, 150);
+  if (img && !img.complete) img.addEventListener('load', go, { once: true }); else go();
+}
+function ctZoom() {
+  const w = document.getElementById('ct-prev');
+  if (!w) return;
+  const z = w.querySelector('.ct-zoom');
+  if (z) z.style.zoom = Math.min(1, (w.clientWidth - 2) / 794);
+}
+window.addEventListener('resize', ctZoom);
+function carteContrats() {
+  return `<a class="treso-carte convoc-carte" href="#contrats"><span class="pole-ico" aria-hidden="true">📝</span><span class="grow"><strong>Contrats de prestation</strong><span class="muted">Le devis se remplit, se télécharge en PDF et part dans le Drive</span></span><span class="fleche">→</span></a>`;
+}
+// Petite image (signature) réduite avant d'être gardée dans la base.
+function ctReduireImage(file) {
+  return new Promise((ok, ko) => {
+    const im = new Image();
+    im.onload = () => { const k = Math.min(1, 420 / im.width, 200 / im.height); const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(im.src); ok(c.toDataURL('image/png')); };
+    im.onerror = ko;
+    im.src = URL.createObjectURL(file);
+  });
+}
+let ctBrouillon = null, ctStop = null;
+async function screenContrats() {
+  if (!isPresidence()) { location.hash = '#bureau'; return; }
+  ctBrouillon = ctBrouillon || { ...ctDefaut(), ...(ctCharger() || {}) };
+  const d = ctBrouillon;
+  const s = await getDoc(doc(db, 'presidence', 'contrat')).catch(() => null);
+  const a = { ...CT_ASSO, ...(s && s.exists() ? s.data() : {}) };
+  const asso = !!(a.nom && a.prenom);
+  const champ = (k, label, attrs = '') => `<label class="field">${label}<input data-ct="${k}" value="${esc(d[k] || '')}" ${attrs}></label>`;
+  const champA = (k, label, attrs = '') => `<label class="field">${label}<input name="${k}" value="${esc(a[k] || '')}" ${attrs}></label>`;
+  layout('Contrats de prestation', `
+    <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a> › <a href="#bureau/p-presidence">👑 Présidence</a> › Contrats</nav>
+    <section class="pole-tete presidence">
+      <span class="surtitre">Espace Bureau · Présidence</span>
+      <h2><span aria-hidden="true">📝</span> Contrats de prestation</h2>
+      <p>Remplissez l’organisateur, la date et les montants : le contrat et ses annexes se fabriquent tout seuls, comme le modèle Word. « Enregistrer dans le Drive » range le PDF dans le dossier des contrats.</p>
+    </section>
+    <details class="bloc ct-reglages" ${asso ? '' : 'open'}><summary><b>⚙️ Coordonnées de l’association et signature</b>${asso ? '' : ' <span class="statut attente">à remplir une fois</span>'}</summary>
+      <form id="form-ct-asso" class="vue-col">
+        <div class="grid3"><label class="field">Civilité<select name="civilite">${['Mme', 'M.'].map((c) => `<option ${a.civilite === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>${champA('prenom', 'Prénom du/de la président(e)', 'maxlength="60"')}${champA('nom', 'Nom', 'maxlength="60"')}</div>
+        <div class="grid2">${champA('tel', 'Téléphone', 'maxlength="30"')}${champA('mail', 'Mail de l’association', 'maxlength="100"')}</div>
+        <div class="grid2">${champA('adresse1', 'Adresse (ligne 1)', 'maxlength="100" placeholder="Ex. Chez …"')}${champA('adresse2', 'Adresse (ligne 2)', 'maxlength="100" placeholder="Ex. rue, code postal, ville"')}</div>
+        <div class="grid2">${champA('site', 'Site internet', 'maxlength="100"')}${champA('jo', 'Mention J.O.', 'maxlength="160"')}</div>
+        <div class="row wrap" style="gap:12px;align-items:center">${a.signature ? `<img src="${esc(a.signature)}" alt="Signature" style="height:56px;background:#fff;border-radius:8px;padding:4px">` : '<span class="muted">Pas encore de signature.</span>'}
+          <label class="btn secondaire petit">✍️ ${a.signature ? 'Changer' : 'Ajouter'} la signature (image)<input type="file" id="ct-sig" accept="image/*" hidden></label>
+          ${a.signature ? '<button type="button" class="btn secondaire petit" id="ct-sig-x">Retirer</button>' : ''}</div>
+        <span class="muted">Visible seulement par la présidence. La signature s’ajoute en bas du contrat si la case est cochée.</span>
+        <button class="btn petit" type="submit">Enregistrer les coordonnées</button>
+      </form>
+    </details>
+    <div class="cv-grille">
+      <form id="form-ct" class="vue-col" novalidate>
+        <section class="bloc"><h3 class="bloc-titre">1. L’organisateur ${d.id ? '<span class="statut ok">contrat enregistré, en modification</span>' : ''}</h3>
+          ${champ('orgNom', 'Nom et adresse', 'maxlength="200" placeholder="Ex. Comité des fêtes de …"')}
+          <div class="grid2">${champ('orgTel', 'Téléphone', 'maxlength="40"')}${champ('orgMail', 'Mail', 'maxlength="120" type="email"')}</div>
+          ${champ('orgRep', 'Représenté par', 'maxlength="120" placeholder="Ex. M. Dupont"')}
+        </section>
+        <section class="bloc"><h3 class="bloc-titre">2. La prestation</h3>
+          ${champ('lieu', 'Lieu', 'maxlength="160"')}
+          <label class="field">Type d’animation<textarea data-ct="animation" rows="2" maxlength="400">${esc(d.animation)}</textarea></label>
+          <div class="grid3">${champ('date', 'Date', 'type="date"')}${champ('hDebut', 'De', 'type="time"')}${champ('hFin', 'À', 'type="time"')}</div>
+        </section>
+        <section class="bloc"><h3 class="bloc-titre">3. Les montants</h3>
+          <div class="grid2">${champ('prestation', 'Forfait spectacle (€)', 'inputmode="decimal" maxlength="12"')}${champ('frais', 'Frais de déplacement (€)', 'inputmode="decimal" maxlength="12"')}</div>
+          <p class="ct-total-app">Total : <b id="ct-total">${ctEur(ctNum(d.prestation) + ctNum(d.frais))} €</b> · 50 % du forfait (annulation) : <b id="ct-moitie">${ctEur(ctNum(d.prestation) / 2)} €</b></p>
+          <div class="grid3">${champ('restauration', 'Restauration', 'maxlength="60"')}${champ('hebergement', 'Hébergement', 'maxlength="60"')}${champ('personnes', 'Nombre de personnes', 'maxlength="10" inputmode="numeric"')}</div>
+        </section>
+        <section class="bloc"><h3 class="bloc-titre">4. Conditions et signature</h3>
+          <label class="field">Conditions particulières (annexe B.4)<textarea data-ct="particulieres" rows="3" maxlength="1200">${esc(d.particulieres)}</textarea></label>
+          ${champ('faitLe', 'Fait à Ondres, le', 'type="date"')}
+          <label class="check"><input type="checkbox" id="ct-signer" ${d.signer ? 'checked' : ''} ${a.signature ? '' : 'disabled'}> Mettre la signature de la présidente${a.signature ? '' : ' (ajoutez-la dans ⚙️ Coordonnées)'}</label>
+        </section>
+        <p class="erreur" role="alert"></p>
+        <div class="cv-actions">
+          <button class="btn" type="submit">💾 Enregistrer dans le Drive</button>
+          <button class="btn secondaire" type="button" id="ct-print">🖨️ Télécharger / imprimer en PDF</button>
+          <button class="btn secondaire petit" type="button" id="ct-raz">＋ Nouveau contrat</button>
+        </div>
+      </form>
+      <section class="bloc cv-apercu"><h3 class="bloc-titre">👀 Aperçu du contrat</h3><div id="ct-prev"></div></section>
+    </div>
+    <section class="bloc"><h3 class="bloc-titre">🗄️ Contrats enregistrés</h3><div id="ct-liste" class="liste"><p class="muted">Chargement…</p></div></section>
+  `, { back: true });
+  const f = document.getElementById('form-ct'), prev = document.getElementById('ct-prev');
+  const maj = () => {
+    ctGarder(d);
+    prev.innerHTML = `<style>${CT_CSS}</style><div class="ct-zoom">${ctHtml(d, a)}</div>`;
+    ctZoom();
+    document.getElementById('ct-total').textContent = ctEur(ctNum(d.prestation) + ctNum(d.frais)) + ' €';
+    document.getElementById('ct-moitie').textContent = ctEur(ctNum(d.prestation) / 2) + ' €';
+  };
+  maj();
+  f.addEventListener('input', (ev) => { const k = ev.target.dataset.ct; if (k) { d[k] = ev.target.value; maj(); } });
+  f.addEventListener('change', (ev) => { if (ev.target.id === 'ct-signer') { d.signer = ev.target.checked; maj(); } });
+  document.getElementById('ct-print').addEventListener('click', () => ctImprimer(d, a));
+  document.getElementById('ct-raz').addEventListener('click', () => { if (confirm('Commencer un nouveau contrat ? Le formulaire sera vidé.')) { ctBrouillon = ctDefaut(); ctGarder(ctBrouillon); render(); } });
+  f.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const err = f.querySelector('.erreur');
+    err.textContent = '';
+    if (!asso) { err.textContent = 'Remplissez d’abord les coordonnées de l’association (⚙️ en haut).'; return; }
+    if (!d.orgNom.trim()) { err.textContent = 'Indiquez le nom de l’organisateur.'; return; }
+    if (!d.date) { err.textContent = 'Indiquez la date de la prestation.'; return; }
+    safe(async () => {
+      const html = await ctDocumentPdf(d, a);
+      const { id, ...donnees } = d;
+      const ref = id ? doc(db, 'contrats', id) : doc(collection(db, 'contrats'));
+      await setDoc(ref, {
+        donnees, organisateur: d.orgNom.trim().slice(0, 200), date: d.date, total: ctNum(d.prestation) + ctNum(d.frais),
+        majPar: state.profil ? state.profil.nom : '', majLe: serverTimestamp(),
+        pdf: { etat: 'demande', html, nom: ctNomFichier(d), demandeLe: serverTimestamp() }
+      }, { merge: true });
+      d.id = ref.id; ctGarder(d);
+      confettis(ev.submitter);
+      toast('💾 Enregistré : le PDF arrive dans le Drive d’ici 5 minutes');
+      render();
+    });
+  });
+  // Coordonnées de l'association (et signature), gardées à part, lisibles par la présidence seulement.
+  const fa = document.getElementById('form-ct-asso');
+  const garderAsso = (extra) => safe(async () => {
+    const v = Object.fromEntries(new FormData(fa).entries());
+    delete v[''];
+    await setDoc(doc(db, 'presidence', 'contrat'), { ...v, ...extra, majLe: serverTimestamp() }, { merge: true });
+    toast('✅ Coordonnées enregistrées'); render();
+  });
+  fa.addEventListener('submit', (ev) => { ev.preventDefault(); garderAsso({}); });
+  document.getElementById('ct-sig').addEventListener('change', async (ev) => {
+    const file = ev.target.files[0]; if (!file) return;
+    const url = await ctReduireImage(file).catch(() => null);
+    if (!url) { toast('Image illisible'); return; }
+    d.signer = true; ctGarder(d);
+    garderAsso({ signature: url });
+  });
+  const sx = document.getElementById('ct-sig-x');
+  if (sx) sx.addEventListener('click', () => garderAsso({ signature: '' }));
+  // Liste des contrats, mise à jour en direct quand le PDF arrive dans le Drive.
+  if (ctStop) ctStop();
+  ctStop = onSnapshot(query(collection(db, 'contrats'), orderBy('date', 'desc')), (snap) => {
+    const el = document.getElementById('ct-liste');
+    if (!el) { ctStop(); ctStop = null; return; }
+    const l = snap.docs.map((x) => ({ id: x.id, ...x.data() }));
+    el.innerHTML = l.length ? l.map((c) => {
+      const p = c.pdf || {};
+      const etat = p.etat === 'ok' ? `<a class="btn petit secondaire" href="${esc(p.lien)}" target="_blank" rel="noopener noreferrer">📄 PDF dans le Drive ↗</a>` : p.etat === 'erreur' ? `<span class="statut" title="${esc(p.erreur || '')}">⚠️ Pas enregistré</span>` : '<span class="statut attente">⏳ En route vers le Drive</span>';
+      return `<div class="item ct-ligne"><div class="grow"><b>${esc(c.organisateur || 'Contrat')}</b><div class="muted">${esc(c.date ? fmtDate(new Date(c.date + 'T12:00:00')) : '')} · ${esc(ctEur(c.total || 0))} €${c.majPar ? ' · par ' + esc(c.majPar) : ''}</div></div>
+        <div class="row wrap" style="gap:6px">${etat}<button class="btn petit secondaire" data-ct-ouvrir="${esc(c.id)}">✏️ Ouvrir</button><button class="btn petit danger" data-ct-suppr="${esc(c.id)}" aria-label="Supprimer">🗑️</button></div></div>`;
+    }).join('') : '<p class="muted">Aucun contrat enregistré pour l’instant.</p>';
+    el.querySelectorAll('[data-ct-ouvrir]').forEach((b) => b.addEventListener('click', () => {
+      const c = l.find((x) => x.id === b.dataset.ctOuvrir);
+      ctBrouillon = { ...ctDefaut(), ...(c.donnees || {}), id: c.id }; ctGarder(ctBrouillon); render(); window.scrollTo(0, 0);
+    }));
+    el.querySelectorAll('[data-ct-suppr]').forEach((b) => b.addEventListener('click', () => {
+      if (!confirm('Supprimer ce contrat de l’appli ? (le PDF déjà rangé dans le Drive reste dans le Drive)')) return;
+      safe(async () => { await deleteDoc(doc(db, 'contrats', b.dataset.ctSuppr)); if (d.id === b.dataset.ctSuppr) { d.id = ''; ctGarder(d); } toast('🗑️ Contrat supprimé'); });
+    }));
+  }, () => { const el = document.getElementById('ct-liste'); if (el) el.innerHTML = '<p class="muted">Impossible de charger les contrats.</p>'; });
+}
+
 async function screenCotisations() {
   if (!isBureau()) { location.hash = '#accueil'; return; }
   const [membres, cotSnap] = await Promise.all([loadMembres(), getDocs(collection(db, 'cotisations'))]);
@@ -1621,7 +1905,7 @@ async function render() {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), editer: () => screenEditer(param),
       membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, tresorerie: screenTresorerie, profil: screenProfil,
-      entraineur: screenEntraineur, convocations: screenConvocations, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
+      entraineur: screenEntraineur, convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };
     if (seq !== renderSeq) return;
     await (screens[route] || screenAccueil)();

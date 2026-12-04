@@ -123,6 +123,17 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Contrats de prestation et coordonnées de l'association : présidence seulement.
+    // Le PDF est rangé dans le Drive par un script Google de la Gmail des Bergers (accès propriétaire, hors règles).
+    match /contrats/{id} {
+      allow read, delete: if isPresidence();
+      allow create, update: if isPresidence() && request.resource.data.keys().hasOnly(['donnees', 'organisateur', 'date', 'total', 'majPar', 'majLe', 'pdf'])
+        && request.resource.data.pdf.html.size() < 900000;
+    }
+    match /presidence/{id} {
+      allow read, write: if isPresidence();
+    }
+
     // Cotisations : gérées par la trésorière, visibles par le bureau et par le membre concerné.
     match /cotisations/{uid} {
       allow read: if isBureau() || (signedIn() && request.auth.uid == uid);
