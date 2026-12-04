@@ -2,7 +2,7 @@ name: Synchro agenda Google et Drive
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '7 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 75
     env:
       TZ: Europe/Paris
     steps:
@@ -26,65 +26,40 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Synchroniser l'appli et l'agenda Google
+      # GitHub ne lance les tâches planifiées qu'environ une fois par heure : chaque passage synchronise donc
+      # toutes les 5 minutes pendant 55 minutes, puis relance le passage suivant (sans code d'accès personnel).
+      - name: Synchroniser toutes les 5 minutes pendant 55 minutes
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          node scripts/sync-agenda.mjs
-      - name: Relier les autres agendas Google (dans les deux sens)
-        if: always()
-        continue-on-error: true
+          debut=$(date +%s)
+          tours=${TOURS:-11}
+          for i in $(seq 1 "$tours"); do
+            t0=$(date +%s)
+            echo "::group::Tour $i"
+            for s in sync-agenda sync-agendas notifier sync-drive sync-tresorerie import-archives; do
+              timeout 240 node "scripts/$s.mjs" || echo "$s : échec (on continue)"
+            done
+            echo "::endgroup::"
+            [ "$i" = "$tours" ] && break
+            reste=$(( 300 - ($(date +%s) - t0) ))
+            [ "$reste" -gt 0 ] && sleep "$reste"
+          done
+          echo "Durée : $(( ($(date +%s) - debut) / 60 )) min"
+      - name: Relancer le passage suivant
+        if: always() && github.ref == 'refs/heads/main'
         env:
-          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: |
-          printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          node scripts/sync-agendas.mjs
-      - name: Notifier les téléphones des nouveaux rendez-vous
-        if: always()
-        continue-on-error: true
-        env:
-          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: |
-          printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          node scripts/notifier.mjs
-      - name: Copier le Drive du bureau dans l'appli
-        if: always()
-        continue-on-error: true
-        env:
-          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: |
-          printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          node scripts/sync-drive.mjs
-      - name: Synchroniser la trésorerie avec son fichier Google Sheets
-        if: always()
-        continue-on-error: true
-        env:
-          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: |
-          printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          node scripts/sync-tresorerie.mjs
-      - name: Copier les anciennes saisons de participation
-        if: always()
-        continue-on-error: true
-        env:
-          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: |
-          printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          node scripts/import-archives.mjs
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/sync-agenda.yml/dispatches" -f ref=main
       # GitHub met en pause les tâches planifiées d'un dépôt public sans activité pendant 60 jours :
       # on la réactive une fois par jour pour qu'elle tourne pour toujours.
       - name: Garder la synchro active
-        if: github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *'
+        if: github.event_name == 'schedule' && github.event.schedule == '7 * * * *'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$(date -u +%H%M)" \< "0005" ]; then
+          if [ "$(date -u +%H)" = "00" ]; then
             gh api -X PUT "repos/${{ github.repository }}/actions/workflows/sync-agenda.yml/enable"
           fi
