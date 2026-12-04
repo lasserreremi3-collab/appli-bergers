@@ -206,3 +206,15 @@ test('autres agendas : chacun ne lit que les agendas de ses rôles ; présidence
   await assertSucceeds(setDoc(doc(as('presidente'), 'agendasConf', 'main'), { roles: {} }));
   await assertFails(getDoc(doc(as('secretaire'), 'agendasConf', 'trouves')));
 });
+
+test('autres agendas : présence et mémo', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'agendasEvts', 'ke'), { nom: 'Entraînements', roles: ['echasses', 'sol', 'entraineur'], evts: [] });
+  });
+  await assertSucceeds(setDoc(doc(as('danseur'), 'agendasPres', 'ke__g1', 'reponses', 'danseur'), { reponse: 'oui', nom: 'd' }));
+  await assertFails(setDoc(doc(as('membre'), 'agendasPres', 'ke__g1', 'reponses', 'membre'), { reponse: 'oui', nom: 'm' }));
+  await assertFails(setDoc(doc(as('danseur'), 'agendasPres', 'ke__g1', 'reponses', 'autre'), { reponse: 'oui' }));
+  await assertSucceeds(setDoc(doc(as('coach'), 'agendasPres', 'ke__g1', 'memo', 'main'), { note: 'x', danses: [] }));
+  await assertSucceeds(getDoc(doc(as('danseur'), 'agendasPres', 'ke__g1', 'memo', 'main')));
+  await assertFails(setDoc(doc(as('danseur'), 'agendasPres', 'ke__g1', 'memo', 'main'), { note: 'x' }));
+});

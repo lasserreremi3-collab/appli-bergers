@@ -130,6 +130,18 @@ service cloud.firestore {
     match /agendasEvts/{key} {
       allow read: if voitAgenda(resource.data.roles);
     }
+    // Présences et mémo de l'entraîneur sur les rendez-vous de ces agendas (id = <clé>__<id Google>).
+    match /agendasPres/{evId} {
+      function rolesAgenda() { return get(/databases/$(database)/documents/agendasEvts/$(evId.split('__')[0])).data.roles; }
+      match /reponses/{uid} {
+        allow read: if isActive();
+        allow write: if isActive() && request.auth.uid == uid && voitAgenda(rolesAgenda());
+      }
+      match /memo/{m} {
+        allow read: if isActive() && voitAgenda(rolesAgenda());
+        allow write: if isEntraineur();
+      }
+    }
     match /agendasConf/{id} {
       allow read: if isPresidence();
       allow write: if id == 'main' && isPresidente();
