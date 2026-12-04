@@ -587,7 +587,7 @@ async function screenAccueil() {
     return (peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, mine)}</div>` : ligne) + zoneEnfants(e);
   };
   layout('Accueil', `
-    <section class="hero">
+    <section class="hero${themeDuJour() === 'noel' ? ' hero-noel' : ''}">${decorSaison()}
       <div class="hero-txt">
         <p class="hero-date">${esc(now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
         <h2>Bonjour ${prenom} ! <span class="coucou" aria-hidden="true">👋</span></h2>
@@ -2784,7 +2784,9 @@ function appliquerTheme() {
   }
   document.body.appendChild(calque);
 }
-const messageSaison = () => { const t = themeDuJour(); return t ? `<span class="msg-saison">${THEMES[t].message}</span>` : ''; };
+const messageSaison = () => { const t = themeDuJour(); return t && t !== 'noel' ? `<span class="msg-saison">${THEMES[t].message}</span>` : ''; };
+// Noël (demande de Rémi) : guirlande de houx et boules autour de l'encart, « Joyeuses fêtes » en haut qui coupe la guirlande.
+const decorSaison = () => (themeDuJour() === 'noel' ? `<div class="guirlande" aria-hidden="true"></div><span class="guirlande-titre">🎄 ${esc(THEMES.noel.message.replace(/^\S+\s*/, ''))} 🎁</span>` : '');
 async function render() {
   appliquerTheme();
   const seq = ++renderSeq;
