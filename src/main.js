@@ -1921,7 +1921,7 @@ function ctZoom() {
 window.addEventListener('resize', ctZoom);
 // ---------- Présidence : participation de chaque membre (demande de Rémi) ----------
 // Compte les « je viens » des rendez-vous passés de la saison (septembre à août), par type, pour tous les membres actifs.
-const PART_COLS = [['entrainement', '👟', 'Entraînements'], ['sortie', '🚌', 'Sorties'], ['evenement', '🎉', 'Événements'], ['reunion', '🗂️', 'Réunions'], ['autre', '📅', 'Autres agendas']];
+const PART_COLS = [['entrainement', '👟', 'Entraînements', 'Entr.'], ['sortie', '🚌', 'Sorties', 'Sorties'], ['evenement', '🎉', 'Événements', 'Évén.'], ['reunion', '🗂️', 'Réunions', 'Réun.'], ['autre', '📅', 'Autres agendas', 'Autres']];
 let partSaison = null, partDonnees = null, partMinuteur = null;
 const debutSaison = (d = new Date()) => new Date(d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1, 8, 1);
 const libSaison = (d) => `${d.getFullYear()}-${d.getFullYear() + 1}`;
@@ -1933,7 +1933,7 @@ async function calcParticipation(debut) {
   const dans = (x) => { const d = toDate(x); return d && d >= debut && d < fin && d <= now; };
   const [evts, membres, reuSnap] = await Promise.all([loadEvents(), loadMembres().catch(() => []), getDocs(collection(db, 'reunions')).catch(() => ({ docs: [] }))]);
   const zero = () => Object.fromEntries(PART_COLS.map(([k]) => [k, 0]));
-  const totaux = zero(), par = {};
+  const totaux = zero(), par = {}, liste = [];
   const ligne = (uid, nom) => (par[uid] = par[uid] || { nom: nom || '', ...zero() });
   membres.forEach((m) => ligne(m.id, m.nom));
   const passes = evts.filter((e) => dans(e.debut));
@@ -1941,30 +1941,37 @@ async function calcParticipation(debut) {
     const c = e.externe ? genreExt(e) || 'autre' : (TYPES[e.type] ? e.type : 'evenement');
     totaux[c]++;
     const sn = await getDocs(collection(db, ...evPath(e.id), presColl(e.id))).catch(() => null);
-    if (sn) sn.docs.forEach((d) => { const v = d.data(); if (v.reponse === 'oui') ligne(d.id, v.nom)[c]++; });
+    let n = 0;
+    if (sn) sn.docs.forEach((d) => { const v = d.data(); if (v.reponse === 'oui') { ligne(d.id, v.nom)[c]++; n++; } });
+    liste.push({ c, titre: e.titre, debut: toDate(e.debut), agenda: e.externe ? e.agenda : '', n });
   }));
   const reus = reuSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => dans(r.debut));
   await Promise.all(reus.map(async (r) => {
     totaux.reunion++;
     const sn = await getDocs(collection(db, 'reunions', r.id, 'reponses')).catch(() => null);
-    if (sn) sn.docs.forEach((d) => { const v = d.data(); if (v.vient) ligne(d.id, v.nom).reunion++; });
+    let n = 0;
+    if (sn) sn.docs.forEach((d) => { const v = d.data(); if (v.vient) { ligne(d.id, v.nom).reunion++; n++; } });
+    liste.push({ c: 'reunion', titre: r.titre, debut: toDate(r.debut), agenda: '', n });
   }));
   const lignes = Object.entries(par).map(([uid, l]) => ({ uid, ...l, total: PART_COLS.reduce((a, [k]) => a + l[k], 0) }))
     .filter((l) => l.nom || l.total).sort((a, b) => b.total - a.total || String(a.nom).localeCompare(String(b.nom), 'fr'));
-  const cols = PART_COLS.filter(([k]) => totaux[k] > 0);
-  return { debut, totaux, lignes, cols, maj: new Date() };
+  // Sorties, événements, entraînements et réunions toujours affichés (demande de Rémi) ; « Autres agendas » seulement s'il y en a.
+  const cols = PART_COLS.filter(([k]) => k !== 'autre' || totaux[k] > 0);
+  liste.sort((a, b) => b.debut - a.debut);
+  return { debut, totaux, lignes, cols, liste, maj: new Date() };
 }
 function htmlParticipation(D, imprime) {
   const max = Math.max(1, ...D.lignes.map((l) => l.total));
   const nbRdv = D.cols.reduce((a, [k]) => a + D.totaux[k], 0);
-  const resume = D.cols.map(([k, e, t]) => `<span class="part-tot"><b>${D.totaux[k]}</b> ${e} ${t.toLowerCase()}</span>`).join('') || '<span class="muted">Aucun rendez-vous passé pour l’instant.</span>';
+  const resume = D.cols.map(([k, e, t]) => `<span class="part-tot"><b>${D.totaux[k]}</b> ${e} ${t.toLowerCase()}</span>`).join('');
   const podium = D.lignes.filter((l) => l.total > 0).slice(0, 3);
   return `<p class="muted" style="margin:0">Saison ${libSaison(D.debut)}, rendez-vous passés depuis le 1er septembre ${D.debut.getFullYear()} : ${nbRdv} au total.</p>
     <div class="part-tots">${resume}</div>
     ${podium.length ? `<div class="part-podium">${podium.map((l, i) => `<div class="pp pp-${i + 1}"><span>${['🥇', '🥈', '🥉'][i]}</span><b>${esc(l.nom)}</b><small>${l.total} présence${l.total > 1 ? 's' : ''}</small></div>`).join('')}</div>` : ''}
-    <div class="part-table-wrap"><table class="part-table"><thead><tr><th>Membre</th>${D.cols.map(([k, e, t]) => `<th title="${esc(t)}">${e}${imprime ? ' ' + t : ''}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+    <div class="part-table-wrap"><table class="part-table"><thead><tr><th>Membre</th>${D.cols.map(([k, e, t, c]) => `<th title="${esc(t)}">${e}<br><small>${imprime ? t : c}</small></th>`).join('')}<th>Total</th></tr></thead><tbody>
     ${D.lignes.map((l) => `<tr class="${l.total ? '' : 'part-zero'}"><td>${esc(l.nom || '?')}</td>${D.cols.map(([k]) => `<td>${l[k] ? `${l[k]}<small>/${D.totaux[k]}</small>` : '<span class="muted">·</span>'}</td>`).join('')}<td class="part-total"><span class="part-barre"><i style="width:${Math.round((l.total / max) * 100)}%"></i></span><b>${l.total}</b></td></tr>`).join('')}
-    </tbody></table></div>`;
+    </tbody></table></div>
+    ${imprime ? '' : `<details class="part-liste"><summary>📋 Voir les ${D.liste.length} rendez-vous comptés</summary>${D.cols.map(([k, e, t]) => { const l = D.liste.filter((x) => x.c === k); return `<div class="part-groupe"><b>${e} ${t} (${l.length})</b>${l.length ? l.map((x) => `<div class="row between part-rdv"><span>${esc(fmtJour(x.debut))} ${x.debut.getDate()} ${esc(fmtMois(x.debut))} · ${esc(x.titre || '?')}${x.agenda ? ` <span class="muted">(${esc(x.agenda)})</span>` : ''}</span><span class="chip-nom">✅ ${x.n}</span></div>`).join('') : '<div class="muted">Aucun pour l’instant cette saison.</div>'}</div>`; }).join('')}</details>`}`;
 }
 async function remplirParticipation(force) {
   const box = document.getElementById('part-corps');

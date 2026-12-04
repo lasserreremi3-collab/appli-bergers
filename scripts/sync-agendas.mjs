@@ -122,7 +122,9 @@ export async function synchroniserAgendas() {
   }
 
   const maintenant = new Date();
-  const timeMin = new Date(maintenant.getTime() - 31 * 86400e3), timeMax = new Date(maintenant.getTime() + 365 * 86400e3);
+  // Depuis le début de la saison (1er septembre) pour compter la participation des membres, et au moins 31 jours en arrière.
+  const debutSaison = new Date(maintenant.getMonth() >= 8 ? maintenant.getFullYear() : maintenant.getFullYear() - 1, 8, 1);
+  const timeMin = new Date(Math.min(debutSaison.getTime(), maintenant.getTime() - 31 * 86400e3)), timeMax = new Date(maintenant.getTime() + 365 * 86400e3);
   const trouves = [], publics = [], gardes = new Set();
   for (const c of agendas) {
     const k = cle(c.id), nom = c.summaryOverride || c.summary || 'Agenda';

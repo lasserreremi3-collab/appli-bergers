@@ -799,3 +799,7 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
   .part-print .part-barre i { display: block; height: 100%; background: #2f86c6; }
   .part-print tr { break-inside: avoid; }
 }
+.part-liste { margin-top: 10px; }
+.part-liste summary { cursor: pointer; font-weight: 800; color: var(--bleu); }
+.part-groupe { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; }
+.part-rdv { font-size: 14px; border-bottom: 1px solid #edf3f8; padding: 3px 0; gap: 8px; }
