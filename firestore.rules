@@ -19,26 +19,34 @@ service cloud.firestore {
     function isActive() { return isOwner() || (hasDoc() && me().statut == 'actif'); }
     function myRoles() { return hasDoc() ? me().roles : []; }
     function hasRole(r) { return isActive() && myRoles().hasAny([r]); }
+    // Droits (Rémi 2026-12-04) : présidence = tout ; bureau = lecture ; secrétariat et trésorerie = leur pôle en plus ;
+    // entraîneur = mémos ; danseurs = sorties, entraînements, événements ; membres = événements seulement.
+    function isPresidence() { return isOwner() || hasRole('presidente') || hasRole('vice_president'); }
     function isBureau() {
-      return isOwner() || (isActive() && myRoles().hasAny(['presidente', 'vice_president', 'secretaire', 'tresoriere']));
+      return isPresidence() || (isActive() && myRoles().hasAny(['secretaire', 'tresoriere', 'bureau']));
     }
     function isPresidente() { return isOwner() || hasRole('presidente'); }
-    function validRoles(rs) {
-      return rs is list && rs.size() <= 7
-        && rs.toSet().difference(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'echasses', 'sol', 'membre'].toSet()).size() == 0;
+    function isSecretariat() { return isPresidence() || hasRole('secretaire'); }
+    function isEntraineur() { return isPresidence() || hasRole('entraineur'); }
+    function voitTout() { return isBureau() || (isActive() && myRoles().hasAny(['echasses', 'sol', 'entraineur'])); }
+    function myCommissions() { return hasDoc() ? me().get('commissions', []) : []; }
+    function canAgenda(t) {
+      return t in ['sortie', 'entrainement', 'evenement'] && (isSecretariat() || (t == 'entrainement' && hasRole('entraineur')));
     }
-    function canTreso() { return isOwner() || hasRole('tresoriere') || hasRole('presidente'); }
+    function validRoles(rs) {
+      return rs is list && rs.size() <= 9
+        && rs.toSet().difference(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau', 'entraineur', 'echasses', 'sol', 'membre'].toSet()).size() == 0;
+    }
+    function canTreso() { return isPresidence() || hasRole('tresoriere'); }
     function canPole(p) {
-      return isOwner()
-        || (p == 'presidence' && (hasRole('presidente') || hasRole('vice_president')))
+      return isPresidence()
         || (p == 'secretariat' && hasRole('secretaire'))
-        || (p == 'tresorerie' && hasRole('tresoriere'))
-        || (p == 'projets' && isBureau());
+        || (p == 'tresorerie' && hasRole('tresoriere'));
     }
 
     // Membres : chacun crée sa demande d'accès, seule la présidente valide et change les rôles.
     match /users/{uid} {
-      allow read: if isActive() || (signedIn() && request.auth.uid == uid);
+      allow read: if voitTout() || (signedIn() && request.auth.uid == uid);
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['nom', 'email', 'photo', 'statut', 'roles', 'creeLe', 'telephone'])
         && request.resource.data.email == request.auth.token.email
@@ -46,7 +54,8 @@ service cloud.firestore {
         && (isOwner() || (request.resource.data.statut == 'en_attente' && request.resource.data.roles.size() == 0));
       allow update: if (isPresidente()
           && validRoles(request.resource.data.roles)
-          && request.resource.data.statut in ['en_attente', 'actif', 'refuse'])
+          && request.resource.data.statut in ['en_attente', 'actif', 'refuse']
+          && (!('commissions' in request.resource.data) || (request.resource.data.commissions is list && request.resource.data.commissions.size() <= 20)))
         || (signedIn() && request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nom', 'telephone', 'photo']));
       allow delete: if isPresidente();
@@ -54,15 +63,21 @@ service cloud.firestore {
 
     // Sorties, entraînements et autres événements : créés par le bureau, lus par tous les membres validés.
     match /config/{id} {
-      allow read: if isActive() && (!id.matches('drive.*') || isBureau());
+      allow read: if isActive() && (!id.matches('drive.*') || isBureau() || myCommissions().size() > 0);
       allow write: if id == 'poles' && isPresidente();
     }
 
     match /evenements/{eventId} {
-      allow read: if isActive();
-      allow create, update: if isBureau()
-        && request.resource.data.type in ['sortie', 'entrainement', 'evenement'];
-      allow delete: if isBureau();
+      allow read: if voitTout() || (isActive() && resource.data.type == 'evenement');
+      allow create: if canAgenda(request.resource.data.type);
+      allow update: if canAgenda(request.resource.data.type) && canAgenda(resource.data.type);
+      allow delete: if canAgenda(resource.data.type);
+
+      // Mémo de l'entraîneur (danses et placement des présents).
+      match /memo/{m} {
+        allow read: if voitTout();
+        allow write: if isEntraineur();
+      }
 
       match /presences/{uid} {
         allow read: if isActive();
@@ -77,7 +92,7 @@ service cloud.firestore {
     // Réunions (convocations) : créées par le bureau.
     match /reunions/{reunionId} {
       allow read: if isActive();
-      allow create, update, delete: if isBureau();
+      allow create, update, delete: if isSecretariat();
       match /reponses/{uid} {
         allow read: if isActive();
         allow write: if isActive() && request.auth.uid == uid;
@@ -93,7 +108,7 @@ service cloud.firestore {
 
     // Trésorerie : copie du fichier Google Sheets (écrite seulement par la synchro), lue par le bureau.
     match /tresorerie/{id} {
-      allow read: if isBureau();
+      allow read: if canTreso();
       allow write: if false;
     }
     // Opérations saisies par la trésorière ou la présidente, écrites dans le fichier par la synchro.
@@ -111,7 +126,7 @@ service cloud.firestore {
     // Cotisations : gérées par la trésorière, visibles par le bureau et par le membre concerné.
     match /cotisations/{uid} {
       allow read: if isBureau() || (signedIn() && request.auth.uid == uid);
-      allow write: if isOwner() || hasRole('tresoriere');
+      allow write: if canTreso();
     }
   }
 }

@@ -535,3 +535,45 @@ button.tile { border: 1px solid #efe6d3; font: inherit; text-align: left; cursor
 .trsens input { position: absolute; opacity: 0; }
 .erreur { color: var(--rouge); font-weight: 700; margin: 0; min-height: 1em; }
 .trsum[hidden] { display: none; }
+
+/* ---------- Nouveaux rôles, commissions, entraîneur ---------- */
+.r-bureau { --c1: #8a5a1c; --c2: #d9a85e; }
+.r-entraineur { --c1: #d2571f; --c2: #ff9a5c; }
+.choix-role.r-bureau { --c1: #8a5a1c; --c2: #d9a85e; }
+.choix-role.r-entraineur { --c1: #d2571f; --c2: #ff9a5c; }
+.pole-carte.commission { border-color: var(--violet); }
+.pole-carte.commission .fleche { color: var(--violet); }
+.pole-tete.commission .surtitre { color: var(--violet); }
+.pole-tete.memo-tete .surtitre { color: #d2571f; }
+.memo-ligne { text-decoration: none; color: var(--encre); }
+.memo-vide { color: #d2571f; font-weight: 800; }
+.memo-rep { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.memo-rep > span, .memo-noms { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-nom { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: var(--vert-clair); color: #145c3c; font-size: 13px; font-weight: 800; }
+.chip-nom.peut { background: var(--or-clair); color: #8a5a00; }
+.chip-nom.non { background: #eee; color: var(--gris); }
+.memo-danse { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px dashed #eadfc6; }
+.memo-danse.edit { background: var(--beige-clair); border: 1px solid #efe6d3; border-radius: 14px; padding: 12px; }
+.memo-num { width: 30px; height: 30px; border-radius: 50%; background: #d2571f; color: #fff; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.champ { min-height: 42px; border: 2px solid var(--beige-fonce); border-radius: 12px; padding: 6px 12px; background: #fff; color: var(--encre); min-width: 0; }
+.champ:focus { outline: none; border-color: var(--bleu-vif); box-shadow: 0 0 0 3px var(--bleu-clair); }
+#memo-nouvelle { flex: 1; min-width: 180px; }
+.chip.on { background: var(--vert); border-color: var(--vert); color: #fff; }
+.chip.peut:not(.on) { border-style: dashed; }
+.fiche-print { display: none; }
+@media print {
+  body { background: #fff !important; }
+  body > *:not(.fiche-print) { display: none !important; }
+  .fiche-print { display: block; color: #111; font-size: 12pt; font-family: Nunito, Arial, sans-serif; }
+  .fiche-print header { display: flex; gap: 14px; align-items: center; border-bottom: 3px solid #1b3a9c; padding-bottom: 10px; margin-bottom: 12px; }
+  .fiche-print header img { width: 64px; height: 64px; object-fit: contain; }
+  .fiche-print header small { color: #1b3a9c; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; font-size: 9pt; }
+  .fiche-print h1 { font-size: 20pt; margin: 2px 0; }
+  .fiche-print h2 { font-size: 14pt; margin: 14px 0 6px; color: #1b3a9c; }
+  .fiche-print h3 { font-size: 12.5pt; margin: 0 0 3px; }
+  .fiche-print p { margin: 3px 0; }
+  .fiche-print .pre { white-space: pre-line; }
+  .fiche-print .fp-danse { border: 1px solid #ccc; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; break-inside: avoid; }
+  .fiche-print .fp-noms { font-weight: 700; }
+  .fiche-print footer { margin-top: 16px; font-size: 9pt; color: #666; }
+}

@@ -27,11 +27,13 @@ export const ROLES = [
   { id: 'vice_president', label: 'Vice-président', emoji: '🎖️' },
   { id: 'secretaire', label: 'Secrétaire', emoji: '🖋️' },
   { id: 'tresoriere', label: 'Trésorière', emoji: '💰' },
+  { id: 'bureau', label: 'Membre du bureau', emoji: '🗂️' },
+  { id: 'entraineur', label: 'Entraîneur', emoji: '🎯' },
   { id: 'echasses', label: 'Danseur échasses', emoji: '🦩' },
   { id: 'sol', label: 'Danseuse au sol', emoji: '💃' },
   { id: 'membre', label: 'Membre de l’association', emoji: '💙' }
 ];
-const BUREAU = ['presidente', 'vice_president', 'secretaire', 'tresoriere'];
+const BUREAU = ['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau'];
 const roleLabel = (id) => (ROLES.find((r) => r.id === id) || {}).label || id;
 const TYPES = { sortie: 'Sortie', entrainement: 'Entraînement', evenement: 'Événement' };
 const TYPE_EMOJI = { sortie: '🚌', entrainement: '👟', evenement: '🎉' };
@@ -50,9 +52,23 @@ const state = { user: null, profil: null, loading: true };
 const isOwner = () => !!state.user && String(state.user.email || '').toLowerCase() === OWNER_EMAIL.toLowerCase() && state.user.emailVerified;
 const roles = () => (state.profil && state.profil.roles) || [];
 const hasRole = (r) => roles().includes(r);
-const isBureau = () => isOwner() || roles().some((r) => BUREAU.includes(r));
+// Droits (demande de Rémi 2026-12-04) :
+//  présidence (présidente, vice-président) voit et fait tout ; seule la présidente change les rôles ;
+//  bureau : voit l'Espace Bureau sans les pôles, sans rien modifier ; secrétariat et trésorerie : idem + leur pôle ;
+//  commissions : chacun voit sa commission ; entraîneur : sa page mémo, pas le bureau ni les commissions ;
+//  danseurs : sorties, entraînements et événements ; membres : seulement les événements.
+const isPresidence = () => isOwner() || hasRole('presidente') || hasRole('vice_president');
+const isBureau = () => isPresidence() || roles().some((r) => BUREAU.includes(r));
 const isPresidente = () => isOwner() || hasRole('presidente');
-const canPole = (p) => isOwner() || (POLES.find((x) => x.id === p) || { roles: [] }).roles.some(hasRole);
+const isSecretariat = () => isPresidence() || hasRole('secretaire');
+const isEntraineur = () => isPresidence() || hasRole('entraineur');
+const isDanseur = () => hasRole('echasses') || hasRole('sol');
+const voitTout = () => isBureau() || isDanseur() || hasRole('entraineur');
+const mesCommissions = () => (state.profil && state.profil.commissions) || [];
+const voitCommissions = () => isBureau() || mesCommissions().length > 0;
+const canAgenda = (type) => isSecretariat() || (type === 'entrainement' && hasRole('entraineur'));
+const peutRepondre = (e) => e.type === 'evenement' || isDanseur();
+const canPole = (p) => (p === 'presidence' ? isPresidence() : p === 'secretariat' ? isSecretariat() : p === 'tresorerie' ? canTreso() : p === 'projets' ? isBureau() : false);
 const isActive = () => isOwner() || (state.profil && state.profil.statut === 'actif');
 const dancerCat = () => (hasRole('echasses') ? 'echasses' : hasRole('sol') ? 'sol' : null);
 
@@ -123,8 +139,10 @@ async function safe(fn) {
 const NAV = [
   { id: 'accueil', label: 'Accueil', emoji: '🏠', couleur: 'bleu' },
   { id: 'agenda', label: 'Agenda', emoji: '🗓️', couleur: 'rouge' },
-  { id: 'membres', label: 'Membres', emoji: '👥', couleur: 'vert' },
-  { id: 'bureau', label: 'Espace Bureau', emoji: '🗂️', couleur: 'or', bureau: true },
+  { id: 'membres', label: 'Membres', emoji: '👥', couleur: 'vert', voir: () => voitTout() },
+  { id: 'entraineur', label: 'Entraîneur', emoji: '🎯', couleur: 'rouge', voir: () => isEntraineur() },
+  { id: 'commissions', label: 'Commissions', emoji: '🧩', couleur: 'violet', voir: () => voitCommissions() },
+  { id: 'bureau', label: 'Espace Bureau', emoji: '🗂️', couleur: 'or', voir: () => isBureau() },
   { id: 'profil', label: 'Mon profil', emoji: '🙂', couleur: 'violet' }
 ];
 
@@ -150,8 +168,8 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#tresorerie' ? '#bureau' : route;
-  const items = NAV.filter((n) => !n.bureau || isBureau());
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#tresorerie' ? '#bureau' : route === '#memo' ? '#entraineur' : route;
+  const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
   app$.innerHTML = `
@@ -180,6 +198,11 @@ function layout(titre, contenu, { back } = {}) {
 
 // ---------- Données ----------
 async function loadEvents() {
+  // Les membres ne voient que les événements (pas les sorties ni les entraînements).
+  if (!voitTout()) {
+    const snap = await getDocs(query(collection(db, 'evenements'), where('type', '==', 'evenement')));
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (toDate(a.debut) || 0) - (toDate(b.debut) || 0));
+  }
   const snap = await getDocs(query(collection(db, 'evenements'), orderBy('debut')));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
@@ -204,8 +227,7 @@ function compteRebours(d) {
 function eventCard(e, mine) {
   const d = toDate(e.debut);
   let statut = '';
-  const avecDanseurs = (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0;
-  if (avecDanseurs && dancerCat()) {
+  if (peutRepondre(e)) {
     const r = mine && mine.reponse;
     statut = r === 'oui' ? '<span class="statut ok">✓ Présent</span>' : r === 'non' ? '<span class="statut">Absent</span>' : r === 'peut' ? '<span class="statut peut">Peut-être</span>' : '<span class="statut attente">✋ À répondre</span>';
   }
@@ -249,7 +271,9 @@ async function screenAccueil() {
     if (s.exists()) myPres[e.id] = s.data();
   }));
   const prochaineSortie = futurs.find((e) => e.type === 'sortie');
-  const aRepondre = dancerCat() ? futurs.filter((e) => (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 && !myPres[e.id]).length : null;
+  const dans30j = new Date(now.getTime() + 30 * 86400e3);
+  const aRepondreL = futurs.slice(0, 12).filter((e) => peutRepondre(e) && !myPres[e.id] && toDate(e.debut) < dans30j);
+  const aRepondre = aRepondreL.length;
   const prenom = esc((state.profil && state.profil.nom || '').split(' ')[0]);
   const nbSorties = futurs.filter((e) => e.type === 'sortie').length;
   const nbEntr = futurs.filter((e) => e.type === 'entrainement' && toDate(e.debut) < new Date(now.getTime() + 30 * 86400e3)).length;
@@ -260,7 +284,7 @@ async function screenAccueil() {
     sortie: futurs.filter((e) => e.type === 'sortie'),
     entrainement: futurs.filter((e) => e.type === 'entrainement' && toDate(e.debut) < new Date(now.getTime() + 30 * 86400e3)),
     evenement: futurs.filter((e) => e.type === 'evenement'),
-    repondre: dancerCat() ? futurs.filter((e) => (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 && !myPres[e.id]) : []
+    repondre: aRepondreL
   };
   if (isBureau()) {
     const r = await getDocs(query(collection(db, 'reunions'), orderBy('debut')));
@@ -271,14 +295,19 @@ async function screenAccueil() {
   const extra = nbDemandes ? `<a class="alerte" href="#membres">🙋 ${nbDemandes} demande${nbDemandes > 1 ? 's' : ''} d'accès en attente de validation →</a>` : '';
   const tile = (couleur, emoji, n, label, href) => (href.startsWith('#') ? `<a class="tile" href="${href}">` : `<button class="tile" data-action="resume" data-k="${href}">`) + `<span class="ico c-${couleur}" aria-hidden="true">${emoji}</span><span class="tile-txt"><strong>${esc(n)}</strong><span>${esc(label)}</span></span>${href.startsWith('#') ? '</a>' : '</button>'}`;
   const groupe = [];
-  if (aRepondre !== null) groupe.push(tile('rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', 'repondre'));
-  groupe.push(tile('bleu', '🚌', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', 'sortie'));
-  groupe.push(tile('vert', '👟', nbEntr, 'entraînement' + (nbEntr > 1 ? 's' : '') + ' ce mois-ci', 'entrainement'));
+  groupe.push(tile('rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', 'repondre'));
+  if (voitTout()) {
+    groupe.push(tile('bleu', '🚌', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', 'sortie'));
+    groupe.push(tile('vert', '👟', nbEntr, 'entraînement' + (nbEntr > 1 ? 's' : '') + ' ce mois-ci', 'entrainement'));
+  }
   groupe.push(tile('or', '🎉', nbEvt, 'événement' + (nbEvt > 1 ? 's' : '') + ' à venir', 'evenement'));
   const bureau = [];
   if (nbReunions !== null) bureau.push(tile('violet', '📣', nbReunions, 'réunion' + (nbReunions > 1 ? 's' : '') + ' à venir', 'reunions'));
   if (nbDemandes !== null) bureau.push(tile(nbDemandes ? 'rouge' : 'vert', '🙋', nbDemandes, 'demande' + (nbDemandes > 1 ? 's' : '') + ' d’accès', '#membres'));
   if (isBureau()) bureau.push(tile('or', '🗂️', 'Drive', 'documents du bureau', '#bureau'));
+  const autres = [];
+  if (isEntraineur()) autres.push(tile('rouge', '🎯', 'Mémo', 'danses et placements', '#entraineur'));
+  if (voitCommissions() && !isBureau()) autres.push(tile('violet', '🧩', mesCommissions().length, 'commission' + (mesCommissions().length > 1 ? 's' : ''), '#commissions'));
   const finSemaine = new Date(debutJour(now).getTime() + 7 * 86400e3);
   const semaine = futurs.filter((e) => toDate(e.debut) < finSemaine);
   const jours = [];
@@ -295,7 +324,7 @@ async function screenAccueil() {
   };
   const ligneRdv = (e) => {
     const mine = myPres[e.id];
-    const attente = dancerCat() && (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 && !mine;
+    const attente = peutRepondre(e) && !mine;
     return `<button class="rdv t-${esc(e.type)}" data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente ? '<span class="rdv-a">✋ À répondre</span>' : mine && mine.reponse === 'oui' ? '<span class="rdv-ok">✅</span>' : ''}</button>`;
   };
   layout('Accueil', `
@@ -313,6 +342,7 @@ async function screenAccueil() {
     ${jours.length ? `<div class="semaine-liste">${jours.map((j) => `<div class="sj"><div class="sj-nom${Math.round((debutJour(j.d) - debutJour(now)) / 86400e3) <= 0 ? ' auj' : ''}">${esc(nomJour(j.d))}</div>${j.evts.map(ligneRdv).join('')}</div>`).join('')}</div>` : '<div class="vide">🌿 Rien de prévu cette semaine. Profitez-en pour réviser vos pas !</div>'}
     </section>
     <section class="bloc"><h3 class="bloc-titre">🗓️ Agenda du groupe</h3><div class="tiles">${groupe.join('')}</div></section>
+    ${autres.length ? `<section class="bloc"><h3 class="bloc-titre">⭐ Mes espaces</h3><div class="tiles">${autres.join('')}</div></section>` : ''}
     ${bureau.length ? `<section class="bloc"><h3 class="bloc-titre">🏛️ Bureau</h3><div class="tiles">${bureau.join('')}</div></section>` : ''}
   `);
 }
@@ -341,7 +371,7 @@ function chipEvt(e, mine, compact) {
   const d = toDate(e.debut);
   const long = surPlusieursJours(e);
   const heure = e.journee || long ? '' : fmtHeure(d);
-  const attente = dancerCat() && (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 && !mine;
+  const attente = peutRepondre(e) && !mine;
   const ok = mine && mine.reponse === 'oui';
   return `<button class="ev-chip t-${esc(e.type)}${long ? ' bandeau' : ''}" data-action="open-event" data-id="${esc(e.id)}" title="${esc(e.titre)}">
     ${heure ? `<span class="h">${heure}</span>` : ''}<span class="t">${attente ? '✋ ' : ok ? '✅ ' : ''}${esc(e.titre)}</span>${!compact && e.lieu ? `<span class="l">📍 ${esc(e.lieu)}</span>` : ''}
@@ -371,8 +401,8 @@ async function screenAgenda() {
     : tous.filter((e) => { const d = toDate(e.debut), f = toDate(e.fin) || d; return d < fin && f >= debut; });
   if (agendaVue === 'liste' && agendaPasses) visibles.reverse();
   const myPres = {};
-  if (dancerCat()) {
-    await Promise.all(visibles.filter((e) => (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0).slice(0, 40).map(async (e) => {
+  {
+    await Promise.all(visibles.filter(peutRepondre).slice(0, 40).map(async (e) => {
       const s = await getDoc(doc(db, 'evenements', e.id, 'presences', state.user.uid));
       if (s.exists()) myPres[e.id] = s.data();
     }));
@@ -422,8 +452,8 @@ async function screenAgenda() {
     <section class="module-tete">
       <span class="surtitre">Module</span>
       <h2>Agenda des Bergers</h2>
-      <p>Sorties, entraînements et événements du groupe. Touchez un rendez-vous pour voir le détail et dire si vous venez.</p>
-      <div class="row wrap">${isBureau() ? '<a class="btn petit" href="#editer">➕ Nouvel événement</a>' : ''}${gcal}</div>
+      <p>${voitTout() ? 'Sorties, entraînements et événements du groupe' : 'Les événements de l’association'}. Touchez un rendez-vous pour voir le détail et dire si vous venez.</p>
+      <div class="row wrap">${isSecretariat() || hasRole('entraineur') ? `<a class="btn petit" href="#editer">➕ ${isSecretariat() ? 'Nouvel événement' : 'Nouvel entraînement'}</a>` : ''}${gcal}</div>
     </section>
     <section class="cal">
       <div class="cal-barre">
@@ -435,7 +465,7 @@ async function screenAgenda() {
           ${agendaVue !== 'liste' ? '<button class="nav-btn" data-action="cal-nav" data-d="1" aria-label="Suivant">›</button>' : ''}
         </div>
       </div>
-      <div class="legende">${chips.map(([id, l]) => `<button class="leg ${id !== 'tout' ? 't-' + id : ''} ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}</div>
+      <div class="legende" ${voitTout() ? '' : 'hidden'}>${chips.map(([id, l]) => `<button class="leg ${id !== 'tout' ? 't-' + id : ''} ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}</div>
       ${vue}
     </section>
   `);
@@ -452,6 +482,7 @@ async function screenEvenement(id) {
   const nEch = oui.filter((p) => p.categorie === 'echasses').length;
   const nSol = oui.filter((p) => p.categorie === 'sol').length;
   const mine = pres[state.user.uid];
+  const memo = (e.type !== 'evenement' && voitTout()) ? await getDoc(doc(db, 'evenements', id, 'memo', 'main')).then((x) => (x.exists() ? x.data() : null)).catch(() => null) : null;
   const avecDanseurs = (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0;
   const pct = (n, b) => (b ? Math.min(100, Math.round((n / b) * 100)) : 0);
   const taches = e.taches || [];
@@ -470,16 +501,20 @@ async function screenEvenement(id) {
       </div>
       ${e.description ? `<p style="margin:0;white-space:pre-line">${esc(e.description)}</p>` : ''}
       ${e.googleId ? '<span class="pill t-gcal">📅 Dans l’agenda Google des Bergers</span>' : ''}
-      ${isBureau() ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a><button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button></div>` : ''}
+      ${canAgenda(e.type) ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a><button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button></div>` : ''}
+      ${isEntraineur() && e.type !== 'evenement' ? `<a class="btn petit" href="#memo/${esc(id)}">🎯 Mémo de l’entraîneur</a>` : ''}
     </div>
+    ${peutRepondre(e) ? `<div class="card"><strong class="card-titre">🙋 Ma présence</strong><div class="grid3">
+        ${[['oui', '✅ Présent'], ['peut', '🤔 Peut-être'], ['non', '❌ Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}">${l}</button>`).join('')}
+      </div>${!avecDanseurs && (isBureau() || isEntraineur()) ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
+        <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Peut-être :</b> ${listeNoms('peut')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}</div>` : ''}
+    ${memo && ((memo.danses || []).length || memo.note) ? `<div class="card memo-vue"><strong class="card-titre">🎯 Programme de l’entraîneur</strong>${memo.note ? `<p style="margin:0;white-space:pre-line">${esc(memo.note)}</p>` : ''}
+      ${(memo.danses || []).map((d, i) => `<div class="memo-danse"><b>${i + 1}. ${esc(d.nom)}</b>${d.notes ? `<span class="muted">${esc(d.notes)}</span>` : ''}${(d.danseurs || []).length ? `<span class="memo-noms">${(d.danseurs || []).map((u) => `<span class="chip-nom">${esc((pres[u] && pres[u].nom) || (d.noms && d.noms[u]) || '?')}</span>`).join('')}</span>` : ''}</div>`).join('')}</div>` : ''}
     ${avecDanseurs ? `<div class="card">
       <strong class="card-titre">💃 Danseurs présents</strong>
       ${e.besoinEchasses ? `<div class="row between"><span>🦩 Échasses</span><b>${nEch} / ${e.besoinEchasses}</b></div><div class="bar"><div style="width:${pct(nEch, e.besoinEchasses)}%"></div></div>` : ''}
       ${e.besoinSol ? `<div class="row between"><span>💃 Au sol</span><b>${nSol} / ${e.besoinSol}</b></div><div class="bar sol"><div style="width:${pct(nSol, e.besoinSol)}%"></div></div>` : ''}
-      ${dancerCat() ? `<span class="muted">Ma présence</span><div class="grid3">
-        ${[['oui', '✅ Présent'], ['peut', '🤔 Peut-être'], ['non', '❌ Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}">${l}</button>`).join('')}
-      </div>` : '<span class="muted">Seuls les danseurs (échasses ou au sol) répondent ici.</span>'}
-      ${isBureau() ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
+      ${isBureau() || isEntraineur() ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
         <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Peut-être :</b> ${listeNoms('peut')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}
     </div>` : ''}
     ${taches.length ? `<div class="card"><strong class="card-titre">🙌 Coups de main recherchés</strong>
@@ -495,16 +530,17 @@ async function screenEvenement(id) {
 }
 
 async function screenEditer(id) {
-  if (!isBureau()) { location.hash = '#agenda'; return; }
-  let e = { type: 'sortie', titre: '', lieu: '', rdv: '', tenue: '', description: '', besoinEchasses: 0, besoinSol: 0, taches: [] };
+  if (!isSecretariat() && !hasRole('entraineur')) { location.hash = '#agenda'; return; }
+  let e = { type: isSecretariat() ? 'sortie' : 'entrainement', titre: '', lieu: '', rdv: '', tenue: '', description: '', besoinEchasses: 0, besoinSol: 0, taches: [] };
   if (id) {
     const s = await getDoc(doc(db, 'evenements', id));
     if (s.exists()) e = { ...e, ...s.data() };
+    if (!canAgenda(e.type)) { location.hash = '#evenement/' + id; return; }
   }
   const tachesTxt = (e.taches || []).map((t) => (t.besoin ? `${t.label} (${t.besoin})` : t.label)).join('\n');
   layout(id ? 'Modifier' : 'Nouvel événement', `
     <form class="card" id="form-event">
-      <label class="field">Type<select name="type" required>${Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${e.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field">Type<select name="type" required>${Object.entries(TYPES).filter(([k]) => canAgenda(k)).map(([k, l]) => `<option value="${k}" ${e.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field">Titre<input name="titre" required maxlength="120" value="${esc(e.titre)}" placeholder="Ex. Fête du village"></label>
       <div class="grid2">
         <label class="field">Début<input type="datetime-local" name="debut" required value="${toInputDT(toDate(e.debut))}"></label>
@@ -549,6 +585,7 @@ async function screenEditer(id) {
 }
 
 async function screenMembres() {
+  if (!voitTout()) { location.hash = '#accueil'; return; }
   const membres = await loadMembres();
   let demandes = [];
   if (isPresidente()) {
@@ -557,6 +594,7 @@ async function screenMembres() {
   }
   const groupes = [
     ['🏛️ Bureau', (m) => (m.roles || []).some((r) => BUREAU.includes(r))],
+    ['🎯 Entraîneurs', (m) => (m.roles || []).includes('entraineur')],
     ['🦩 Danseurs échasses', (m) => (m.roles || []).includes('echasses')],
     ['💃 Danseuses au sol', (m) => (m.roles || []).includes('sol')],
     ['💙 Membres de l’association', (m) => (m.roles || []).includes('membre') || !(m.roles || []).length]
@@ -592,6 +630,7 @@ async function screenRoles(uid) {
   const s = await getDoc(doc(db, 'users', uid));
   if (!s.exists()) { layout('Introuvable', '<p>Membre introuvable.</p>', { back: true }); return; }
   const m = s.data();
+  const comms = listeCommissions(await chargerDrive().catch(() => null));
   layout('Rôles', `
     <form class="card" id="form-roles">
       <h2 style="font-size:20px">${esc(m.nom)}</h2>
@@ -599,6 +638,8 @@ async function screenRoles(uid) {
       <span class="pill ${m.statut === 'actif' ? 't-entrainement' : m.statut === 'refuse' ? 't-sortie' : 't-evenement'}" style="align-self:flex-start">${m.statut === 'actif' ? 'Accès validé' : m.statut === 'refuse' ? 'Accès refusé' : 'En attente'}</span>
       <div class="section-title">Rôles (plusieurs possibles)</div>
       <div class="choix-roles">${ROLES.map((r) => `<label class="choix-role r-${r.id}"><input type="checkbox" name="roles" value="${r.id}" ${(m.roles || []).includes(r.id) ? 'checked' : ''}><span class="ico" aria-hidden="true">${r.emoji}</span><span>${r.label}</span></label>`).join('')}</div>
+      ${comms.length ? `<div class="section-title">🧩 Commissions</div>
+      <div class="chips">${comms.map((c) => `<label class="check"><input type="checkbox" name="commissions" value="${esc(c.id)}" ${(m.commissions || []).includes(c.id) ? 'checked' : ''}>${esc(c.titre)}</label>`).join('')}</div>` : ''}
       <button class="btn" type="submit">Valider l'accès et enregistrer les rôles</button>
       ${m.statut !== 'refuse' ? `<button class="btn danger" type="button" data-action="refuser" data-id="${esc(uid)}">${m.statut === 'actif' ? 'Retirer l’accès' : 'Refuser la demande'}</button>` : ''}
     </form>
@@ -606,9 +647,10 @@ async function screenRoles(uid) {
   document.getElementById('form-roles').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const rs = new FormData(ev.target).getAll('roles');
+    const cs = new FormData(ev.target).getAll('commissions');
     if (!rs.length) { toast('Choisissez au moins un rôle'); return; }
     safe(async () => {
-      await updateDoc(doc(db, 'users', uid), { roles: rs, statut: 'actif' });
+      await updateDoc(doc(db, 'users', uid), { roles: rs, statut: 'actif', ...(comms.length ? { commissions: cs } : {}) });
       if (uid === state.user.uid) await loadProfil();
       confettis(ev.submitter);
       toast('✨ Rôles enregistrés');
@@ -644,9 +686,10 @@ function styleDossier(nom) {
 }
 const estDossier = (it) => it.m === 'application/vnd.google-apps.folder';
 const quand = (t) => (t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '');
+let baseDrive = '#bureau/'; // préfixe des liens vers un dossier (Espace Bureau ou Commissions)
 function ligneDrive(it, chemin) {
   if (estDossier(it)) {
-    return `<a class="item drive-item" href="#bureau/${esc(it.c || it.i)}"><span class="ico c-bleu" aria-hidden="true">📁</span><div class="grow"><div class="ellipsis"><b>${esc(it.n)}</b></div>${chemin ? `<div class="muted ellipsis">📁 ${esc(chemin)}</div>` : ''}</div><span class="fleche">→</span></a>`;
+    return `<a class="item drive-item" href="${baseDrive}${esc(it.c || it.i)}"><span class="ico c-bleu" aria-hidden="true">📁</span><div class="grow"><div class="ellipsis"><b>${esc(it.n)}</b></div>${chemin ? `<div class="muted ellipsis">📁 ${esc(chemin)}</div>` : ''}</div><span class="fleche">→</span></a>`;
   }
   return `<a class="item drive-item" href="https://drive.google.com/open?id=${encodeURIComponent(it.i)}" target="_blank" rel="noopener noreferrer"><span class="ico c-or" aria-hidden="true">${iconeFichier(it.m)}</span><div class="grow"><div class="ellipsis"><b>${esc(it.n)}</b></div><div class="muted ellipsis">modifié le ${esc(quand(it.t))}${it.u ? ' · par ' + esc(it.u) : ''}${chemin ? ' · 📁 ' + esc(chemin) : ''}</div></div><span class="fleche">↗</span></a>`;
 }
@@ -688,7 +731,7 @@ function enTeteMaj(drive) {
 }
 function carteDossier(it, i) {
   const st = styleDossier(it.n);
-  return `<a class="dossier c-${COULEURS_DOSSIERS[i % COULEURS_DOSSIERS.length]}" href="#bureau/${esc(it.c || it.i)}"><span class="dossier-ico" aria-hidden="true">${st.e}</span><span class="dossier-nom">${esc(it.n)} <span class="fleche">→</span></span></a>`;
+  return `<a class="dossier c-${COULEURS_DOSSIERS[i % COULEURS_DOSSIERS.length]}" href="${baseDrive}${esc(it.c || it.i)}"><span class="dossier-ico" aria-hidden="true">${st.e}</span><span class="dossier-nom">${esc(it.n)} <span class="fleche">→</span></span></a>`;
 }
 function contenuDossier(drive, id, sansDocuments) {
   const enfants = drive.enfants(id);
@@ -727,6 +770,7 @@ function brancherRecherche(drive, items) {
 }
 
 async function screenDossier(param) {
+  baseDrive = '#bureau/';
   const drive = await chargerDrive();
   if (!drive) { location.hash = '#bureau'; return; }
   const liens = await chargerPoles(drive);
@@ -744,6 +788,7 @@ async function screenDossier(param) {
     p = drive.parId.get(p.p);
   }
   if (poleDe && fil.length && liens[poleDe.id] === (fil[0].c || fil[0].i)) fil.shift();
+  if ((pole && !canPole(pole.id)) || (poleDe && !canPole(poleDe.id))) { location.hash = '#bureau'; return; }
   const titre = pole ? pole.titre : dossier ? dossier.n : 'Dossier';
   const emoji = pole ? pole.emoji : styleDossier(titre).e;
   const surtitre = 'Espace Bureau' + (poleDe ? ' · ' + poleDe.titre : '');
@@ -775,6 +820,7 @@ async function screenDossier(param) {
 async function screenBureau(param) {
   if (!isBureau()) { location.hash = '#accueil'; return; }
   if (param) return screenDossier(param);
+  baseDrive = '#bureau/';
   const [drive, reuSnap, cotSnap, membres] = await Promise.all([
     chargerDrive(),
     getDocs(query(collection(db, 'reunions'), orderBy('debut'))),
@@ -795,14 +841,22 @@ async function screenBureau(param) {
   const payees = membres.filter((m) => cot[m.id] && cot[m.id].saison === saison && cot[m.id].payee).length;
 
   const maj = drive && drive.verifieLe ? toDate(drive.verifieLe) : null;
+  // Les dossiers des pôles que la personne ne peut pas voir sont retirés (cartes, dossiers et recherche).
+  const liensPoles = drive ? await chargerPoles(drive) : {};
+  const interdits = new Set(POLES_DRIVE.filter((p) => !canPole(p.id) && liensPoles[p.id]).map((p) => liensPoles[p.id]));
+  const exclus = new Set();
+  if (drive) interdits.forEach((idp) => { exclus.add(idp); sousArbre(drive, idp).forEach((x) => { exclus.add(x.i); if (x.c) exclus.add(x.c); }); });
+  const dejaPoles = new Set(Object.values(liensPoles));
+  const autresDossiers = drive ? drive.items.filter((x) => x.p === DRIVE_RACINE && estDossier(x) && !dejaPoles.has(x.c || x.i) && !exclus.has(x.i)) : [];
   layout('Espace Bureau', `
-    ${pageHead('Bureau des Bergers', '🗂️', 'Espace Bureau', 'Tous les documents du bureau, rangés comme dans le Drive. Touchez un dossier pour l’ouvrir, un fichier pour le lire.', `<div class="row wrap">${maj ? `<span class="synchro">🔄 Mis à jour le ${esc(maj.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · toutes les 5 min</span>` : ''}<a class="btn secondaire petit" href="https://drive.google.com/drive/folders/${DRIVE_RACINE}" target="_blank" rel="noopener noreferrer">Ouvrir le Drive ↗</a></div>`)}
+    ${pageHead('Bureau des Bergers', '🗂️', 'Espace Bureau', (isPresidence() ? '' : 'En lecture seule. ') + 'Les documents du bureau, rangés comme dans le Drive. Touchez un dossier pour l’ouvrir, un fichier pour le lire.', `<div class="row wrap">${maj ? `<span class="synchro">🔄 Mis à jour le ${esc(maj.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · toutes les 5 min</span>` : ''}<a class="btn secondaire petit" href="https://drive.google.com/drive/folders/${DRIVE_RACINE}" target="_blank" rel="noopener noreferrer">Ouvrir le Drive ↗</a></div>`)}
     ${drive ? `
     <label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau">
       <section class="bloc"><h3 class="bloc-titre">🏛️ Les pôles du Bureau</h3>
-      <div class="grille-poles">${POLES_DRIVE.map((p) => `<a class="pole-carte ${p.couleur}" href="#bureau/p-${p.id}"><span class="pole-ico" aria-hidden="true">${p.emoji}</span><span class="grow"><strong>${p.titre}</strong><span class="muted">${p.detail}</span></span><span class="fleche">→</span></a>`).join('')}</div></section>
+      ${POLES_DRIVE.some((p) => canPole(p.id)) ? `<div class="grille-poles">${POLES_DRIVE.filter((p) => canPole(p.id)).map((p) => `<a class="pole-carte ${p.couleur}" href="#bureau/p-${p.id}"><span class="pole-ico" aria-hidden="true">${p.emoji}</span><span class="grow"><strong>${p.titre}</strong><span class="muted">${p.detail}</span></span><span class="fleche">→</span></a>`).join('')}</div>` : ''}
+      ${autresDossiers.length ? `<h3 class="bloc-titre" style="margin-top:14px">📂 Dossiers du bureau</h3><div class="grille-dossiers">${autresDossiers.map(carteDossier).join('')}</div>` : ''}</section>
       <div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>
 
     </div>` : `<div class="vide">📂 Le Drive du bureau arrive bientôt ici. Il apparaîtra quelques minutes après le partage du dossier avec l’appli.</div>
@@ -817,10 +871,10 @@ async function screenBureau(param) {
       <div class="row wrap">
         <button class="btn petit rep-oui ${mesRep[r.id] === true ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="1">✅ Je viens</button>
         <button class="btn petit rep-non ${mesRep[r.id] === false ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="0">❌ Je ne viens pas</button>
-        <button class="btn danger petit" data-action="del-reunion" data-id="${esc(r.id)}">Supprimer</button>
+        ${isSecretariat() ? `<button class="btn danger petit" data-action="del-reunion" data-id="${esc(r.id)}">Supprimer</button>` : ''}
       </div>
     </div>`).join('') || '<p class="muted">Aucune réunion prévue.</p>'}
-    <form class="card" id="form-reunion">
+    ${isSecretariat() ? `<form class="card" id="form-reunion">
       <strong class="card-titre">➕ Nouvelle réunion</strong>
       <label class="field">Titre<input name="titre" required maxlength="120" placeholder="Réunion de bureau"></label>
       <div class="grid2"><label class="field">Date et heure<input type="datetime-local" name="debut" required></label><label class="field">Lieu<input name="lieu" maxlength="150" placeholder="Visio, au local…"></label></div>
@@ -833,9 +887,10 @@ async function screenBureau(param) {
         <label class="check"><input type="checkbox" name="convoques" value="membre">Membres</label>
       </div>
       <button class="btn" type="submit">Créer la réunion</button>
-    </form>
+    </form>` : ''}
   `);
-  document.getElementById('form-reunion').addEventListener('submit', (ev) => {
+  const fr = document.getElementById('form-reunion');
+  if (fr) fr.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
     safe(async () => {
@@ -847,14 +902,14 @@ async function screenBureau(param) {
       render();
     });
   });
-  if (drive) brancherRecherche(drive, drive.items);
+  if (drive) brancherRecherche(drive, drive.items.filter((x) => !exclus.has(x.i)));
 }
 
 // ---------- Mini-appli Trésorerie (comme Folk'ondres) ----------
 // tresorerie/sheet = copie du fichier « Trésorerie 2026/2027 Bergers » (onglets Détail, Budget, Synthèse), relue toutes les 5 min.
 // tresoOps = opérations saisies ici, écrites dans le fichier par la synchro (scripts/sync-tresorerie.mjs).
 const TRESO_URL = 'https://docs.google.com/spreadsheets/d/170bCBLbvTwqTGwxJo5B262G9wlWGMpCGWpBpT8CAPVs/edit?gid=716504125';
-const canTreso = () => isOwner() || hasRole('tresoriere') || hasRole('presidente');
+const canTreso = () => isPresidence() || hasRole('tresoriere');
 const treso = { data: null, ops: [], unsub: [], tab: 'ops', q: '', ev: '', bud: '', cpt: '', sens: '', cle: '' };
 const plier = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const trNum = (v) => { if (typeof v === 'number') return v; const n = Number(String(v ?? '').replace(/\s|€/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
@@ -931,7 +986,7 @@ function carteTreso(solde) {
 }
 
 async function screenTresorerie() {
-  if (!isBureau()) { location.hash = '#accueil'; return; }
+  if (!canTreso()) { location.hash = '#bureau'; return; }
   abonnerTreso();
   const t = treso.data, ops = t ? trOps() : [], solde = trSolde(ops);
   const recT = ops.reduce((n, o) => n + o.credit, 0), depT = ops.reduce((n, o) => n + o.debit, 0);
@@ -992,7 +1047,7 @@ async function screenTresorerie() {
     corps = `<section class="bloc"><div class="trliste">${todo.length ? todo.sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(trLigne).join('') : '<div class="vide">Tout est pointé, rien à faire. 🎉</div>'}</div></section>`;
   }
   layout('Trésorerie', `${tete}
-    ${canTreso() ? `<div class="trboutons"><button class="btn trdep" data-action="treso-form" data-sens="debit">➖ Ajouter une dépense</button><button class="btn trrec" data-action="treso-form" data-sens="credit">➕ Ajouter une recette</button></div>` : '<p class="muted">Seules la trésorière et la présidente peuvent saisir des opérations.</p>'}
+    ${canTreso() ? `<div class="trboutons"><button class="btn trdep" data-action="treso-form" data-sens="debit">➖ Ajouter une dépense</button><button class="btn trrec" data-action="treso-form" data-sens="credit">➕ Ajouter une recette</button></div>` : ''}
     ${attente.length ? `<section class="bloc trattente">${attente.map((x) => `<div class="${x.status === 'erreur' ? 'mauvais' : ''}">${x.status === 'erreur' ? `⚠️ ${x.kind === 'delete' ? 'Non supprimé' : 'Non écrit'} dans le fichier : « ${esc(x.nature)} » (${esc(x.error || 'erreur')})` : `⏳ ${x.kind === 'delete' ? 'Suppression' : 'Écriture'} dans le fichier : « ${esc(x.nature)} »… (dans les 5 min)`}</div>`).join('')}</section>` : ''}
     <div class="trtuiles">${onglets.map((x) => `<button class="tile ${treso.tab === x.k ? 'on' : ''}" data-action="treso-tab" data-k="${x.k}" aria-pressed="${treso.tab === x.k}"><span class="ico c-${x.c}" aria-hidden="true">${x.ico}</span><span class="tile-txt"><strong>${esc(String(x.n))}</strong><span>${esc(x.l)}</span><small class="muted">${esc(x.s)}</small></span></button>`).join('')}</div>
     <div class="trsum"><span>Recettes <b class="pos">${trEur(recT)}</b></span><span>Dépenses <b class="neg">${trEur(depT)}</b></span><span>Résultat <b class="${recT - depT < 0 ? 'neg' : 'pos'}">${trEur(recT - depT)}</b></span></div>
@@ -1073,6 +1128,170 @@ function formTreso(o, sens) {
   });
 }
 
+// ---------- Commissions (sous-dossiers du dossier « Commissions » du Drive) ----------
+function listeCommissions(drive) {
+  if (!drive) return [];
+  const racine = drive.items.find((x) => x.p === DRIVE_RACINE && estDossier(x) && /^commissions?$/i.test(x.n.trim()));
+  if (!racine) return [];
+  return drive.enfants(racine.c || racine.i).filter(estDossier)
+    .map((x) => ({ id: x.c || x.i, n: x.n, titre: x.n.replace(/^com(mission)?s?\.?\s+/i, '').trim().replace(/^./, (c) => c.toUpperCase()) }))
+    .sort((a, b) => a.titre.localeCompare(b.titre, 'fr'));
+}
+const EMOJI_COMMISSION = [[/commu/i, '📣'], [/cout/i, '🧵'], [/dans/i, '💃'], [/even|évén/i, '🎉'], [/folk/i, '🎪'], [/mat/i, '🧰']];
+const emojiCommission = (t) => (EMOJI_COMMISSION.find(([r]) => r.test(t)) || [null, '🧩'])[1];
+async function screenCommissions(param) {
+  if (!voitCommissions()) { location.hash = '#accueil'; return; }
+  baseDrive = '#commissions/';
+  const drive = await chargerDrive();
+  const toutes = listeCommissions(drive);
+  const visibles = isBureau() ? toutes : toutes.filter((c) => mesCommissions().includes(c.id));
+  if (!param) {
+    layout('Commissions', `
+      ${pageHead('Les Bergers', '🧩', 'Commissions', isBureau() ? 'Toutes les commissions de l’association. Touchez une commission pour ouvrir ses dossiers.' : 'Les commissions dont vous faites partie. Touchez-en une pour ouvrir ses dossiers.', enTeteMaj(drive))}
+      ${visibles.length ? `<div class="grille-poles">${visibles.map((c) => `<a class="pole-carte commission" href="#commissions/${esc(c.id)}"><span class="pole-ico" aria-hidden="true">${emojiCommission(c.titre)}</span><span class="grow"><strong>${esc(c.titre)}</strong><span class="muted">${mesCommissions().includes(c.id) ? '⭐ Ma commission' : 'Commission'}</span></span><span class="fleche">→</span></a>`).join('')}</div>`
+        : `<div class="vide">🧩 ${drive ? 'Aucune commission pour vous pour l’instant. La présidente peut vous ajouter à une commission depuis la page Membres.' : 'Les dossiers des commissions arrivent bientôt.'}</div>`}
+      ${isPresidente() ? '<div class="info-box">👑 Pour ajouter quelqu’un à une commission : Membres › ✨ Rôles › Commissions.</div>' : ''}
+    `);
+    return;
+  }
+  if (!drive) { location.hash = '#commissions'; return; }
+  // Commission à laquelle appartient ce dossier.
+  const fil = [];
+  let it = [...drive.parId.values()].find((x) => (x.c || x.i) === param);
+  let comm = toutes.find((c) => c.id === param) || null;
+  let k = 0;
+  while (it && !comm && k++ < 12) { fil.unshift(it); it = drive.parId.get(it.p); comm = it ? toutes.find((c) => c.id === (it.c || it.i)) : null; }
+  if (!comm || !visibles.includes(comm)) { location.hash = '#commissions'; return; }
+  const dossier = [...drive.parId.values()].find((x) => (x.c || x.i) === param);
+  const titre = comm.id === param ? comm.titre : dossier ? dossier.n : 'Dossier';
+  layout(titre, `
+    <section class="pole-tete commission">
+      <span class="surtitre">Commissions · ${esc(comm.titre)}</span>
+      <h2><span aria-hidden="true">${comm.id === param ? emojiCommission(comm.titre) : styleDossier(titre).e}</span> ${esc(titre)}</h2>
+      <p>Touchez un dossier pour l’ouvrir, un fichier pour le lire.</p>
+      <div class="row wrap">${enTeteMaj(drive)}<a class="lien-drive" href="https://drive.google.com/drive/folders/${esc(param)}" target="_blank" rel="noopener noreferrer">Ouvrir dans Google Drive ↗</a></div>
+    </section>
+    <nav class="fil" aria-label="Fil d’Ariane"><a href="#commissions">🧩 Commissions</a> › <a href="#commissions/${esc(comm.id)}">${esc(comm.titre)}</a>${fil.map((f) => ` › <a href="#commissions/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
+    <section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher dans la commission…" aria-label="Rechercher un document"></label></section>
+    <div id="resultats" class="liste" hidden></div>
+    <div id="vue-bureau" class="vue-col">${contenuDossier(drive, param, false)}</div>
+  `, { back: true });
+  brancherRecherche(drive, sousArbre(drive, param));
+}
+
+// ---------- Entraîneur : mémo des danses et placement des présents ----------
+async function screenEntraineur() {
+  if (!isEntraineur()) { location.hash = '#accueil'; return; }
+  const now = new Date(Date.now() - 6 * 3600e3), fin = new Date(Date.now() + 75 * 86400e3);
+  const evts = (await loadEvents()).filter((e) => e.type !== 'evenement' && toDate(e.debut) >= now && toDate(e.debut) < fin);
+  const memos = {}, nbOui = {};
+  await Promise.all(evts.slice(0, 30).map(async (e) => {
+    const [m, p] = await Promise.all([getDoc(doc(db, 'evenements', e.id, 'memo', 'main')).catch(() => null), getDocs(collection(db, 'evenements', e.id, 'presences')).catch(() => null)]);
+    if (m && m.exists()) memos[e.id] = m.data();
+    nbOui[e.id] = p ? p.docs.filter((d) => d.data().reponse === 'oui').length : 0;
+  }));
+  layout('Entraîneur', `
+    ${pageHead('Espace entraîneur', '🎯', 'Mémo des danses', 'Préparez les danses de chaque entraînement ou sortie et placez les danseurs qui ont répondu présent.')}
+    ${hasRole('entraineur') || isSecretariat() ? '<a class="btn petit" href="#editer" style="align-self:flex-start">➕ Nouvel entraînement</a>' : ''}
+    <div class="liste">${evts.slice(0, 30).map((e) => {
+      const d = toDate(e.debut), m = memos[e.id], n = (m && m.danses || []).length;
+      return `<a class="item memo-ligne" href="#memo/${esc(e.id)}"><div class="date t-${esc(e.type)}"><small>${fmtJour(d)}</small><b>${d.getDate()}</b><small>${fmtMois(d)}</small></div>
+        <div class="grow"><div class="ellipsis"><b>${TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</b> ${compteRebours(d)}</div><div class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)} · ✅ ${nbOui[e.id] || 0} présent${(nbOui[e.id] || 0) > 1 ? 's' : ''} · ${n ? `🎵 ${n} danse${n > 1 ? 's' : ''} prévue${n > 1 ? 's' : ''}` : '<span class="memo-vide">mémo à préparer</span>'}</div></div><span class="fleche">→</span></a>`;
+    }).join('') || '<div class="vide">Aucun entraînement ni sortie dans les semaines à venir.</div>'}</div>
+  `);
+}
+async function screenMemo(id) {
+  if (!isEntraineur()) { location.hash = '#accueil'; return; }
+  const s = await getDoc(doc(db, 'evenements', id));
+  if (!s.exists()) { layout('Introuvable', '<p>Cet événement n’existe plus.</p>', { back: true }); return; }
+  const e = { id, ...s.data() };
+  const [pres, m] = await Promise.all([loadSub(`evenements/${id}/presences`), getDoc(doc(db, 'evenements', id, 'memo', 'main'))]);
+  const memo = m.exists() ? m.data() : { note: '', danses: [] };
+  let danses = (memo.danses || []).map((x) => ({ nom: x.nom || '', notes: x.notes || '', danseurs: [...(x.danseurs || [])] }));
+  const gens = Object.entries(pres).map(([uid, p]) => ({ uid, ...p })).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
+  const groupe = (rep) => gens.filter((g) => g.reponse === rep);
+  const cat = (g) => (g.categorie === 'echasses' ? '🦩' : g.categorie === 'sol' ? '💃' : '🙂');
+  const d = toDate(e.debut);
+  layout('Mémo', `
+    <section class="pole-tete memo-tete">
+      <span class="surtitre">Espace entraîneur · ${esc(TYPES[e.type] || '')}</span>
+      <h2><span aria-hidden="true">${TYPE_EMOJI[e.type] || '🎯'}</span> ${esc(e.titre)}</h2>
+      <p>${esc(fmtDate(d))}${e.journee ? '' : ', ' + fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p>
+      <a class="lien-drive" href="#evenement/${esc(id)}">Voir la fiche →</a>
+    </section>
+    <section class="bloc"><h3 class="bloc-titre">🙋 Réponses des danseurs</h3>
+      <div class="memo-rep"><b>✅ Présents (${groupe('oui').length})</b><span>${groupe('oui').map((g) => `<span class="chip-nom">${cat(g)} ${esc(g.nom)}</span>`).join('') || '<span class="muted">personne pour l’instant</span>'}</span></div>
+      <div class="memo-rep"><b>🤔 Peut-être (${groupe('peut').length})</b><span>${groupe('peut').map((g) => `<span class="chip-nom peut">${cat(g)} ${esc(g.nom)}</span>`).join('') || '<span class="muted">personne</span>'}</span></div>
+      <div class="memo-rep"><b>❌ Absents (${groupe('non').length})</b><span>${groupe('non').map((g) => `<span class="chip-nom non">${esc(g.nom)}</span>`).join('') || '<span class="muted">personne</span>'}</span></div>
+    </section>
+    <form id="form-memo" class="vue-col">
+      <section class="bloc"><h3 class="bloc-titre">📝 Mémo général</h3>
+        <label class="field"><textarea name="note" rows="3" maxlength="2000" placeholder="Échauffement, points à travailler, tenue…">${esc(memo.note || '')}</textarea></label>
+      </section>
+      <section class="bloc"><h3 class="bloc-titre">🎵 Danses à faire</h3>
+        <div id="memo-danses" class="vue-col"></div>
+        <div class="row wrap"><input id="memo-nouvelle" class="champ" maxlength="120" placeholder="Nom de la danse (ex. Rondeau)" aria-label="Nom de la danse"><button class="btn petit secondaire" type="button" id="memo-ajout">➕ Ajouter la danse</button></div>
+      </section>
+      <div class="grid2"><button class="btn" type="submit">💾 Enregistrer le mémo</button><button class="btn secondaire" type="button" id="memo-pdf">🖨️ Imprimer / PDF</button></div>
+    </form>
+  `, { back: true });
+  const zone = document.getElementById('memo-danses');
+  const candidats = [...groupe('oui'), ...groupe('peut')];
+  const dessiner = () => {
+    zone.innerHTML = danses.map((x, i) => `<div class="memo-danse edit" data-i="${i}">
+      <div class="row"><b class="memo-num">${i + 1}</b><input class="champ grow" data-k="nom" value="${esc(x.nom)}" maxlength="120" aria-label="Nom de la danse">
+        <button type="button" class="nav-btn" data-m="haut" aria-label="Monter" ${i ? '' : 'disabled'}>↑</button><button type="button" class="nav-btn" data-m="bas" aria-label="Descendre" ${i < danses.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="nav-btn" data-m="suppr" aria-label="Retirer la danse">✕</button></div>
+      <input class="champ" data-k="notes" value="${esc(x.notes)}" maxlength="300" placeholder="Notes (formation, musique, nombre de danseurs…)" aria-label="Notes">
+      <span class="muted">Placer les danseurs (${x.danseurs.length}) :</span>
+      <div class="chips">${candidats.map((g) => `<button type="button" class="chip ${x.danseurs.includes(g.uid) ? 'on' : ''} ${g.reponse === 'peut' ? 'peut' : ''}" data-u="${esc(g.uid)}">${cat(g)} ${esc(g.nom)}</button>`).join('') || '<span class="muted">Personne n’a encore répondu présent.</span>'}</div>
+    </div>`).join('') || '<p class="muted">Aucune danse pour l’instant. Ajoutez-en une ci-dessous.</p>';
+  };
+  dessiner();
+  zone.addEventListener('input', (ev) => { const b = ev.target.closest('[data-i]'); if (b && ev.target.dataset.k) danses[Number(b.dataset.i)][ev.target.dataset.k] = ev.target.value; });
+  zone.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-i]'); if (!b) return;
+    const i = Number(b.dataset.i), btn = ev.target.closest('button'); if (!btn) return;
+    if (btn.dataset.u) { const l = danses[i].danseurs, u = btn.dataset.u; danses[i].danseurs = l.includes(u) ? l.filter((x) => x !== u) : [...l, u]; }
+    else if (btn.dataset.m === 'suppr') danses.splice(i, 1);
+    else if (btn.dataset.m === 'haut' && i) [danses[i - 1], danses[i]] = [danses[i], danses[i - 1]];
+    else if (btn.dataset.m === 'bas' && i < danses.length - 1) [danses[i + 1], danses[i]] = [danses[i], danses[i + 1]];
+    dessiner();
+  });
+  const ajouter = () => { const c = document.getElementById('memo-nouvelle'); const v = c.value.trim(); if (!v) return; danses.push({ nom: v, notes: '', danseurs: [] }); c.value = ''; dessiner(); c.focus(); };
+  document.getElementById('memo-ajout').addEventListener('click', ajouter);
+  document.getElementById('memo-nouvelle').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ajouter(); } });
+  // Fiche à imprimer ou à enregistrer en PDF (« Enregistrer au format PDF » dans la fenêtre d'impression).
+  document.getElementById('memo-pdf').addEventListener('click', () => {
+    const note = String(new FormData(document.getElementById('form-memo')).get('note') || '').trim();
+    const nom = (u) => (pres[u] && pres[u].nom) || '?';
+    document.querySelectorAll('.fiche-print').forEach((x) => x.remove());
+    const f = document.createElement('div');
+    f.className = 'fiche-print';
+    f.innerHTML = `<header><img src="/logo.png" alt=""><div><small>Bergers du Seignanx · Mémo de l’entraîneur</small><h1>${TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</h1>
+      <p>${esc(fmtDate(d))}${e.journee ? '' : ', ' + fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p></div></header>
+      ${note ? `<section><h2>📝 Mémo</h2><p class="pre">${esc(note)}</p></section>` : ''}
+      <section><h2>🎵 Danses (${danses.filter((x) => x.nom.trim()).length})</h2>
+      ${danses.filter((x) => x.nom.trim()).map((x, i) => `<div class="fp-danse"><h3>${i + 1}. ${esc(x.nom)}</h3>${x.notes ? `<p>${esc(x.notes)}</p>` : ''}<p class="fp-noms">${x.danseurs.length ? x.danseurs.map((u) => esc(nom(u))).join(' · ') : '<i>danseurs à placer</i>'}</p></div>`).join('') || '<p><i>Aucune danse prévue.</i></p>'}</section>
+      <section class="fp-pres"><h2>🙋 Présences</h2><p><b>Présents (${groupe('oui').length}) :</b> ${groupe('oui').map((g) => esc(g.nom)).join(', ') || '—'}</p>
+      <p><b>Peut-être (${groupe('peut').length}) :</b> ${groupe('peut').map((g) => esc(g.nom)).join(', ') || '—'}</p><p><b>Absents (${groupe('non').length}) :</b> ${groupe('non').map((g) => esc(g.nom)).join(', ') || '—'}</p></section>
+      <footer>Imprimé le ${esc(new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}</footer>`;
+    document.body.appendChild(f);
+    const t = document.title;
+    document.title = `Mémo ${e.titre} ${d.toLocaleDateString('fr-FR')}`.replace(/[\\/:*?"<>|]/g, '-');
+    setTimeout(() => { window.print(); document.title = t; }, 150);
+  });
+  document.getElementById('form-memo').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const note = String(new FormData(ev.target).get('note') || '').trim();
+    const noms = Object.fromEntries(gens.map((g) => [g.uid, g.nom || '']));
+    const propre = danses.filter((x) => x.nom.trim()).slice(0, 40).map((x) => ({ nom: x.nom.trim(), notes: x.notes.trim(), danseurs: x.danseurs, noms: Object.fromEntries(x.danseurs.map((u) => [u, noms[u] || ''])) }));
+    safe(async () => {
+      await setDoc(doc(db, 'evenements', id, 'memo', 'main'), { note, danses: propre, modifieLe: serverTimestamp(), par: (state.profil && state.profil.nom) || '' });
+      confettis(ev.submitter); toast('✅ Mémo enregistré');
+    });
+  });
+}
+
 async function screenCotisations() {
   if (!isBureau()) { location.hash = '#accueil'; return; }
   const [membres, cotSnap] = await Promise.all([loadMembres(), getDocs(collection(db, 'cotisations'))]);
@@ -1080,7 +1299,7 @@ async function screenCotisations() {
   cotSnap.docs.forEach((d) => { cot[d.id] = d.data(); });
   const annee = new Date().getMonth() >= 8 ? new Date().getFullYear() : new Date().getFullYear() - 1;
   const saison = `${annee}-${annee + 1}`;
-  const peut = isOwner() || hasRole('tresoriere');
+  const peut = canTreso();
   membres.sort((a, b) => String(a.nom).localeCompare(String(b.nom)));
   layout('Cotisations', `
     ${pageHead('Trésorerie', '💶', 'Cotisations', '')}
@@ -1164,7 +1383,7 @@ const actions = {
   repondre: (el) => safe(async () => {
     if (el.dataset.rep === 'oui') confettis(el);
     await setDoc(doc(db, 'evenements', el.dataset.id, 'presences', state.user.uid), {
-      reponse: el.dataset.rep, categorie: dancerCat(), nom: state.profil ? state.profil.nom : '', le: serverTimestamp()
+      reponse: el.dataset.rep, categorie: dancerCat() || 'membre', nom: state.profil ? state.profil.nom : '', le: serverTimestamp()
     });
     render();
   }),
@@ -1189,6 +1408,7 @@ const actions = {
   'treso-effacer': () => { Object.assign(treso, { q: '', ev: '', bud: '', cpt: '', sens: '' }); render(); },
   'treso-form': (el) => formTreso(null, el.dataset.sens),
   'treso-op': (el) => { const o = trOps().find((x) => x.row === Number(el.dataset.row)); if (o) formTreso(o); },
+  'del-reunion': (el) => { if (confirm('Supprimer cette réunion ?')) safe(async () => { await deleteDoc(doc(db, 'reunions', el.dataset.id)); toast('Réunion supprimée'); render(); }); },
   refuser: (el) => { if (confirm('Confirmer ?')) safe(async () => { await updateDoc(doc(db, 'users', el.dataset.id), { statut: 'refuse', roles: [] }); toast('Accès retiré'); history.back(); }); }
 };
 document.addEventListener('click', (ev) => {
@@ -1209,7 +1429,8 @@ async function render() {
   try {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), editer: () => screenEditer(param),
-      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, tresorerie: screenTresorerie, profil: screenProfil
+      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, tresorerie: screenTresorerie, profil: screenProfil,
+      entraineur: screenEntraineur, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };
     if (seq !== renderSeq) return;
     await (screens[route] || screenAccueil)();

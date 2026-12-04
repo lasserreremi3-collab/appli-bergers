@@ -22,6 +22,11 @@ beforeEach(async () => {
     await u('secretaire', ['secretaire']);
     await u('danseur', ['echasses']);
     await u('membre', ['membre']);
+    await u('bureau', ['bureau']);
+    await u('coach', ['entraineur']);
+    await setDoc(doc(db, 'users', 'commis'), { nom: 'commis', email: 'commis@x.fr', photo: '', statut: 'actif', roles: ['membre'], commissions: ['c1'], creeLe: 1 });
+    await setDoc(doc(db, 'evenements', 'e9'), { type: 'evenement', titre: 'Fête', debut: 3 });
+    await setDoc(doc(db, 'config', 'drive'), { parts: 1 });
     await u('attente', [], 'en_attente');
     await setDoc(doc(db, 'evenements', 'e1'), { type: 'sortie', titre: 'Marché', debut: 1 });
     await setDoc(doc(db, 'documents', 'd1'), { titre: 'Budget', url: 'https://x', pole: 'tresorerie' });
@@ -67,7 +72,7 @@ test('événements : le bureau crée, les membres lisent et répondent pour eux 
   await assertSucceeds(setDoc(doc(as('secretaire'), 'evenements', 'e2'), { type: 'entrainement', titre: 'Entraînement', debut: 2 }));
   await assertFails(setDoc(doc(as('danseur'), 'evenements', 'e3'), { type: 'sortie', titre: 'X', debut: 2 }));
   await assertFails(setDoc(doc(as('secretaire'), 'evenements', 'e4'), { type: 'fete', titre: 'X', debut: 2 }));
-  await assertSucceeds(getDoc(doc(as('membre'), 'evenements', 'e1')));
+  await assertSucceeds(getDoc(doc(as('membre'), 'evenements', 'e9')));
   await assertSucceeds(setDoc(doc(as('danseur'), 'evenements', 'e1', 'presences', 'danseur'), { reponse: 'oui', categorie: 'echasses' }));
   await assertFails(setDoc(doc(as('danseur'), 'evenements', 'e1', 'presences', 'membre'), { reponse: 'oui' }));
   await assertSucceeds(setDoc(doc(as('membre'), 'evenements', 'e1', 'benevoles', 'membre'), { taches: [0] }));
@@ -82,19 +87,21 @@ test('documents des pôles : chacun modifie son pôle, le bureau consulte, les a
   await assertSucceeds(setDoc(doc(as('tresoriere'), 'documents', 'd2'), { titre: 'Budget', url: 'https://x', pole: 'tresorerie' }));
   await assertSucceeds(setDoc(doc(as('secretaire'), 'documents', 'd3'), { titre: 'CR', url: 'https://x', pole: 'secretariat' }));
   await assertSucceeds(setDoc(doc(as('vice'), 'documents', 'd4'), { titre: 'Courrier', url: 'https://x', pole: 'presidence' }));
-  await assertSucceeds(setDoc(doc(as('secretaire'), 'documents', 'd5'), { titre: 'Projet', url: 'https://x', pole: 'projets' }));
+  await assertFails(setDoc(doc(as('secretaire'), 'documents', 'd5'), { titre: 'Projet', url: 'https://x', pole: 'projets' }));
   await assertFails(deleteDoc(doc(as('secretaire'), 'documents', 'd1')));
 });
 
-test('cotisations : la trésorière modifie, le membre voit la sienne', async () => {
+test('cotisations : la trésorerie et la présidence modifient, le membre voit la sienne', async () => {
   await assertSucceeds(setDoc(doc(as('tresoriere'), 'cotisations', 'membre'), { saison: '2026-2027', payee: true }));
-  await assertFails(setDoc(doc(as('presidente'), 'cotisations', 'membre'), { saison: '2026-2027', payee: false }));
+  await assertSucceeds(setDoc(doc(as('presidente'), 'cotisations', 'membre'), { saison: '2026-2027', payee: false }));
+  await assertFails(setDoc(doc(as('secretaire'), 'cotisations', 'membre'), { saison: '2026-2027', payee: false }));
   await assertSucceeds(getDoc(doc(as('membre'), 'cotisations', 'membre')));
   await assertFails(getDoc(doc(as('membre'), 'cotisations', 'danseur')));
 });
 
-test('réunions : le bureau les crée, chacun répond pour soi', async () => {
-  await assertSucceeds(setDoc(doc(as('tresoriere'), 'reunions', 'r2'), { titre: 'CA', debut: 2, convoques: ['bureau'] }));
+test('réunions : présidence et secrétariat les créent, chacun répond pour soi', async () => {
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'reunions', 'r2'), { titre: 'CA', debut: 2, convoques: ['bureau'] }));
+  await assertFails(setDoc(doc(as('tresoriere'), 'reunions', 'r4'), { titre: 'CA', debut: 2, convoques: ['bureau'] }));
   await assertFails(setDoc(doc(as('danseur'), 'reunions', 'r3'), { titre: 'X', debut: 2, convoques: [] }));
   await assertSucceeds(setDoc(doc(as('vice'), 'reunions', 'r1', 'reponses', 'vice'), { vient: true }));
   await assertFails(setDoc(doc(as('vice'), 'reunions', 'r1', 'reponses', 'presidente'), { vient: true }));
@@ -105,9 +112,11 @@ test('la présidente liste les demandes en attente', async () => {
   if (s.size !== 1) throw new Error('attendu 1 demande');
 });
 
-test('trésorerie : le bureau consulte, seules la trésorière et la présidente saisissent', async () => {
+test('trésorerie : seules la trésorerie et la présidence voient et saisissent', async () => {
   await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'tresorerie', 'sheet'), { rows: '[]' }); });
-  await assertSucceeds(getDoc(doc(as('secretaire'), 'tresorerie', 'sheet')));
+  await assertFails(getDoc(doc(as('secretaire'), 'tresorerie', 'sheet')));
+  await assertSucceeds(getDoc(doc(as('vice'), 'tresorerie', 'sheet')));
+  await assertSucceeds(getDoc(doc(as('tresoriere'), 'tresorerie', 'sheet')));
   await assertFails(getDoc(doc(as('danseur'), 'tresorerie', 'sheet')));
   await assertFails(setDoc(doc(as('tresoriere'), 'tresorerie', 'sheet'), { rows: '[1]' }));
   const op = (uid) => ({ kind: 'add', date: '2026-12-04', nature: 'Achat', debit: 10, credit: '', by: uid, byName: uid, at: '2026-12-04T12:00:00Z', status: 'pending' });
@@ -119,4 +128,45 @@ test('trésorerie : le bureau consulte, seules la trésorière et la présidente
   await assertFails(updateDoc(doc(as('tresoriere'), 'tresoOps', 'o1'), { status: 'ok' }));
   await assertSucceeds(getDoc(doc(as('tresoriere'), 'tresoOps', 'o1')));
   await assertFails(getDoc(doc(as('secretaire'), 'tresoOps', 'o1')));
+});
+
+test('membres : seulement les événements ; danseurs et entraîneur : tout', async () => {
+  await assertSucceeds(getDoc(doc(as('membre'), 'evenements', 'e9')));
+  await assertFails(getDoc(doc(as('membre'), 'evenements', 'e1')));
+  await assertSucceeds(getDocs(query(collection(as('membre'), 'evenements'), where('type', '==', 'evenement'))));
+  await assertFails(getDocs(collection(as('membre'), 'evenements')));
+  await assertSucceeds(getDocs(collection(as('danseur'), 'evenements')));
+  await assertSucceeds(getDoc(doc(as('coach'), 'evenements', 'e1')));
+  await assertSucceeds(setDoc(doc(as('membre'), 'evenements', 'e9', 'presences', 'membre'), { reponse: 'oui', categorie: 'membre' }));
+  await assertFails(getDocs(collection(as('membre'), 'users')));
+  await assertSucceeds(getDoc(doc(as('membre'), 'users', 'membre')));
+});
+
+test('agenda : présidence et secrétariat modifient, l’entraîneur seulement les entraînements, le bureau lit', async () => {
+  await assertSucceeds(setDoc(doc(as('coach'), 'evenements', 'e5'), { type: 'entrainement', titre: 'Entraînement', debut: 2 }));
+  await assertFails(setDoc(doc(as('coach'), 'evenements', 'e6'), { type: 'sortie', titre: 'X', debut: 2 }));
+  await assertFails(updateDoc(doc(as('coach'), 'evenements', 'e1'), { titre: 'Y' }));
+  await assertFails(setDoc(doc(as('bureau'), 'evenements', 'e7'), { type: 'sortie', titre: 'X', debut: 2 }));
+  await assertFails(setDoc(doc(as('tresoriere'), 'evenements', 'e7'), { type: 'sortie', titre: 'X', debut: 2 }));
+  await assertSucceeds(setDoc(doc(as('vice'), 'evenements', 'e7'), { type: 'sortie', titre: 'X', debut: 2 }));
+  await assertSucceeds(getDoc(doc(as('bureau'), 'evenements', 'e1')));
+});
+
+test('mémo de l’entraîneur : l’entraîneur et la présidence écrivent, les danseurs lisent', async () => {
+  await assertSucceeds(setDoc(doc(as('coach'), 'evenements', 'e1', 'memo', 'main'), { note: 'Rondeau', danses: [] }));
+  await assertSucceeds(setDoc(doc(as('presidente'), 'evenements', 'e1', 'memo', 'main'), { note: 'Rondeau 2', danses: [] }));
+  await assertFails(setDoc(doc(as('danseur'), 'evenements', 'e1', 'memo', 'main'), { note: 'x', danses: [] }));
+  await assertSucceeds(getDoc(doc(as('danseur'), 'evenements', 'e1', 'memo', 'main')));
+  await assertFails(getDoc(doc(as('membre'), 'evenements', 'e1', 'memo', 'main')));
+});
+
+test('commissions et Drive : bureau et membres d’une commission lisent, l’entraîneur non ; la présidente les attribue', async () => {
+  await assertSucceeds(getDoc(doc(as('bureau'), 'config', 'drive')));
+  await assertSucceeds(getDoc(doc(as('commis'), 'config', 'drive')));
+  for (const [n, f] of [['coach drive', () => getDoc(doc(as('coach'), 'config', 'drive'))], ['membre drive', () => getDoc(doc(as('membre'), 'config', 'drive'))],
+    ['vice comm', () => updateDoc(doc(as('vice'), 'users', 'membre'), { commissions: ['c2'] })], ['self comm', () => updateDoc(doc(as('membre'), 'users', 'membre'), { commissions: ['c3'] })]]) {
+    try { await assertFails(f()); } catch (e) { throw new Error(n + ' : ' + e.message); }
+  }
+  await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'membre'), { commissions: ['c1'] }));
+  await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'membre'), { roles: ['entraineur', 'bureau'] }));
 });
