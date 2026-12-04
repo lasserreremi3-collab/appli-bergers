@@ -272,4 +272,13 @@ test('tâches d’organisation : le secrétariat attribue, la personne choisie a
   await assertFails(updateDoc(doc(as('danseur'), 'taches', 't1'), { statut: 'en_cours' }));
   await assertSucceeds(getDocs(query(collection(as('membre'), 'taches'), where('qui', '==', 'membre'))));
   await assertFails(deleteDoc(doc(as('membre'), 'taches', 't1')));
+  // « C'est moi ! » : chacun ajoute ou retire seulement lui-même.
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'taches', 't3'), { evId: 'e9', titre: 'Car', statut: 'a_faire', gens: [], noms: {}, parSoi: [] }));
+  await assertSucceeds(updateDoc(doc(as('danseur'), 'taches', 't3'), { gens: ['danseur'], noms: { danseur: 'D' }, parSoi: ['danseur'] }));
+  await assertFails(updateDoc(doc(as('membre'), 'taches', 't3'), { gens: ['danseur', 'membre', 'secretaire'], noms: { danseur: 'D', membre: 'M', secretaire: 'S' } }));
+  await assertFails(updateDoc(doc(as('membre'), 'taches', 't3'), { gens: [], noms: {} }));
+  await assertSucceeds(updateDoc(doc(as('danseur'), 'taches', 't3'), { statut: 'fait' }));
+  await assertFails(updateDoc(doc(as('membre'), 'taches', 't3'), { statut: 'a_faire' }));
+  await assertSucceeds(updateDoc(doc(as('danseur'), 'taches', 't3'), { gens: [], noms: {}, parSoi: [] }));
+  await assertSucceeds(updateDoc(doc(as('membre'), 'taches', 't1'), { gens: ['membre', 'danseur'].slice(0, 1), noms: { membre: 'M' }, parSoi: [] }).catch(() => { throw new Error('ancien format'); }));
 });

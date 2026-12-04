@@ -169,11 +169,21 @@ service cloud.firestore {
 
     // Tâches d'organisation des rendez-vous : le secrétariat (et la présidence) crée et attribue ; la personne choisie fait avancer la sienne.
     match /taches/{id} {
+      function gensAvant() { return resource.data.get('gens', resource.data.get('qui', '') != '' ? [resource.data.qui] : []); }
+      function gensApres() { return request.resource.data.get('gens', []); }
+      function dansLaTache() { return gensAvant().hasAny([request.auth.uid]) || resource.data.get('responsable', '') == request.auth.uid; }
       allow read: if isActive();
       allow create: if isSecretariat() && request.resource.data.titre is string && request.resource.data.titre.size() <= 140
-        && request.resource.data.qui is string && request.resource.data.statut in ['a_faire', 'en_cours', 'fait'];
+        && request.resource.data.statut in ['a_faire', 'en_cours', 'fait'];
       allow update: if (isSecretariat() && request.resource.data.statut in ['a_faire', 'en_cours', 'fait'])
-        || (isActive() && resource.data.qui == request.auth.uid && request.resource.data.statut in ['a_faire', 'en_cours', 'fait']
+        // Tout membre validé peut dire « C'est moi ! » ou se retirer : il ne change que sa propre place.
+        || (isActive() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['gens', 'noms', 'parSoi', 'majLe'])
+          && gensApres() is list && gensApres().size() <= 30
+          && gensApres().toSet().difference(gensAvant().toSet()).union(gensAvant().toSet().difference(gensApres().toSet())).hasOnly([request.auth.uid])
+          && request.resource.data.get('noms', {}).diff(resource.data.get('noms', {})).affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.get('parSoi', []).toSet().difference(resource.data.get('parSoi', []).toSet()).hasOnly([request.auth.uid]))
+        // Les personnes de la tâche (et son responsable) la font avancer.
+        || (isActive() && dansLaTache() && request.resource.data.statut in ['a_faire', 'en_cours', 'fait']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['statut', 'note', 'majLe']));
       allow delete: if isSecretariat();
     }

@@ -173,6 +173,7 @@ async function safe(fn) {
 const NAV = [
   { id: 'accueil', label: 'Accueil', emoji: '🏠', couleur: 'bleu' },
   { id: 'agenda', label: 'Agenda', emoji: '🗓️', couleur: 'rouge' },
+  { id: 'evenements', label: 'Événements', emoji: '🎉', couleur: 'or' },
   { id: 'entraineur', label: 'Entraîneur', emoji: '🎯', couleur: 'rouge', voir: () => isEntraineur() },
   { id: 'commissions', label: 'Commissions', emoji: '🧩', couleur: 'violet', voir: () => voitCommissions() },
   { id: 'bureau', label: 'Espace Bureau', emoji: '🗂️', couleur: 'or', voir: () => isBureau() }
@@ -200,7 +201,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#memo' ? '#entraineur' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
   const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -221,7 +222,7 @@ function layout(titre, contenu, { back } = {}) {
     <div class="page">
       <header class="topbar">
         ${back ? '<button class="top-btn" data-action="back" aria-label="Retour">‹ Retour</button>' : '<button class="top-btn menu-btn" data-action="menu" aria-label="Ouvrir le menu">☰ Menu</button>'}
-        ${(location.hash || '#accueil').split('/')[0] === '#accueil' ? '' : '<a class="top-btn rond" href="#accueil" aria-label="Accueil">🏠</a>'}
+        ${['', '#', '#accueil'].includes(location.hash.split('/')[0]) ? '' : '<a class="top-btn rond" href="#accueil" aria-label="Accueil">🏠</a>'}
         <strong class="titre">${esc(titre)}</strong>
         <a class="avatar top-avatar" href="#profil" aria-label="Mon profil">${avatar}</a>
       </header>
@@ -287,6 +288,7 @@ function resumeExt(e) {
     ${peutRepondre(e) ? `<span class="muted">Ma présence</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}` : ''}
     ${isBureau() || isEntraineur() ? `<div class="ext-reps muted" data-ext="${esc(e.id)}">Chargement des réponses…</div>` : ''}
     ${e.modifiable ? `<div class="row wrap"><button class="btn petit secondaire" data-action="ext-editer" data-id="${esc(e.id)}">✏️ Modifier</button><button class="btn petit danger" data-action="ext-suppr" data-id="${esc(e.id)}">🗑️ Supprimer</button></div>` : ''}
+    ${estProjet(e) ? `<a class="btn petit secondaire" href="#projet/${encodeURIComponent(e.id)}">📋 Tâches de l’organisation</a>` : ''}
     ${boutonMusiciens(e) ? `<div class="row wrap">${boutonMusiciens(e)}</div>` : ''}
   </div>`;
 }
@@ -493,7 +495,7 @@ async function screenAccueil() {
   // Réunions : le bureau les voit toutes ; chacun voit celles où il est convoqué, et peut répondre depuis l'accueil.
   const toutesReu = (await getDocs(query(collection(db, 'reunions'), orderBy('debut'))).catch(() => ({ docs: [] }))).docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => toDate(x.debut) >= now);
   const mesConvocs = toutesReu.filter(estConvoque);
-  const mesTachesOrga = (await getDocs(query(collection(db, 'taches'), where('qui', '==', state.user.uid))).catch(() => ({ docs: [] }))).docs.map((d) => ({ id: d.id, ...d.data() })).filter((t) => t.statut !== 'fait').sort((a, b) => String(a.echeance || '9').localeCompare(String(b.echeance || '9')));
+  const mesTachesOrga = (await Promise.all([where('qui', '==', state.user.uid), where('gens', 'array-contains', state.user.uid)].map((w) => getDocs(query(collection(db, 'taches'), w)).catch(() => ({ docs: [] }))))).flatMap((x) => x.docs).filter((d, i, a) => a.findIndex((y) => y.id === d.id) === i).map((d) => ({ id: d.id, ...d.data() })).filter((t) => gensDe(t).includes(state.user.uid)).filter((t) => t.statut !== 'fait').sort((a, b) => String(a.echeance || '9').localeCompare(String(b.echeance || '9')));
   const mesRepReu = {};
   await Promise.all(mesConvocs.slice(0, 6).map(async (r) => { const x = await getDoc(doc(db, 'reunions', r.id, 'reponses', state.user.uid)).catch(() => null); if (x && x.exists()) mesRepReu[r.id] = x.data().vient; }));
   resumes.reunionsParId = Object.fromEntries(toutesReu.map((r) => [r.id, r]));
@@ -560,7 +562,7 @@ async function screenAccueil() {
     ${state.profil && state.profil.statut === 'actif' ? carteNotifs(true) : ''}
     ${isPresidence() ? '<button class="raccourci-unique" data-action="ajout-rapide"><span aria-hidden="true">➕</span> J’ajoute un entraînement, un événement ou une réunion</button>' : ''}
     ${extra}
-    ${mesTachesOrga.length ? `<section class="bloc"><h3 class="bloc-titre">📋 Mes tâches à faire</h3><div class="liste">${mesTachesOrga.slice(0, 8).map((t) => `<a class="item" href="#evenement/${esc(t.evId)}"><div class="grow"><b>${esc(t.titre)}</b><div class="muted">${esc(t.evTitre || '')}${t.echeance ? ' · avant le ' + esc(fmtDate(new Date(t.echeance + 'T12:00:00'))) : ''} · ${libStatut(t.statut)}</div></div><span class="fleche">→</span></a>`).join('')}</div></section>` : ''}
+    ${mesTachesOrga.length ? `<section class="bloc"><h3 class="bloc-titre">📋 Mes tâches à faire</h3><div class="liste">${mesTachesOrga.slice(0, 8).map((t) => `<a class="item" href="#projet/${encodeURIComponent(t.evId)}"><div class="grow"><b>${esc(t.titre)}</b><div class="muted">${esc(t.evTitre || '')}${t.echeance ? ' · avant le ' + esc(fmtDate(new Date(t.echeance + 'T12:00:00'))) : ''} · ${libStatut(t.statut)}</div></div><span class="fleche">→</span></a>`).join('')}</div></section>` : ''}
     ${mesConvocs.length ? `<section class="bloc convocs-accueil"><h3 class="bloc-titre">📨 Vous êtes convoqué(e)</h3>${mesConvocs.slice(0, 6).map((r) => { const dd = toDate(r.debut), v = mesRepReu[r.id];
       return `<div class="convoc-ligne"><div class="date t-reunion"><b>${dd.getDate()}</b><small>${fmtMois(dd)}</small></div><div class="grow"><b>${esc(r.titre)}</b><span class="muted">${esc(fmtDate(dd))}, ${fmtHeure(dd)}${r.lieu ? ' · ' + esc(r.lieu) : ''}</span>
         <div class="row wrap"><button class="btn petit rep-oui ${v === true ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="1">✅ Je viens</button><button class="btn petit rep-non ${v === false ? 'on' : ''}" data-action="reunion" data-id="${esc(r.id)}" data-v="0">❌ Je ne viens pas</button>${r.lettre ? `<button class="btn petit secondaire" data-action="voir-lettre" data-id="${esc(r.id)}">📄 La lettre</button>` : ''}</div></div></div>`; }).join('')}</section>` : ''}
@@ -778,49 +780,151 @@ async function screenEvenement(id) {
   `, { back: true });
   remplirOrga(e);
 }
-// ---------- Tâches d'organisation des rendez-vous (comme dans Folk'ondres, demande de Rémi) ----------
-// Collection taches : { evId, evTitre, evDebut, titre, qui, quiNom, echeance, statut, note }. Le secrétariat et la présidence
-// créent et attribuent ; la personne choisie fait avancer sa tâche (à faire → en cours → fait) et reçoit une notification.
+// ---------- Événements façon Folk'ondres : cartes J-xx, puis page de l'événement avec ses tâches (demande de Rémi) ----------
+// Collection taches : { evId, evTitre, evDebut, titre, echeance 'AAAA-MM-JJ', statut, note, responsable, responsableNom,
+//   gens [uids], noms {uid: nom}, parSoi [uids qui se sont proposés eux-mêmes] }. Pas de commissions : tout le monde peut prendre une tâche.
+// Anciennes tâches : qui / quiNom = une seule personne.
 const STATUTS = [['a_faire', '⏳ À faire'], ['en_cours', '🔧 En cours'], ['fait', '✅ Fait']];
 const libStatut = (s) => (STATUTS.find((x) => x[0] === s) || STATUTS[0])[1];
+const gensDe = (t) => (Array.isArray(t.gens) ? t.gens : t.qui ? [t.qui] : []);
+const nomDe = (t, u) => (t.noms && t.noms[u]) || (t.qui === u ? t.quiNom : '') || '?';
+const estProjet = (e) => ['evenement', 'sortie'].includes(typeDe(e));
+const peutTache = (t) => isSecretariat() || gensDe(t).includes(state.user.uid) || t.responsable === state.user.uid;
+function etatProjet(e) {
+  const d = toDate(e.debut), f = toDate(e.fin) || d, now = new Date();
+  if (d && d <= now && f >= new Date(now.getTime() - 3600e3)) return { cls: 'encours', txt: 'En cours' };
+  const j = d ? Math.round((debutJour(d) - debutJour(now)) / 86400e3) : 0;
+  return { cls: j <= 7 ? 'bientot' : '', txt: j <= 0 ? 'Aujourd’hui' : j === 1 ? 'Demain' : 'J-' + j };
+}
+const datesProjet = (e) => { const d = toDate(e.debut), f = toDate(e.fin);
+  return !d ? '' : f && !memeJourR(d, f) ? `du ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} au ${f.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}` : fmtDate(d) + (e.journee ? '' : ' à ' + fmtHeure(d)); };
+async function loadTaches(evId) {
+  const q = evId ? query(collection(db, 'taches'), where('evId', '==', evId)) : collection(db, 'taches');
+  return (await getDocs(q).catch(() => ({ docs: [] }))).docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+async function trouverProjet(id) {
+  if (id.startsWith('x~')) return extParId(id) || (await loadAgendasExt(true)).evts.find((x) => x.id === id) || null;
+  const s = await getDoc(doc(db, 'evenements', id)).catch(() => null);
+  return s && s.exists() ? { id, ...s.data() } : null;
+}
+
+async function screenEvenements() {
+  const [events, taches] = await Promise.all([loadEvents(), loadTaches()]);
+  const now = new Date();
+  const l = events.filter(estProjet).filter((e) => (toDate(e.fin) || toDate(e.debut)) >= new Date(now.getTime() - 6 * 3600e3));
+  resumes.evts = { ...(resumes.evts || {}), ...Object.fromEntries(l.map((e) => [e.id, e])) };
+  const cartes = l.map((e) => {
+    const st = etatProjet(e), ts = taches.filter((t) => t.evId === e.id), reste = ts.filter((t) => t.statut !== 'fait').length;
+    const type = typeDe(e);
+    return `<a class="projet-carte t-${type}" href="#projet/${encodeURIComponent(e.id)}">
+      <div class="pc-haut"><span class="pc-emoji" aria-hidden="true">${TYPE_EMOJI[type] || '🎉'}</span><span class="pc-jx ${st.cls}">${st.txt}</span></div>
+      <strong class="pc-titre">${esc(e.titre)}</strong>
+      <span class="muted">${esc(datesProjet(e))}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span>
+      <span class="pc-bas"><span class="pc-taches${reste ? '' : ' ok'}">📋 ${ts.length ? (reste ? reste + ' tâche' + (reste > 1 ? 's' : '') + ' à faire' : 'Tout est fait 🎉') : 'Aucune tâche'}</span><span class="fleche" aria-hidden="true">→</span></span></a>`;
+  }).join('');
+  layout('Événements', `
+    ${pageHead('Bergers du Seignanx', '🎉', 'Événements Bergers', 'Touchez un événement pour voir ses informations et ses tâches. Chacun peut prendre une tâche avec « C’est moi ! ».',
+      canAgenda('evenement') ? '<div class="row wrap"><a class="btn" href="#editer/nouveau-evenement">➕ Nouvel événement</a></div>' : '')}
+    ${cartes ? `<div class="projets-grille">${cartes}</div>` : '<div class="vide">🌿 Aucun événement ni sortie à venir pour le moment.</div>'}`);
+}
+
+let projetFiltre = 'toutes';
+async function screenProjet(id) {
+  id = decodeURIComponent(id || '');
+  const e = await trouverProjet(id);
+  if (!e) { layout('Introuvable', '<p>Cet événement n’existe plus.</p><a class="btn" href="#evenements">← Événements</a>', { back: true }); return; }
+  const taches = await loadTaches(id);
+  const membres = isSecretariat() ? (await loadMembres().catch(() => [])).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr')) : [];
+  const moi = state.user.uid, st = etatProjet(e), type = typeDe(e) || 'evenement';
+  const faites = taches.filter((t) => t.statut === 'fait').length;
+  const filtres = [['toutes', 'Toutes', () => true], ['libres', 'À prendre', (t) => !gensDe(t).length && t.statut !== 'fait'], ['miennes', 'Les miennes', (t) => gensDe(t).includes(moi) || t.responsable === moi], ['faites', 'Faites', (t) => t.statut === 'fait']];
+  if (!filtres.some((f) => f[0] === projetFiltre)) projetFiltre = 'toutes';
+  const vis = taches.filter(filtres.find((f) => f[0] === projetFiltre)[2]).sort((a, b) => String(a.echeance || '9999').localeCompare(String(b.echeance || '9999')) || String(a.titre).localeCompare(String(b.titre), 'fr'));
+  const groupes = [];
+  vis.forEach((t) => { const k = t.echeance || ''; let g = groupes.find((x) => x.k === k); if (!g) groupes.push(g = { k, l: [] }); g.l.push(t); });
+  const auj = isoJour(new Date());
+  const carteTache = (t) => {
+    const gens = gensDe(t), jeSuis = gens.includes(moi), fait = t.statut === 'fait', droit = peutTache(t);
+    return `<div class="tache-carte${fait ? ' fait' : ''}">
+      <div class="tc-ligne">${droit ? `<button class="tc-case${fait ? ' on' : ''}" data-action="tache-fait" data-id="${esc(t.id)}" aria-label="${fait ? 'Remettre à faire' : 'Marquer comme faite'}">${fait ? '✔' : ''}</button>` : `<span class="tc-case${fait ? ' on' : ''}" aria-hidden="true">${fait ? '✔' : ''}</span>`}
+        <div class="grow"><b class="tc-titre">${esc(t.titre)}</b>${t.note ? `<div class="muted">📝 ${esc(t.note)}</div>` : ''}${t.statut === 'en_cours' ? '<span class="chip-nom">🔧 En cours</span>' : ''}${t.echeance && !fait && t.echeance < auj ? ' <span class="retard">⚠️ en retard</span>' : ''}</div></div>
+      <div class="tc-chips">${t.responsableNom ? `<span class="chip-resp">👤 Responsable : ${esc(t.responsableNom)}</span>` : ''}
+        ${gens.map((u) => `<span class="chip-pers${u === moi ? ' moi' : ''}">${esc(nomDe(t, u))}${u === moi || isSecretariat() ? `<button data-action="tache-retirer" data-id="${esc(t.id)}" data-u="${esc(u)}" aria-label="Retirer">×</button>` : ''}</span>`).join('')}
+        ${fait ? '<span class="chip-fait">✔ Fait</span>' : jeSuis ? '' : `<button class="chip-moi" data-action="tache-moi" data-id="${esc(t.id)}">⭐ C’est moi !</button>`}</div>
+      <div class="tc-actions">${jeSuis ? `<button class="lien" data-action="tache-retirer" data-id="${esc(t.id)}" data-u="${esc(moi)}">Me retirer</button>` : ''}${droit && !fait ? `<button class="lien" data-action="tache-cours" data-id="${esc(t.id)}">${t.statut === 'en_cours' ? '⏳ Remettre à faire' : '🔧 En cours'}</button>` : ''}${isSecretariat() ? `<button class="lien" data-action="tache-ajout-pers" data-id="${esc(t.id)}">+ Ajouter</button><button class="lien" data-action="tache-form" data-id="${esc(t.id)}">✎ Modifier</button>` : ''}</div>
+    </div>`;
+  };
+  const banniere = (g) => { const d = g.k ? new Date(g.k + 'T12:00:00') : null, ok = g.l.every((t) => t.statut === 'fait');
+    return `<div class="tache-jour"><div class="tj-date">${d ? `<b>${d.getDate()}</b><small>${esc(fmtMois(d))}</small>` : '<b>?</b>'}</div><div class="grow"><strong>${d ? esc(d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase())) : 'Sans date'}</strong><span>${g.l.length} tâche${g.l.length > 1 ? 's' : ''}${ok ? ' · 🎉 Tout est complet !' : ''}</span></div></div>`; };
+  resumes.projet = { e, taches, membres };
+  const pct = taches.length ? Math.round((faites / taches.length) * 100) : 0;
+  layout('Événement', `
+    <a class="retour-lien" href="#evenements">← Événements</a>
+    <section class="projet-hero t-${type}">
+      <div class="grow"><span class="surtitre">${type === 'sortie' ? 'Sortie' : 'Événement'} Bergers</span><h2>${esc(e.titre)}</h2>
+        <div class="ph-kv"><span>📅 ${esc(datesProjet(e).replace(/^./, (c) => c.toUpperCase()))}</span>${e.lieu ? `<span>📍 ${esc(e.lieu)}</span>` : ''}${e.externe ? `<span>🗓️ ${esc(e.agenda)}</span>` : ''}</div></div>
+      <span class="ph-jx ${st.cls}">${st.txt}</span>
+    </section>
+    <div class="row wrap projet-actions">${e.externe ? `<button class="btn secondaire petit" data-action="resume-evt" data-id="${esc(e.id)}">📄 Voir la fiche</button>` : `<a class="btn secondaire petit" href="#evenement/${esc(e.id)}">📄 Voir la fiche</a>`}${!e.externe && canAgenda(e.type) ? `<a class="btn secondaire petit" href="#editer/${esc(e.id)}">✏️ Modifier l’événement</a>` : ''}${isSecretariat() ? '<button class="btn petit" data-action="tache-form">➕ Ajouter une tâche</button>' : ''}</div>
+    <section class="bloc">
+      <div class="row between wrap"><h3 class="bloc-titre">📋 Tâches</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${faites} sur ${taches.length} faites</span>${taches.length ? '<button class="btn secondaire petit" data-action="tache-export">📊 Export Excel</button>' : ''}</div></div>
+      ${taches.length ? `<div class="bar"><div style="width:${pct}%"></div></div>
+      <div class="chips">${filtres.map(([k, lib, f]) => `<button class="leg ${projetFiltre === k ? 'on' : ''}" data-action="tache-filtre" data-k="${k}">${lib} (${taches.filter(f).length})</button>`).join('')}</div>` : ''}
+      ${groupes.map((g) => banniere(g) + `<div class="taches-groupe">${g.l.map(carteTache).join('')}</div>`).join('') || `<div class="vide">${taches.length ? 'Aucune tâche dans ce filtre.' : '🌱 Aucune tâche pour l’instant.' + (isSecretariat() ? ' Ajoutez-en avec « ➕ Ajouter une tâche ».' : '')}</div>`}
+    </section>`, { back: true });
+}
+// Petit résumé sur la fiche d'un rendez-vous, avec le lien vers la page des tâches.
 async function remplirOrga(e) {
   const box = document.getElementById('orga-zone');
-  if (!box) return;
-  const peut = isSecretariat();
-  const [sn, membres] = await Promise.all([getDocs(query(collection(db, 'taches'), where('evId', '==', e.id))).catch(() => ({ docs: [] })), peut ? loadMembres().catch(() => []) : []]);
-  const l = sn.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.echeance || '9').localeCompare(String(b.echeance || '9')) || String(a.titre).localeCompare(String(b.titre)));
-  if (!l.length && !peut) return;
-  membres.sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
-  const faites = l.filter((t) => t.statut === 'fait').length;
+  if (!box || !estProjet(e)) return;
+  const l = await loadTaches(e.id), faites = l.filter((t) => t.statut === 'fait').length;
   const b2 = document.getElementById('orga-zone');
-  if (!b2) return;
-  b2.innerHTML = `<div class="card orga"><div class="row between"><strong class="card-titre">📋 Tâches de l’organisation</strong>${l.length ? `<span class="chip-nom">${faites} / ${l.length} faites</span>` : ''}</div>
-    ${l.length ? `<div class="bar"><div style="width:${Math.round((faites / l.length) * 100)}%"></div></div>` : ''}
-    ${l.map((t) => { const moi = t.qui === state.user.uid, retard = t.echeance && t.statut !== 'fait' && t.echeance < isoJour(new Date());
-      return `<div class="orga-tache st-${esc(t.statut || 'a_faire')}"><div class="grow"><b>${esc(t.titre)}</b><div class="muted">👤 ${esc(t.quiNom || 'Personne')}${moi ? ' (vous)' : ''}${t.echeance ? ` · 📅 ${retard ? '<span class="retard">' : ''}avant le ${esc(fmtDate(new Date(t.echeance + 'T12:00:00')))}${retard ? '</span>' : ''}` : ''}</div>${t.note ? `<div class="muted">📝 ${esc(t.note)}</div>` : ''}</div>
-        <div class="orga-actions">${moi || peut ? `<select class="champ petit" data-orga-statut="${esc(t.id)}" aria-label="Avancement">${STATUTS.map(([k, v]) => `<option value="${k}" ${t.statut === k ? 'selected' : ''}>${v}</option>`).join('')}</select>` : `<span class="chip-nom">${libStatut(t.statut)}</span>`}${peut ? `<button class="nav-btn" type="button" data-orga-suppr="${esc(t.id)}" aria-label="Supprimer la tâche">✕</button>` : ''}</div></div>`; }).join('') || '<p class="muted" style="margin:0">Aucune tâche pour l’instant.</p>'}
-    ${peut ? `<form id="form-orga" class="orga-form"><input class="champ" name="titre" required maxlength="140" placeholder="Nouvelle tâche (ex. Réserver la salle)">
-      <div class="grid2"><select class="champ" name="qui" required><option value="">👤 Attribuer à…</option>${membres.map((m) => `<option value="${esc(m.id)}">${esc(m.nom)}</option>`).join('')}</select><input class="champ" type="date" name="echeance" aria-label="À faire avant le"></div>
-      <input class="champ" name="note" maxlength="300" placeholder="Précision (facultatif)">
-      <button class="btn petit" type="submit">➕ Ajouter et prévenir la personne</button></form>` : ''}</div>`;
-  const f = document.getElementById('form-orga');
-  if (f) f.addEventListener('submit', (ev) => {
+  if (!b2 || (!l.length && !isSecretariat())) return;
+  b2.innerHTML = `<a class="card orga-lien" href="#projet/${encodeURIComponent(e.id)}"><strong class="card-titre">📋 Tâches de l’organisation</strong><span class="muted">${l.length ? `${faites} sur ${l.length} faites · ${l.filter((t) => !gensDe(t).length && t.statut !== 'fait').length} à prendre` : 'Aucune tâche pour l’instant'}</span><span class="fleche">→</span></a>`;
+}
+function formTache(t) {
+  const { membres } = resumes.projet || {};
+  const resp = t && t.responsable;
+  fenetre(t ? '✎ Modifier la tâche' : '➕ Nouvelle tâche', `<form id="form-tache" class="vue-col">
+    <label class="field">Tâche<input name="titre" required maxlength="140" value="${esc(t ? t.titre : '')}" placeholder="ex. Réserver le car"></label>
+    <label class="field">À faire avant le<input type="date" name="echeance" value="${esc(t ? t.echeance || '' : '')}"></label>
+    <label class="field">Responsable (facultatif)<select name="responsable"><option value="">Personne</option>${(membres || []).map((m) => `<option value="${esc(m.id)}" ${resp === m.id ? 'selected' : ''}>${esc(m.nom)}</option>`).join('')}</select></label>
+    ${t ? '' : `<label class="field">Attribuer tout de suite à (facultatif)<select name="qui"><option value="">Personne : chacun pourra dire « C’est moi ! »</option>${(membres || []).map((m) => `<option value="${esc(m.id)}">${esc(m.nom)}</option>`).join('')}</select></label>`}
+    <label class="field">Précision<input name="note" maxlength="300" value="${esc(t ? t.note || '' : '')}"></label>
+    <div class="row wrap"><button class="btn" type="submit">${t ? 'Enregistrer' : 'Ajouter'}</button>${t ? '<button class="btn danger" type="button" data-action="tache-suppr" data-id="' + esc(t.id) + '">🗑️ Supprimer</button>' : ''}</div></form>`);
+  document.getElementById('form-tache').addEventListener('submit', (ev) => {
     ev.preventDefault();
-    const v = Object.fromEntries(new FormData(f).entries());
-    const m = membres.find((x) => x.id === v.qui);
-    if (!v.titre.trim() || !m) return;
+    const v = Object.fromEntries(new FormData(ev.target).entries()), e = resumes.projet.e;
+    const r = (membres || []).find((m) => m.id === v.responsable), q = (membres || []).find((m) => m.id === v.qui);
+    const champs = { titre: v.titre.trim(), echeance: v.echeance || '', note: (v.note || '').trim(), responsable: r ? r.id : '', responsableNom: r ? r.nom || '' : '', majLe: serverTimestamp() };
+    if (!champs.titre) return;
     safe(async () => {
-      await addDoc(collection(db, 'taches'), { evId: e.id, evTitre: e.titre || '', evDebut: e.debut || null, titre: v.titre.trim(), qui: m.id, quiNom: m.nom || '', echeance: v.echeance || '', note: (v.note || '').trim(), statut: 'a_faire', creePar: (state.profil && state.profil.nom) || '', creeLe: serverTimestamp() });
-      toast(`📋 Tâche attribuée à ${m.nom} : notification d’ici 5 minutes`);
-      remplirOrga(e);
+      if (t) await updateDoc(doc(db, 'taches', t.id), champs);
+      else await addDoc(collection(db, 'taches'), { ...champs, evId: e.id, evTitre: e.titre || '', evDebut: e.debut || null, statut: 'a_faire', gens: q ? [q.id] : [], noms: q ? { [q.id]: q.nom || '' } : {}, parSoi: [], creePar: (state.profil && state.profil.nom) || '', creeLe: serverTimestamp() });
+      fermerFenetre(); toast(q ? `📋 Tâche attribuée à ${q.nom} : notification d’ici 5 minutes` : '📋 Tâche ajoutée'); render();
     });
   });
-  b2.querySelectorAll('[data-orga-statut]').forEach((sel) => sel.addEventListener('change', () => safe(async () => {
-    await updateDoc(doc(db, 'taches', sel.dataset.orgaStatut), { statut: sel.value, majLe: serverTimestamp() });
-    if (sel.value === 'fait') confettis(sel);
-    remplirOrga(e);
-  })));
-  b2.querySelectorAll('[data-orga-suppr]').forEach((bt) => bt.addEventListener('click', () => { if (confirm('Supprimer cette tâche ?')) safe(async () => { await deleteDoc(doc(db, 'taches', bt.dataset.orgaSuppr)); remplirOrga(e); }); }));
+}
+const tacheParId = (id) => ((resumes.projet || {}).taches || []).find((t) => t.id === id);
+// Ajoute ou retire une personne d'une tâche (les anciennes tâches à « qui » passent au nouveau format).
+async function majGens(t, u, nom, ajouter) {
+  const gens = gensDe(t).filter((x) => x !== u), noms = { ...(t.noms || (t.qui ? { [t.qui]: t.quiNom || '' } : {})) };
+  delete noms[u];
+  if (ajouter) { gens.push(u); noms[u] = nom || ''; }
+  const parSoi = (t.parSoi || []).filter((x) => x !== u);
+  if (ajouter && u === state.user.uid) parSoi.push(u);
+  await updateDoc(doc(db, 'taches', t.id), { gens, noms, parSoi, majLe: serverTimestamp() });
+}
+function exporterTaches() {
+  const { e, taches } = resumes.projet || {};
+  if (!e) return;
+  const cel = (x) => { const v = String(x ?? ''); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const lignes = [['Tâche', 'À faire avant le', 'Responsable', 'Qui s’en occupe', 'État', 'Précision']].concat(taches.slice().sort((a, b) => String(a.echeance || '9').localeCompare(String(b.echeance || '9'))).map((t) => [t.titre, t.echeance ? new Date(t.echeance + 'T12:00:00').toLocaleDateString('fr-FR') : '', t.responsableNom || '', gensDe(t).map((u) => nomDe(t, u)).join(', '), libStatut(t.statut).replace(/^\S+ /, ''), t.note || '']));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + lignes.map((l) => l.map(cel).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = `Tâches ${String(e.titre || 'événement').replace(/[\\/:*?"<>|]/g, '')}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 async function screenEditer(id) {
@@ -1530,7 +1634,7 @@ async function screenEntraineur() {
     <div class="liste">${evts.slice(0, 30).map((e) => {
       const d = toDate(e.debut), m = memos[e.id], n = (m && m.danses || []).length;
       return `<a class="item memo-ligne" href="#memo/${esc(e.id)}"><div class="date t-${esc(e.type)}${brille(e)}"${extStyle(e)}><small>${fmtJour(d)}</small><b>${d.getDate()}</b><small>${fmtMois(d)}</small></div>
-        <div class="grow"><div class="ellipsis"><b>${e.externe ? '📅' : TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</b> ${compteRebours(d)}</div>${e.externe ? `<div class="muted">${esc(e.agenda)}</div>` : ''}<div class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)} · ✅ ${nbOui[e.id] || 0} présent${(nbOui[e.id] || 0) > 1 ? 's' : ''}${e.besoinMusiciens || nbMus[e.id] ? ` · 🎶 ${nbMus[e.id] || 0} musicien${(nbMus[e.id] || 0) > 1 ? 's' : ''}` : ''} · ${n ? `🎵 ${n} danse${n > 1 ? 's' : ''} prévue${n > 1 ? 's' : ''}` : '<span class="memo-vide">mémo à préparer</span>'}</div></div><span class="fleche">→</span></a>`;
+        <div class="grow"><div>${compteRebours(d)}</div><b class="memo-titre">${e.externe ? '📅' : TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</b>${e.externe ? `<div class="muted">${esc(e.agenda)}</div>` : ''}<div class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)} · ✅ ${nbOui[e.id] || 0} présent${(nbOui[e.id] || 0) > 1 ? 's' : ''}${e.besoinMusiciens || nbMus[e.id] ? ` · 🎶 ${nbMus[e.id] || 0} musicien${(nbMus[e.id] || 0) > 1 ? 's' : ''}` : ''} · ${n ? `🎵 ${n} danse${n > 1 ? 's' : ''} prévue${n > 1 ? 's' : ''}` : '<span class="memo-vide">mémo à préparer</span>'}</div></div><span class="fleche">→</span></a>`;
     }).join('') || '<div class="vide">Aucun entraînement ni sortie dans les semaines à venir.</div>'}</div>
   `);
 }
@@ -2486,6 +2590,20 @@ const actions = {
     }
     fenetre(titres[k] || 'Résumé', listeResume(resumes.listes[k] || []));
   },
+  'tache-filtre': (el) => { projetFiltre = el.dataset.k; render(); },
+  'tache-form': (el) => formTache(el.dataset.id ? tacheParId(el.dataset.id) : null),
+  'tache-export': () => exporterTaches(),
+  'tache-moi': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; confettis(el); await majGens(t, state.user.uid, (state.profil && state.profil.nom) || '', true); toast('⭐ Merci, la tâche est pour vous !'); render(); }),
+  'tache-retirer': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; await majGens(t, el.dataset.u, '', false); render(); }),
+  'tache-fait': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; const fait = t.statut !== 'fait'; if (fait) confettis(el); await updateDoc(doc(db, 'taches', t.id), { statut: fait ? 'fait' : 'a_faire', majLe: serverTimestamp() }); render(); }),
+  'tache-cours': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; await updateDoc(doc(db, 'taches', t.id), { statut: t.statut === 'en_cours' ? 'a_faire' : 'en_cours', majLe: serverTimestamp() }); render(); }),
+  'tache-suppr': (el) => { if (confirm('Supprimer cette tâche ?')) safe(async () => { await deleteDoc(doc(db, 'taches', el.dataset.id)); fermerFenetre(); render(); }); },
+  'tache-ajout-pers': (el) => {
+    const t = tacheParId(el.dataset.id), membres = (resumes.projet || {}).membres || [];
+    if (!t) return;
+    fenetre('👤 Ajouter quelqu’un', `<div class="liste">${membres.filter((m) => !gensDe(t).includes(m.id)).map((m) => `<button class="item" data-action="tache-ajout-choix" data-id="${esc(t.id)}" data-u="${esc(m.id)}"><span class="grow">${esc(m.nom)}</span><span>＋</span></button>`).join('') || '<p class="muted">Tout le monde est déjà dessus.</p>'}</div>`);
+  },
+  'tache-ajout-choix': (el) => safe(async () => { const t = tacheParId(el.dataset.id), m = ((resumes.projet || {}).membres || []).find((x) => x.id === el.dataset.u); if (!t || !m) return; await majGens(t, m.id, m.nom, true); fermerFenetre(); toast(`📋 ${m.nom} est prévenu(e) d’ici 5 minutes`); render(); }),
   'resume-evt': (el) => {
     const e = resumes.evts[el.dataset.id] || extParId(el.dataset.id);
     if (e && e.externe) { ouvrirExt(e); return; }
@@ -2617,7 +2735,7 @@ async function render() {
   const [route, param] = (location.hash || '#accueil').slice(1).split('/');
   try {
     const screens = {
-      accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), editer: () => screenEditer(param),
+      accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), evenements: screenEvenements, projet: () => screenProjet(param), editer: () => screenEditer(param),
       membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, tresorerie: screenTresorerie, profil: screenProfil,
       entraineur: screenEntraineur, convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };

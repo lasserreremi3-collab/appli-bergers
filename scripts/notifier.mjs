@@ -106,13 +106,18 @@ export async function main() {
     if (!vus.mus.has(id)) aEnvoyer.push({ cible: { genre: 'musiciens' }, titre: '🎵 On a besoin de musiciens', corps: [v.titre || 'Rendez-vous', quand(debut, v.journee), v.lieu].filter(Boolean).join(' · '), lien: `${APPLI}/#agenda`, tag: id });
   }
 
-  // Tâches d'organisation attribuées : la personne choisie est prévenue.
+  // Tâches d'organisation : chaque personne ajoutée par quelqu'un d'autre est prévenue (pas celle qui a dit « C'est moi ! »).
   const garderTac = new Set();
   for (const t of (await db.collection('taches').get()).docs) {
     const v = t.data();
-    garderTac.add(t.id);
-    if (v.statut === 'fait' || vus.tac.has(t.id) || !etat.tac) continue;
-    aEnvoyer.push({ cible: { genre: 'uid', uid: v.qui }, titre: '📋 Nouvelle tâche pour vous', corps: [v.titre, v.evTitre, v.echeance ? 'avant le ' + new Date(v.echeance + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : ''].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${v.evId}`, tag: 't-' + t.id });
+    const gens = Array.isArray(v.gens) ? v.gens : v.qui ? [v.qui] : [];
+    const dejaVue = vus.tac.has(t.id); // ancien format d'état : la tâche entière était déjà annoncée
+    for (const u of gens) {
+      const k = t.id + ':' + u;
+      garderTac.add(k);
+      if (v.statut === 'fait' || dejaVue || vus.tac.has(k) || !etat.tac || (v.parSoi || []).includes(u)) continue;
+      aEnvoyer.push({ cible: { genre: 'uid', uid: u }, titre: '📋 Nouvelle tâche pour vous', corps: [v.titre, v.evTitre, v.echeance ? 'avant le ' + new Date(v.echeance + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : ''].filter(Boolean).join(' · '), lien: `${APPLI}/#projet/${encodeURIComponent(v.evId)}`, tag: 't-' + k });
+    }
   }
 
   const stats = { nouveaux: aEnvoyer.length, envoyes: 0, perimes: 0, erreurs: 0, appareils: 0, premiereFois: init };
