@@ -60,3 +60,10 @@ test('autres agendas : copie, rôles, et modifications dans les deux sens', asyn
   assert.deepEqual(etats, ['error', 'ok', 'ok']);
   server.close();
 });
+
+test('ID d’agenda extrait d’un lien d’intégration', async () => {
+  const { idAgenda } = await import('../scripts/sync-agendas.mjs');
+  assert.equal(idAgenda('https://calendar.google.com/calendar/embed?src=abc123%40group.calendar.google.com&ctz=Europe%2FParis'), 'abc123@group.calendar.google.com');
+  assert.equal(idAgenda(' abc@group.calendar.google.com '), 'abc@group.calendar.google.com');
+  assert.equal(idAgenda('n’importe quoi'), '');
+});

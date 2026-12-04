@@ -30,6 +30,13 @@ async function api(method, chemin, corps) {
   return j;
 }
 
+// Accepte un ID d'agenda, ou un lien Google Agenda (intégration, ical…) contenant l'ID.
+export function idAgenda(v) {
+  let t = String(v || '').trim();
+  try { const u = new URL(t); t = u.searchParams.get('src') || u.searchParams.get('cid') || decodeURIComponent(u.pathname.split('/').find((x) => x.includes('%40') || x.includes('@')) || t); } catch { /* pas un lien */ }
+  t = decodeURIComponent(t).trim();
+  return /^[^\s@]+@[^\s@]+$/.test(t) ? t : '';
+}
 export const cle = (id) => createHash('sha1').update(id).digest('hex').slice(0, 16);
 const plier = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 // Rôles proposés d'après le nom de l'agenda, tant que la présidente n'a rien choisi.
@@ -85,7 +92,7 @@ export async function synchroniserAgendas() {
   // Agendas ajoutés à la main par la présidente (identifiant d'agenda) : on les met dans la liste du compte.
   const liste = await api('GET', '/users/me/calendarList?maxResults=250&showHidden=true');
   const connus = new Set((liste.items || []).map((c) => c.id));
-  for (const id of conf.ajouts || []) {
+  for (const id of (conf.ajouts || []).map(idAgenda)) {
     if (!id || connus.has(id) || id === PRINCIPAL) continue;
     try { await api('POST', '/users/me/calendarList', { id }); stats.ajoutes++; } catch { stats.erreurs++; }
   }

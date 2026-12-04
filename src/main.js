@@ -278,8 +278,8 @@ async function reglagesAgendas() {
       <p class="muted">Choisissez qui voit chaque agenda dans l’appli. La présidence voit tout. Les agendas « modifiable » se mettent à jour dans les deux sens (présidence, secrétariat, et l’entraîneur sur les agendas des entraîneurs).</p>
       ${trouves.length ? trouves.map((a) => `<div class="ag-ligne" data-cal="${esc(a.id)}"><b>${esc(a.nom)}</b> <span class="statut ${['owner', 'writer'].includes(a.acces) ? 'ok' : 'attente'}">${['owner', 'writer'].includes(a.acces) ? '✏️ modifiable' : '👁️ lecture seule'}</span>${a.choisi ? '' : ' <span class="muted">(proposé d’après le nom)</span>'}
         <div class="chips">${GROUPES_AGENDA.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" ${(a.roles || []).includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div></div>`).join('') : '<p class="muted">Aucun autre agenda trouvé pour l’instant (la liste se met à jour toutes les 5 minutes). Si un agenda partagé n’apparaît pas, ajoutez son identifiant ci-dessous : Google Agenda › Paramètres de l’agenda › « Intégrer l’agenda » › ID de l’agenda.</p>'}
-      <label class="field">Ajouter un agenda par son identifiant<input name="ajout" placeholder="xxxx@group.calendar.google.com" maxlength="200"></label>
-      ${(conf.ajouts || []).length ? `<span class="muted">Déjà demandés : ${(conf.ajouts || []).map(esc).join(', ')}</span>` : ''}
+      <label class="field">Ajouter un agenda par son identifiant<input name="ajout" placeholder="ID xxxx@group.calendar.google.com ou lien « Intégrer l’agenda »" maxlength="400"></label>
+      ${(conf.ajouts || []).length ? `<span class="muted">Déjà demandés : ${(conf.ajouts || []).length} agenda(s). Ils apparaissent ici dans les 5 minutes.</span>` : ''}
       <button class="btn petit" type="submit">Enregistrer</button>
     </form></details>`;
 }
@@ -290,7 +290,11 @@ function brancherReglagesAgendas() {
     ev.preventDefault();
     const roles = {};
     fo.querySelectorAll('.ag-ligne').forEach((l) => { roles[l.dataset.cal] = [...l.querySelectorAll('input:checked')].map((x) => x.value); });
-    const ajout = fo.querySelector('[name=ajout]').value.trim();
+    const brut = fo.querySelector('[name=ajout]').value.trim();
+    // On accepte aussi le lien « Intégrer l'agenda » : l'ID est dans le paramètre src.
+    let ajout = brut;
+    try { const u = new URL(brut); ajout = u.searchParams.get('src') || u.searchParams.get('cid') || brut; } catch { /* déjà un ID */ }
+    ajout = decodeURIComponent(ajout).trim();
     safe(async () => {
       const m = await getDoc(doc(db, 'agendasConf', 'main'));
       const ajouts = (m.exists() ? m.data().ajouts : []) || [];
