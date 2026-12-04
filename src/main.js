@@ -68,7 +68,7 @@ const voitTout = () => isBureau() || isDanseur() || hasRole('entraineur');
 const mesCommissions = () => (state.profil && state.profil.commissions) || [];
 const voitCommissions = () => isBureau() || mesCommissions().length > 0;
 const canAgenda = (type) => isSecretariat() || (type === 'entrainement' && hasRole('entraineur'));
-const peutRepondre = (e) => e.type === 'evenement' || isDanseur() || isPresidence();
+const peutRepondre = (e) => !e.externe && (e.type === 'evenement' || isDanseur() || isPresidence());
 const canPole = (p) => (p === 'presidence' ? isPresidence() : p === 'secretariat' ? isSecretariat() : p === 'tresorerie' ? canTreso() : p === 'projets' ? isBureau() : false);
 const isActive = () => isOwner() || (state.profil && state.profil.statut === 'actif');
 const dancerCat = () => (hasRole('echasses') ? 'echasses' : hasRole('sol') ? 'sol' : null);
@@ -128,7 +128,7 @@ function listeResume(evts) {
   if (!evts.length) return '<p class="muted">Rien de prévu pour l’instant.</p>';
   return `<div class="resume-liste">${evts.slice(0, 30).map((e) => {
     const d = toDate(e.debut);
-    const ligne = `<button class="rdv t-${esc(e.type)}" data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-d"><b>${d.getDate()}</b> ${esc(fmtMois(d))}</span><span class="rdv-t">${esc(e.titre)}</span><span class="rdv-h">${e.journee ? '' : fmtHeure(d)}</span></button>`;
+    const ligne = `<button class="rdv t-${esc(e.type)}"${extStyle(e)} data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-d"><b>${d.getDate()}</b> ${esc(fmtMois(d))}</span><span class="rdv-t">${esc(e.titre)}</span><span class="rdv-h">${e.journee ? '' : fmtHeure(d)}</span></button>`;
     return peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, (resumes.pres || {})[e.id])}</div>` : ligne;
   }).join('')}</div>`;
 }
@@ -206,14 +206,114 @@ function layout(titre, contenu, { back } = {}) {
 }
 
 // ---------- Données ----------
-async function loadEvents() {
+// ---------- Autres agendas Google (copiés toutes les 5 min par scripts/sync-agendas.mjs, dans les deux sens) ----------
+const GROUPES_AGENDA = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['ca', '🏛️ CA'], ['echasses', '🦩 Danseurs échasses'], ['sol', '💃 Danseurs au sol'], ['entraineur', '🎯 Entraîneurs'], ['membre', '💙 Membres']];
+const voitAgenda = (a) => isPresidence() || (a.roles || []).includes('tous') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
+const peutModifierAgenda = (a) => !!a.modifiable && (isSecretariat() || (hasRole('entraineur') && (a.roles || []).includes('entraineur')));
+let agendasExt = { at: 0, liste: [], evts: [] };
+function extEvt(a, x) {
+  const debut = x.j ? new Date(x.d + 'T00:00:00') : new Date(x.d);
+  const fin = x.f ? (x.j ? new Date(new Date(x.f + 'T00:00:00').getTime() - 60e3) : new Date(x.f)) : null;
+  return { id: 'x~' + a.key + '~' + x.i, externe: true, key: a.key, gid: x.i, agenda: a.nom, couleur: a.couleur, modifiable: peutModifierAgenda(a), type: 'externe', titre: x.t, lieu: x.l, description: x.x, debut, fin, journee: !!x.j };
+}
+async function loadAgendasExt(force) {
+  if (!force && Date.now() - agendasExt.at < 60e3) return agendasExt;
+  const s = await getDoc(doc(db, 'config', 'agendasListe')).catch(() => null);
+  const visibles = ((s && s.exists() ? s.data().liste : []) || []).filter(voitAgenda);
+  const docs = await Promise.all(visibles.map((a) => getDoc(doc(db, 'agendasEvts', a.key)).catch(() => null)));
+  const evts = [], liste = [];
+  docs.forEach((d, i) => { if (!d || !d.exists()) return; const a = { ...visibles[i], ...d.data() }; liste.push(a); (a.evts || []).forEach((x) => evts.push(extEvt(a, x))); });
+  agendasExt = { at: Date.now(), liste, evts };
+  return agendasExt;
+}
+const extStyle = (e) => (e && e.externe ? ` style="--ext:${esc(e.couleur || '#5b8def')}"` : '');
+const libType = (e) => (e.externe ? `📅 ${esc(e.agenda)}` : `${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}`);
+function resumeExt(e) {
+  const d = toDate(e.debut), fin = toDate(e.fin);
+  return `<div class="resume">
+    <span class="row" style="gap:6px"><span class="pill t-externe"${extStyle(e)}>📅 ${esc(e.agenda)}</span>${compteRebours(d)}</span>
+    <h3>${esc(e.titre)}</h3>
+    <div class="kv"><span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>${e.lieu ? `<span>📍 Lieu</span><span>${esc(e.lieu)}</span>` : ''}</div>
+    ${e.description ? `<p class="resume-desc">${esc(e.description)}</p>` : ''}
+    ${e.modifiable ? `<div class="row wrap"><button class="btn petit secondaire" data-action="ext-editer" data-id="${esc(e.id)}">✏️ Modifier</button><button class="btn petit danger" data-action="ext-suppr" data-id="${esc(e.id)}">🗑️ Supprimer</button></div>` : ''}
+  </div>`;
+}
+const extParId = (id) => agendasExt.evts.find((x) => x.id === id);
+const isoJour = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const isoHeure = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+function formExt(e) {
+  const modif = agendasExt.liste.filter(peutModifierAgenda);
+  if (!modif.length) { toast('Aucun autre agenda modifiable'); return; }
+  const d = e ? toDate(e.debut) : null, f = e ? toDate(e.fin) : null;
+  fenetre(e ? '✏️ Modifier' : '➕ Ajouter dans un agenda', `<form id="form-ext" class="vue-col">
+    <label class="field">Agenda<select name="key" ${e ? 'disabled' : ''}>${modif.map((a) => `<option value="${esc(a.key)}" ${e && e.key === a.key ? 'selected' : ''}>${esc(a.nom)}</option>`).join('')}</select></label>
+    <label class="field">Titre<input name="titre" required maxlength="200" value="${esc(e ? e.titre : '')}"></label>
+    <div class="grid3"><label class="field">Date<input name="date" type="date" required value="${d ? isoJour(d) : ''}"></label><label class="field">Début<input name="heure" type="time" value="${d && !e.journee ? isoHeure(d) : ''}"></label><label class="field">Fin<input name="heureFin" type="time" value="${f && !e.journee ? isoHeure(f) : ''}"></label></div>
+    <label class="check"><input type="checkbox" name="journee" ${e && e.journee ? 'checked' : ''}> Toute la journée</label>
+    <label class="field">Lieu<input name="lieu" maxlength="200" value="${esc(e ? e.lieu : '')}"></label>
+    <label class="field">Description<textarea name="description" rows="3" maxlength="2000">${esc(e ? e.description : '')}</textarea></label>
+    <p class="erreur" role="alert"></p>
+    <button class="btn" type="submit">${e ? 'Enregistrer' : 'Ajouter'}</button>
+    <span class="muted">Visible dans l’agenda Google d’ici 5 minutes, puis ici.</span></form>`);
+  const fo = document.getElementById('form-ext');
+  fo.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const v = Object.fromEntries(new FormData(fo).entries());
+    if (!v.titre.trim() || !v.date) { fo.querySelector('.erreur').textContent = 'Indiquez au moins le titre et la date.'; return; }
+    safe(async () => {
+      await addDoc(collection(db, 'agendasOps'), {
+        kind: e ? 'edit' : 'add', key: e ? e.key : v.key, eventId: e ? e.gid : '', titre: v.titre.trim(), lieu: v.lieu.trim(), description: v.description.trim(),
+        date: v.date, heure: v.journee ? '' : v.heure, heureFin: v.journee ? '' : v.heureFin, journee: !!v.journee || !v.heure, status: 'pending', uid: state.user.uid, at: serverTimestamp()
+      });
+      fermerFenetre(); toast('📅 Envoyé : visible dans l’agenda Google d’ici 5 minutes');
+    });
+  });
+}
+async function reglagesAgendas() {
+  if (!isPresidente()) return '';
+  const [t, m] = await Promise.all([getDoc(doc(db, 'agendasConf', 'trouves')).catch(() => null), getDoc(doc(db, 'agendasConf', 'main')).catch(() => null)]);
+  const trouves = (t && t.exists() ? t.data().liste : []) || [], conf = m && m.exists() ? m.data() : {};
+  return `<details class="bloc ag-reglages"><summary><b>⚙️ Agendas Google reliés</b> <span class="muted">(${trouves.length})</span></summary>
+    <form id="form-agendas" class="vue-col">
+      <p class="muted">Choisissez qui voit chaque agenda dans l’appli. La présidence voit tout. Les agendas « modifiable » se mettent à jour dans les deux sens (présidence, secrétariat, et l’entraîneur sur les agendas des entraîneurs).</p>
+      ${trouves.length ? trouves.map((a) => `<div class="ag-ligne" data-cal="${esc(a.id)}"><b>${esc(a.nom)}</b> <span class="statut ${['owner', 'writer'].includes(a.acces) ? 'ok' : 'attente'}">${['owner', 'writer'].includes(a.acces) ? '✏️ modifiable' : '👁️ lecture seule'}</span>${a.choisi ? '' : ' <span class="muted">(proposé d’après le nom)</span>'}
+        <div class="chips">${GROUPES_AGENDA.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" ${(a.roles || []).includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div></div>`).join('') : '<p class="muted">Aucun autre agenda trouvé pour l’instant (la liste se met à jour toutes les 5 minutes). Si un agenda partagé n’apparaît pas, ajoutez son identifiant ci-dessous : Google Agenda › Paramètres de l’agenda › « Intégrer l’agenda » › ID de l’agenda.</p>'}
+      <label class="field">Ajouter un agenda par son identifiant<input name="ajout" placeholder="xxxx@group.calendar.google.com" maxlength="200"></label>
+      ${(conf.ajouts || []).length ? `<span class="muted">Déjà demandés : ${(conf.ajouts || []).map(esc).join(', ')}</span>` : ''}
+      <button class="btn petit" type="submit">Enregistrer</button>
+    </form></details>`;
+}
+function brancherReglagesAgendas() {
+  const fo = document.getElementById('form-agendas');
+  if (!fo) return;
+  fo.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const roles = {};
+    fo.querySelectorAll('.ag-ligne').forEach((l) => { roles[l.dataset.cal] = [...l.querySelectorAll('input:checked')].map((x) => x.value); });
+    const ajout = fo.querySelector('[name=ajout]').value.trim();
+    safe(async () => {
+      const m = await getDoc(doc(db, 'agendasConf', 'main'));
+      const ajouts = (m.exists() ? m.data().ajouts : []) || [];
+      if (ajout && !ajouts.includes(ajout)) ajouts.push(ajout);
+      await setDoc(doc(db, 'agendasConf', 'main'), { roles, ajouts, maj: serverTimestamp() }, { merge: true });
+      toast('✅ Enregistré : appliqué dans les 5 minutes'); render();
+    });
+  });
+}
+
+async function loadEventsAppli() {
   // Les membres ne voient que les événements (pas les sorties ni les entraînements).
   if (!voitTout()) {
     const snap = await getDocs(query(collection(db, 'evenements'), where('type', '==', 'evenement')));
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (toDate(a.debut) || 0) - (toDate(b.debut) || 0));
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   }
   const snap = await getDocs(query(collection(db, 'evenements'), orderBy('debut')));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+// Événements de l'appli + ceux des autres agendas Google que ce membre a le droit de voir.
+async function loadEvents() {
+  const [a, x] = await Promise.all([loadEventsAppli(), loadAgendasExt().catch(() => ({ evts: [] }))]);
+  return [...a, ...x.evts].sort((p, q) => (toDate(p.debut) || 0) - (toDate(q.debut) || 0));
 }
 async function loadSub(path) {
   const snap = await getDocs(collection(db, path));
@@ -241,8 +341,8 @@ function eventCard(e, mine) {
     statut = r === 'oui' ? '<span class="statut ok">✓ Présent</span>' : r === 'non' ? '<span class="statut">Absent</span>' : '<span class="statut attente">✋ À répondre</span>';
   }
   return `<button class="event e-${esc(e.type)}" data-action="open-event" data-id="${esc(e.id)}">
-    <div class="date t-${esc(e.type)}"><small>${d ? fmtJour(d) : ''}</small><b>${d ? d.getDate() : ''}</b><small>${d ? fmtMois(d) : ''}</small></div>
-    <div class="info"><span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span><strong>${esc(e.titre)}</strong><span class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span>${statut}</div>
+    <div class="date t-${esc(e.type)}"${extStyle(e)}><small>${d ? fmtJour(d) : ''}</small><b>${d ? d.getDate() : ''}</b><small>${d ? fmtMois(d) : ''}</small></div>
+    <div class="info"><span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}"${extStyle(e)}>${libType(e)}</span>${compteRebours(d)}</span><strong>${esc(e.titre)}</strong><span class="muted">${e.journee ? 'Toute la journée' : fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span>${statut}</div>
     <span class="fleche" aria-hidden="true">→</span>
   </button>`;
 }
@@ -340,7 +440,7 @@ async function screenAccueil() {
   const ligneRdv = (e) => {
     const mine = myPres[e.id];
     const attente = peutRepondre(e) && !mine;
-    const ligne = `<button class="rdv t-${esc(e.type)}" data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente && !peutRepondre(e) ? '<span class="rdv-a">✋ À répondre</span>' : ''}</button>`;
+    const ligne = `<button class="rdv t-${esc(e.type)}"${extStyle(e)} data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente && !peutRepondre(e) ? '<span class="rdv-a">✋ À répondre</span>' : ''}</button>`;
     return peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, mine)}</div>` : ligne;
   };
   layout('Accueil', `
@@ -393,7 +493,7 @@ function chipEvt(e, mine, compact) {
   const heure = e.journee || long ? '' : fmtHeure(d);
   const attente = peutRepondre(e) && !mine;
   const ok = mine && mine.reponse === 'oui';
-  return `<button class="ev-chip t-${esc(e.type)}${long ? ' bandeau' : ''}" data-action="open-event" data-id="${esc(e.id)}" title="${esc(e.titre)}">
+  return `<button class="ev-chip t-${esc(e.type)}${long ? ' bandeau' : ''}"${extStyle(e)} data-action="open-event" data-id="${esc(e.id)}" title="${esc(e.titre)}">
     ${heure ? `<span class="h">${heure}</span>` : ''}<span class="t">${attente ? '✋ ' : ok ? '✅ ' : ''}${esc(e.titre)}</span>${!compact && e.lieu ? `<span class="l">📍 ${esc(e.lieu)}</span>` : ''}
   </button>`;
 }
@@ -455,7 +555,7 @@ async function screenAgenda() {
       return `<div class="case${hors ? ' hors' : ''}${memeJour(j, auj) ? ' auj' : ''}${choisi ? ' choisi' : ''}" data-action="jour" data-jour="${j.getTime()}">
         <span class="num">${j.getDate()}</span>
         <div class="case-evts">${l.slice(0, 3).map((e) => chipEvt(e, myPres[e.id], true)).join('')}${l.length > 3 ? `<span class="plus">+${l.length - 3} autre${l.length > 4 ? 's' : ''}</span>` : ''}</div>
-        <div class="points">${l.slice(0, 4).map((e) => `<i class="t-${esc(e.type)}"></i>`).join('')}</div>
+        <div class="points">${l.slice(0, 4).map((e) => `<i class="t-${esc(e.type)}"${extStyle(e)}></i>`).join('')}</div>
       </div>`;
     }).join('');
     const jourChoisi = agendaJour || (auj.getMonth() === agendaRef.getMonth() ? auj : null);
@@ -467,13 +567,14 @@ async function screenAgenda() {
       <button class="btn secondaire petit" data-action="passes">${agendaPasses ? 'Voir les événements à venir' : 'Voir les événements passés'}</button>`;
   }
 
-  const chips = [['tout', 'Tout'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['evenement', '🎉 Événements']];
+  const chips = [['tout', 'Tout'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['evenement', '🎉 Événements'], ...(agendasExt.liste.length ? [['externe', '📅 Autres agendas']] : [])];
+  const reglages = await reglagesAgendas();
   layout('Agenda', `
     <section class="module-tete">
       <span class="surtitre">Module</span>
       <h2>Agenda des Bergers</h2>
       <p>${voitTout() ? 'Sorties, entraînements et événements du groupe' : 'Les événements de l’association'}. Touchez un rendez-vous pour voir le détail et dire si vous venez.</p>
-      <div class="row wrap">${isSecretariat() || hasRole('entraineur') ? `<a class="btn petit" href="#editer">➕ ${isSecretariat() ? 'Nouvel événement' : 'Nouvel entraînement'}</a>` : ''}${gcal}</div>
+      <div class="row wrap">${isSecretariat() || hasRole('entraineur') ? `<a class="btn petit" href="#editer">➕ ${isSecretariat() ? 'Nouvel événement' : 'Nouvel entraînement'}</a>` : ''}${agendasExt.liste.some(peutModifierAgenda) ? '<button class="btn petit secondaire" data-action="ext-ajouter">📅 Ajouter dans un autre agenda</button>' : ''}${gcal}</div>
     </section>
     <section class="cal">
       <div class="cal-barre">
@@ -485,10 +586,12 @@ async function screenAgenda() {
           ${agendaVue !== 'liste' ? '<button class="nav-btn" data-action="cal-nav" data-d="1" aria-label="Suivant">›</button>' : ''}
         </div>
       </div>
-      <div class="legende" ${voitTout() ? '' : 'hidden'}>${chips.map(([id, l]) => `<button class="leg ${id !== 'tout' ? 't-' + id : ''} ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}</div>
+      <div class="legende" ${voitTout() || agendasExt.liste.length ? '' : 'hidden'}>${chips.map(([id, l]) => `<button class="leg ${id !== 'tout' ? 't-' + id : ''} ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}</div>
       ${vue}
     </section>
+    ${reglages}
   `);
+  brancherReglagesAgendas();
 }
 
 async function screenEvenement(id) {
@@ -1833,7 +1936,14 @@ const actions = {
   logout: () => safe(() => signOut(auth)),
   refresh: () => safe(async () => { await loadProfil(); render(); }),
   back: () => (history.length > 1 ? history.back() : (location.hash = '#accueil')),
-  'open-event': (el) => { location.hash = '#evenement/' + el.dataset.id; },
+  'open-event': (el) => { const x = el.dataset.id.startsWith('x~') && extParId(el.dataset.id); if (x) { fenetre('📅 ' + x.agenda, resumeExt(x)); return; } location.hash = '#evenement/' + el.dataset.id; },
+  'ext-editer': (el) => { const x = extParId(el.dataset.id); if (x) formExt(x); },
+  'ext-ajouter': () => formExt(null),
+  'ext-suppr': (el) => {
+    const x = extParId(el.dataset.id);
+    if (!x || !confirm(`Supprimer « ${x.titre} » de l’agenda ${x.agenda} ?`)) return;
+    safe(async () => { await addDoc(collection(db, 'agendasOps'), { kind: 'delete', key: x.key, eventId: x.gid, titre: x.titre, status: 'pending', uid: state.user.uid, at: serverTimestamp() }); fermerFenetre(); toast('🗑️ Supprimé de l’agenda Google d’ici 5 minutes'); });
+  },
   filtre: (el) => { agendaFiltre = el.dataset.id; render(); },
   vue: (el) => { agendaVue = el.dataset.v; localStorage.setItem('agendaVue', agendaVue); agendaJour = null; render(); },
   'cal-nav': (el) => {
@@ -1859,7 +1969,8 @@ const actions = {
     fenetre(titres[k] || 'Résumé', listeResume(resumes.listes[k] || []));
   },
   'resume-evt': (el) => {
-    const e = resumes.evts[el.dataset.id];
+    const e = resumes.evts[el.dataset.id] || extParId(el.dataset.id);
+    if (e && e.externe) { fenetre('📅 ' + e.agenda, resumeExt(e)); return; }
     if (!e) { location.hash = '#evenement/' + el.dataset.id; return; }
     fenetre(`${TYPE_EMOJI[e.type] || ''} ${TYPES[e.type] || 'Événement'}`, resumeEvt(e));
   },

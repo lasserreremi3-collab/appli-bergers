@@ -183,3 +183,26 @@ test('contrats de prestation : présidence seulement', async () => {
   }
   await assertFails(setDoc(doc(as('presidente'), 'contrats', 'c3'), { ...c, autre: 1 }));
 });
+
+test('autres agendas : chacun ne lit que les agendas de ses rôles ; présidence et secrétariat écrivent', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'agendasEvts', 'kb'), { nom: 'Bureau', roles: ['bureau'], evts: [] });
+    await setDoc(doc(db, 'agendasEvts', 'ke'), { nom: 'Entraînements', roles: ['echasses', 'sol', 'entraineur'], evts: [] });
+    await setDoc(doc(db, 'agendasEvts', 'kt'), { nom: 'Fériés', roles: ['tous'], evts: [] });
+  });
+  await assertSucceeds(getDoc(doc(as('secretaire'), 'agendasEvts', 'kb')));
+  await assertFails(getDoc(doc(as('danseur'), 'agendasEvts', 'kb')));
+  await assertSucceeds(getDoc(doc(as('danseur'), 'agendasEvts', 'ke')));
+  await assertFails(getDoc(doc(as('membre'), 'agendasEvts', 'ke')));
+  await assertSucceeds(getDoc(doc(as('membre'), 'agendasEvts', 'kt')));
+  await assertSucceeds(getDoc(doc(as('vice'), 'agendasEvts', 'ke')));
+  const op = (uid, key) => ({ kind: 'add', key, titre: 'x', date: '2027-01-01', status: 'pending', uid });
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'agendasOps', 'o1'), op('secretaire', 'kb')));
+  await assertSucceeds(setDoc(doc(as('coach'), 'agendasOps', 'o2'), op('coach', 'ke')));
+  await assertFails(setDoc(doc(as('coach'), 'agendasOps', 'o3'), op('coach', 'kb')));
+  await assertFails(setDoc(doc(as('danseur'), 'agendasOps', 'o4'), op('danseur', 'ke')));
+  await assertFails(setDoc(doc(as('vice'), 'agendasConf', 'main'), { roles: {} }));
+  await assertSucceeds(setDoc(doc(as('presidente'), 'agendasConf', 'main'), { roles: {} }));
+  await assertFails(getDoc(doc(as('secretaire'), 'agendasConf', 'trouves')));
+});

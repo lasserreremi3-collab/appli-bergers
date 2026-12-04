@@ -123,6 +123,26 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Autres agendas Google : copiés par le script de synchro ; chacun lisible par les rôles choisis par la présidente.
+    function voitAgenda(roles) {
+      return isActive() && (isPresidence() || roles.hasAny(['tous']) || myRoles().hasAny(roles) || (roles.hasAny(['bureau']) && isBureau()));
+    }
+    match /agendasEvts/{key} {
+      allow read: if voitAgenda(resource.data.roles);
+    }
+    match /agendasConf/{id} {
+      allow read: if isPresidence();
+      allow write: if id == 'main' && isPresidente();
+    }
+    // Ajouts / modifications / suppressions dans ces agendas : envoyés à Google par le script.
+    match /agendasOps/{id} {
+      allow read: if isSecretariat() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending'
+        && request.resource.data.kind in ['add', 'edit', 'delete'] && request.resource.data.key is string
+        && exists(/databases/$(database)/documents/agendasEvts/$(request.resource.data.key))
+        && (isSecretariat() || (hasRole('entraineur') && get(/databases/$(database)/documents/agendasEvts/$(request.resource.data.key)).data.roles.hasAny(['entraineur'])));
+    }
+
     // Contrats de prestation et coordonnées de l'association : présidence seulement.
     // Le PDF est rangé dans le Drive par un script Google de la Gmail des Bergers (accès propriétaire, hors règles).
     match /contrats/{id} {

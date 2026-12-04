@@ -673,3 +673,11 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 @media print {
   .fiche-print.ct-print { font-family: "Times New Roman", serif; font-size: 10.5pt; }
 }
+
+/* ---------- Autres agendas Google ---------- */
+.t-externe { background: color-mix(in srgb, var(--ext, #5b8def) 16%, #fff); color: color-mix(in srgb, var(--ext, #5b8def) 75%, #000); }
+.ev-chip.t-externe, .rdv.t-externe { border-left-color: var(--ext, #5b8def); }
+.points i.t-externe { background: var(--ext, #5b8def); }
+.leg.t-externe { --ext: #5b8def; }
+.ag-ligne { border-top: 1px dashed var(--beige-fonce); padding-top: 8px; }
+.ag-reglages summary { cursor: pointer; }
