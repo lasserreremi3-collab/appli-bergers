@@ -1010,7 +1010,7 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adju
 .memo-ligne.em-encours { border-left-color: var(--or); }
 .memo-ligne.em-afaire { border-left-color: #e8742a; }
 .memo-ligne.prochain { box-shadow: 0 0 0 2px var(--or), var(--ombre); background: linear-gradient(135deg, #fff8df, #fff); }
-.memo-ligne .tile-proche { top: -9px; right: 12px; }
+.memo-ligne .tile-proche { top: 8px; right: 40px; }
 .coach-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
 .cc { font-size: 12.5px; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: var(--bleu-clair); color: var(--bleu); }
 .cc.etat-pret { background: var(--vert-clair); color: #145c3c; }
