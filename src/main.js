@@ -310,8 +310,8 @@ async function reglagesAgendas() {
   return `<details class="bloc ag-reglages"><summary><b>⚙️ Agendas Google reliés</b> <span class="muted">(${trouves.length})</span></summary>
     <form id="form-agendas" class="vue-col">
       <p class="muted">Choisissez qui voit chaque agenda dans l’appli. La présidence voit tout. Les agendas « modifiable » se mettent à jour dans les deux sens (présidence, secrétariat, et l’entraîneur sur les agendas des entraîneurs).</p>
-      ${trouves.length ? trouves.map((a) => `<div class="ag-ligne" data-cal="${esc(a.id)}"><b>${esc(a.nom)}</b> <span class="statut ${['owner', 'writer'].includes(a.acces) ? 'ok' : 'attente'}">${['owner', 'writer'].includes(a.acces) ? '✏️ modifiable' : '👁️ lecture seule'}</span>${a.choisi ? '' : ' <span class="muted">(proposé d’après le nom)</span>'}
-        <div class="chips">${GROUPES_AGENDA.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" ${(a.roles || []).includes(k) ? 'checked' : ''}>${l}</label>`).join('')}</div></div>`).join('') : '<p class="muted">Aucun autre agenda trouvé pour l’instant (la liste se met à jour toutes les 5 minutes). Si un agenda partagé n’apparaît pas, ajoutez son identifiant ci-dessous : Google Agenda › Paramètres de l’agenda › « Intégrer l’agenda » › ID de l’agenda.</p>'}
+      ${trouves.length ? trouves.map((a) => ({ ...a, roles: Array.isArray((conf.roles || {})[a.id]) ? conf.roles[a.id] : a.roles, choisi: a.choisi || Array.isArray((conf.roles || {})[a.id]) })).map((a) => `<div class="ag-ligne" data-cal="${esc(a.id)}"><b>${esc(a.nom)}</b> <span class="statut ${['owner', 'writer'].includes(a.acces) ? 'ok' : 'attente'}">${['owner', 'writer'].includes(a.acces) ? '✏️ modifiable' : '👁️ lecture seule'}</span>${a.choisi ? '' : ' <span class="muted">(proposé d’après le nom)</span>'}
+        <div class="chips">${GROUPES_AGENDA.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" ${(a.roles || []).includes(k) || (a.roles || []).includes('tous') ? 'checked' : ''}>${l}</label>`).join('')}</div></div>`).join('') : '<p class="muted">Aucun autre agenda trouvé pour l’instant (la liste se met à jour toutes les 5 minutes). Si un agenda partagé n’apparaît pas, ajoutez son identifiant ci-dessous : Google Agenda › Paramètres de l’agenda › « Intégrer l’agenda » › ID de l’agenda.</p>'}
       ${echecs.length ? `<div class="info-box">⚠️ ${echecs.length > 1 ? 'Ces agendas ne sont pas accessibles' : 'Cet agenda n’est pas accessible'} : partagez-${echecs.length > 1 ? 'les' : 'le'} avec firebase-adminsdk-fbsvc@bergers-du-seignanx.iam.gserviceaccount.com (« Apporter des modifications aux événements »).<br>${echecs.map((x) => `<code>${esc(x.id)}</code>`).join('<br>')}</div>` : ''}
       <label class="field">Ajouter un agenda par son identifiant<input name="ajout" placeholder="ID xxxx@group.calendar.google.com ou lien « Intégrer l’agenda »" maxlength="400"></label>
       ${(conf.ajouts || []).length ? `<span class="muted">Déjà demandés : ${(conf.ajouts || []).length} agenda(s). Ils apparaissent ici dans les 5 minutes.</span>` : ''}
@@ -321,10 +321,18 @@ async function reglagesAgendas() {
 function brancherReglagesAgendas() {
   const fo = document.getElementById('form-agendas');
   if (!fo) return;
+  // « Tout le monde » coche (ou décoche) toutes les cases de la ligne ; décocher une case retire « Tout le monde ».
+  fo.addEventListener('change', (ev) => {
+    const l = ev.target.closest('.ag-ligne');
+    if (!l || ev.target.type !== 'checkbox') return;
+    const cases = [...l.querySelectorAll('input[type=checkbox]')], tous = cases.find((x) => x.value === 'tous');
+    if (ev.target === tous) cases.forEach((x) => { x.checked = tous.checked; });
+    else tous.checked = cases.filter((x) => x !== tous).every((x) => x.checked);
+  });
   fo.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const roles = {};
-    fo.querySelectorAll('.ag-ligne').forEach((l) => { roles[l.dataset.cal] = [...l.querySelectorAll('input:checked')].map((x) => x.value); });
+    fo.querySelectorAll('.ag-ligne').forEach((l) => { const v = [...l.querySelectorAll('input:checked')].map((x) => x.value); roles[l.dataset.cal] = v.includes('tous') ? ['tous'] : v; });
     const brut = fo.querySelector('[name=ajout]').value.trim();
     // On accepte aussi le lien « Intégrer l'agenda » : l'ID est dans le paramètre src.
     let ajout = brut;
