@@ -5,7 +5,7 @@ import {
 } from 'firebase/auth';
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc,
-  collection, getDocs, query, where, orderBy, Timestamp, serverTimestamp
+  collection, getDocs, query, where, orderBy, limit, onSnapshot, Timestamp, serverTimestamp
 } from 'firebase/firestore';
 import { firebaseConfig, OWNER_EMAIL } from './config.js';
 
@@ -150,7 +150,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' ? '#bureau' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#tresorerie' ? '#bureau' : route;
   const items = NAV.filter((n) => !n.bureau || isBureau());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -758,6 +758,7 @@ async function screenDossier(param) {
       ${choixDossier}
     </section>
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a>${poleDe ? ` › <a href="#bureau/p-${poleDe.id}">${poleDe.emoji} ${esc(poleDe.titre)}</a>` : ''}${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
+    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) : ''}
     ${id ? `<section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau" class="vue-col">${contenuDossier(drive, id, !!pole)}</div>` : `<div class="vide">📂 Aucun dossier Drive n’est encore relié à ce pôle.${isPresidente() ? ' Choisissez-le juste au-dessus.' : ' La présidente peut le choisir.'}</div>`}
@@ -847,6 +848,229 @@ async function screenBureau(param) {
     });
   });
   if (drive) brancherRecherche(drive, drive.items);
+}
+
+// ---------- Mini-appli Trésorerie (comme Folk'ondres) ----------
+// tresorerie/sheet = copie du fichier « Trésorerie 2026/2027 Bergers » (onglets Détail, Budget, Synthèse), relue toutes les 5 min.
+// tresoOps = opérations saisies ici, écrites dans le fichier par la synchro (scripts/sync-tresorerie.mjs).
+const TRESO_URL = 'https://docs.google.com/spreadsheets/d/170bCBLbvTwqTGwxJo5B262G9wlWGMpCGWpBpT8CAPVs/edit?gid=716504125';
+const canTreso = () => isOwner() || hasRole('tresoriere') || hasRole('presidente');
+const treso = { data: null, ops: [], unsub: [], tab: 'ops', q: '', ev: '', bud: '', cpt: '', sens: '', cle: '' };
+const plier = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const trNum = (v) => { if (typeof v === 'number') return v; const n = Number(String(v ?? '').replace(/\s|€/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+const trEur = (n) => (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+const trDate = (v) => (typeof v === 'number' ? new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : (() => { const m = String(v || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; })());
+const trJour = (iso) => (iso ? new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : 'sans date');
+const JSONsur = (s, d) => { try { return JSON.parse(s || ''); } catch { return d; } };
+function trParse(x) {
+  if (!x) return null;
+  return { ...x, rows: JSONsur(x.rows, []), budget: JSONsur(x.budget, []), synthese: JSONsur(x.synthese, []), lists: JSONsur(x.lists, {}) };
+}
+function trOps() {
+  const rows = (treso.data && treso.data.rows) || [];
+  let cumul = 0;
+  return rows.slice(1).map((r, i) => ({
+    row: i + 2, date: trDate(r[0]), nature: String(r[1] ?? '').trim(), budget: String(r[2] ?? '').trim(), compta: String(r[3] ?? '').trim(), event: String(r[4] ?? '').trim(),
+    debit: trNum(r[5]), credit: trNum(r[6]), solde: r[7], point: String(r[8] ?? '').trim(), comment: String(r[9] ?? '').trim(), action: String(r[10] ?? '').trim()
+  })).filter((o) => o.nature || o.debit || o.credit).map((o) => { cumul += o.credit - o.debit; return { ...o, cumul }; });
+}
+const trSolde = (ops) => { const l = ops[ops.length - 1]; return l ? (typeof l.solde === 'number' ? l.solde : l.cumul) : 0; };
+const trUniq = (ops, k) => [...new Set(ops.map((o) => o[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+// Action à faire seulement si la ligne n'est pas pointée OK et que l'action n'est pas marquée faite.
+const actionOuverte = (o) => o.action && o.point !== 'OK' && !/\b(fait|faite|effectue|ok|regle)\b/.test(plier(o.action));
+const aFaire = (o) => !['OK', 'DI'].includes(o.point) || actionOuverte(o);
+// Budget (onglet Budget A:F) face au réalisé (onglet Synthèse I:N), ligne à ligne.
+function trBudget() {
+  const b = (treso.data && treso.data.budget) || [], s = (treso.data && treso.data.synthese) || [];
+  const cote = (c0) => {
+    const lignes = [], tot = { budget: 0, reel: null };
+    b.slice(1).forEach((r, i) => {
+      const label = String(r[c0] ?? '').trim();
+      if (!label) return;
+      const sr = s[i + 1] || [];
+      const groupe = r[c0 + 2] !== '' && r[c0 + 2] != null;
+      const budget = trNum(groupe ? r[c0 + 2] : r[c0 + 1]);
+      const okS = plier(String(sr[c0] ?? '').trim()) === plier(label);
+      const reel = okS ? trNum(groupe ? sr[c0 + 2] : sr[c0 + 1]) : null;
+      if (/^total/i.test(label)) { tot.budget = budget; tot.reel = reel; return; }
+      lignes.push({ label, budget, reel, groupe });
+    });
+    return { lignes, tot };
+  };
+  return { dep: cote(0), rec: cote(3) };
+}
+function trLigne(o) {
+  const m = o.credit ? o.credit : -o.debit;
+  const pt = o.point || 'à pointer';
+  return `<button class="trop" data-action="treso-op" data-row="${o.row}">
+    <span class="trd">${esc(trJour(o.date))}</span>
+    <span class="trn"><b>${esc(o.nature || '(sans nature)')}</b><small>${esc([o.budget, o.event, o.compta].filter(Boolean).join(' · '))}</small>${o.comment || o.action ? `<small class="trc">${esc([o.comment, o.action ? '👉 ' + o.action : ''].filter(Boolean).join(' · '))}</small>` : ''}</span>
+    <span class="tra"><b class="${m < 0 ? 'neg' : 'pos'}">${m > 0 ? '+' : ''}${trEur(m)}</b><span class="trpt p-${esc(plier(o.point) || 'vide')}" ${o.point === 'DI' ? 'title="Non visible sur le compte en banque (don, mécénat…)"' : ''}>${esc(pt)}</span></span>
+  </button>`;
+}
+function abonnerTreso() {
+  if (treso.unsub.length) return;
+  const rafraichir = () => {
+    const cle = (treso.data && treso.data.empreinte) + '|' + (treso.data && treso.data.error) + '|' + treso.ops.map((x) => x.id + x.status).join(',');
+    if (cle === treso.cle) return;
+    treso.cle = cle;
+    const r = (location.hash || '').slice(1).split('/');
+    if (r[0] === 'tresorerie' && !document.querySelector('.fenetre-fond')) render();
+  };
+  treso.unsub.push(onSnapshot(doc(db, 'tresorerie', 'sheet'), (d) => { treso.data = trParse(d.exists() ? d.data() : {}); rafraichir(); }, () => { treso.data = { error: 'lecture refusée', rows: [] }; rafraichir(); }));
+  if (canTreso()) treso.unsub.push(onSnapshot(query(collection(db, 'tresoOps'), orderBy('at', 'desc'), limit(30)), (s) => { treso.ops = s.docs.map((d) => ({ id: d.id, ...d.data() })); rafraichir(); }, () => {}));
+}
+window.addEventListener('hashchange', () => {
+  if (!/^#tresorerie/.test(location.hash) && treso.unsub.length) { treso.unsub.forEach((u) => u()); treso.unsub = []; treso.cle = ''; treso.data = null; }
+});
+async function soldeTreso() {
+  try { const s = await getDoc(doc(db, 'tresorerie', 'sheet')); if (!s.exists()) return null; treso.data = trParse(s.data()); const ops = trOps(); return ops.length ? trSolde(ops) : null; } catch { return null; }
+}
+function carteTreso(solde) {
+  return `<a class="treso-carte" href="#tresorerie"><span class="pole-ico" aria-hidden="true">💶</span><span class="grow">${solde != null ? `<b class="${solde < 0 ? 'neg' : ''}">${trEur(solde)}</b>` : ''}<strong>Gestion de la trésorerie</strong><span class="muted">saisir une dépense ou une recette, voir le budget</span></span><span class="fleche">→</span></a>`;
+}
+
+async function screenTresorerie() {
+  if (!isBureau()) { location.hash = '#accueil'; return; }
+  abonnerTreso();
+  const t = treso.data, ops = t ? trOps() : [], solde = trSolde(ops);
+  const recT = ops.reduce((n, o) => n + o.credit, 0), depT = ops.reduce((n, o) => n + o.debit, 0);
+  const lu = t && t.at ? new Date(t.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const tete = `
+    <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a> › <a href="#bureau/p-tresorerie">💶 Trésorerie</a> › Gestion de la trésorerie</nav>
+    <section class="pole-tete tresorerie treso-tete">
+      <div class="grow">
+        <span class="surtitre">Espace Bureau · Trésorerie</span>
+        <h2><span aria-hidden="true">💶</span> Gestion de la trésorerie</h2>
+        <p>Chaque opération saisie ici est écrite dans le fichier « Trésorerie 2026/2027 Bergers » dans les 5 minutes.</p>
+        <span class="muted">${lu ? `Fichier relu le ${esc(lu)} · ` : ''}<a href="${TRESO_URL}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a></span>
+      </div>
+      <div class="treso-solde"><span>Solde</span><b class="${solde < 0 ? 'neg' : ''}">${t ? trEur(solde) : '…'}</b></div>
+    </section>`;
+  if (!t) { layout('Trésorerie', tete + '<div class="vide">Chargement du fichier…</div>', { back: true }); return; }
+  if (!ops.length) {
+    layout('Trésorerie', tete + `<div class="vide">${t.error ? 'Le fichier n’a pas pu être lu : ' + esc(t.error) : 'Le fichier arrive dans l’appli dans les 5 prochaines minutes.'}</div>`, { back: true });
+    return;
+  }
+  const attente = treso.ops.filter((x) => x.status !== 'ok' && Date.now() - Date.parse(x.at || 0) < 864e5);
+  const todo = ops.filter(aFaire), evs = trUniq(ops, 'event'), bud = trBudget();
+  const pctBudget = bud.dep.tot.budget && bud.dep.tot.reel != null ? Math.round(bud.dep.tot.reel / bud.dep.tot.budget * 100) + '%' : bud.dep.tot.budget ? Math.round(depT / bud.dep.tot.budget * 100) + '%' : '—';
+  const onglets = [
+    { k: 'todo', ico: '✅', n: todo.length, l: 'À pointer / à faire', s: 'pointage, actions', c: 'vert' },
+    { k: 'budget', ico: '📊', n: pctBudget, l: 'Budget', s: 'dépenses / budget', c: 'or' },
+    { k: 'events', ico: '🎪', n: evs.length, l: 'Par événement', s: 'recettes et dépenses', c: 'rouge' },
+    { k: 'ops', ico: '📒', n: ops.length, l: 'Opérations', s: 'toutes les lignes', c: 'bleu' }
+  ];
+  let corps = '';
+  if (treso.tab === 'ops') {
+    const opt = (vals, cur) => vals.map((v) => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('');
+    corps = `<section class="bloc">
+      <div class="trfiltres">
+        <label class="field recherche"><input id="tr-q" type="search" placeholder="🔎 Rechercher (nature, affectation, commentaire…)" aria-label="Rechercher une opération" value="${esc(treso.q)}"></label>
+        <select id="tr-sens" aria-label="Recettes ou dépenses"><option value="">Recettes et dépenses</option><option value="rec" ${treso.sens === 'rec' ? 'selected' : ''}>Recettes seulement</option><option value="dep" ${treso.sens === 'dep' ? 'selected' : ''}>Dépenses seulement</option></select>
+        <select id="tr-ev" aria-label="Événement"><option value="">Tous les événements</option>${opt(evs, treso.ev)}</select>
+        <select id="tr-bud" aria-label="Affectation globale"><option value="">Toutes les affectations globales</option>${opt(trUniq(ops, 'budget'), treso.bud)}</select>
+        <select id="tr-cpt" aria-label="Affectation détail"><option value="">Toutes les affectations détail</option>${opt(trUniq(ops, 'compta'), treso.cpt)}</select>
+      </div>
+      <div id="tr-tot" class="trsum filtre"></div>
+      <div id="tr-liste" class="trliste"></div>
+    </section>`;
+  } else if (treso.tab === 'budget') {
+    const barre = (x) => {
+      const p = x.budget && x.reel != null ? Math.min(100, Math.round(x.reel / x.budget * 100)) : 0;
+      const trop = x.reel != null && x.budget && x.reel > x.budget;
+      return `<div class="trbud ${x.groupe ? 'groupe' : ''}"><div class="trbl"><b>${esc(x.label)}</b><small>${x.reel == null ? 'budget ' + trEur(x.budget) : trEur(x.reel) + ' sur ' + trEur(x.budget)}</small></div><div class="trbar ${trop ? 'trop' : ''}"><i style="width:${p}%"></i></div></div>`;
+    };
+    const cote = (titre, c) => `<section class="bloc"><h3 class="bloc-titre">${titre}</h3>${c.lignes.map(barre).join('') || '<p class="muted">Rien dans l’onglet Budget.</p>'}${c.tot.budget ? `<div class="trbud total"><div class="trbl"><b>Total</b><small>${c.tot.reel != null ? trEur(c.tot.reel) + ' sur ' : 'budget '}${trEur(c.tot.budget)}</small></div></div>` : ''}</section>`;
+    corps = cote('📉 Dépenses', bud.dep) + cote('📈 Recettes', bud.rec) + '<p class="muted">Budget lu dans l’onglet Budget du fichier, réalisé dans l’onglet Synthèse.</p>';
+  } else if (treso.tab === 'events') {
+    corps = `<section class="bloc"><div class="trliste">${evs.map((e) => {
+      const os = ops.filter((o) => o.event === e), r = os.reduce((n, o) => n + o.credit, 0), d = os.reduce((n, o) => n + o.debit, 0);
+      return `<button class="trop" data-action="treso-ev" data-ev="${esc(e)}"><span class="trd">🎪</span><span class="trn"><b>${esc(e)}</b><small>${os.length} opération${os.length > 1 ? 's' : ''} · recettes ${trEur(r)} · dépenses ${trEur(d)}</small></span><span class="tra"><b class="${r - d < 0 ? 'neg' : 'pos'}">${trEur(r - d)}</b><span class="trpt">résultat</span></span></button>`;
+    }).join('')}</div></section>`;
+  } else {
+    corps = `<section class="bloc"><div class="trliste">${todo.length ? todo.sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(trLigne).join('') : '<div class="vide">Tout est pointé, rien à faire. 🎉</div>'}</div></section>`;
+  }
+  layout('Trésorerie', `${tete}
+    ${canTreso() ? `<div class="trboutons"><button class="btn trdep" data-action="treso-form" data-sens="debit">➖ Ajouter une dépense</button><button class="btn trrec" data-action="treso-form" data-sens="credit">➕ Ajouter une recette</button></div>` : '<p class="muted">Seules la trésorière et la présidente peuvent saisir des opérations.</p>'}
+    ${attente.length ? `<section class="bloc trattente">${attente.map((x) => `<div class="${x.status === 'erreur' ? 'mauvais' : ''}">${x.status === 'erreur' ? `⚠️ ${x.kind === 'delete' ? 'Non supprimé' : 'Non écrit'} dans le fichier : « ${esc(x.nature)} » (${esc(x.error || 'erreur')})` : `⏳ ${x.kind === 'delete' ? 'Suppression' : 'Écriture'} dans le fichier : « ${esc(x.nature)} »… (dans les 5 min)`}</div>`).join('')}</section>` : ''}
+    <div class="trtuiles">${onglets.map((x) => `<button class="tile ${treso.tab === x.k ? 'on' : ''}" data-action="treso-tab" data-k="${x.k}" aria-pressed="${treso.tab === x.k}"><span class="ico c-${x.c}" aria-hidden="true">${x.ico}</span><span class="tile-txt"><strong>${esc(String(x.n))}</strong><span>${esc(x.l)}</span><small class="muted">${esc(x.s)}</small></span></button>`).join('')}</div>
+    <div class="trsum"><span>Recettes <b class="pos">${trEur(recT)}</b></span><span>Dépenses <b class="neg">${trEur(depT)}</b></span><span>Résultat <b class="${recT - depT < 0 ? 'neg' : 'pos'}">${trEur(recT - depT)}</b></span></div>
+    ${corps}
+  `, { back: true });
+  if (treso.tab === 'ops') {
+    const q = document.getElementById('tr-q'), sens = document.getElementById('tr-sens'), ev = document.getElementById('tr-ev'), bu = document.getElementById('tr-bud'), cp = document.getElementById('tr-cpt');
+    const liste = document.getElementById('tr-liste'), tot = document.getElementById('tr-tot');
+    const dessiner = () => {
+      Object.assign(treso, { q: q.value, sens: sens.value, ev: ev.value, bud: bu.value, cpt: cp.value });
+      const f = plier(q.value.trim());
+      const hits = ops.filter((o) => (!sens.value || (sens.value === 'rec' ? o.credit > 0 : o.debit > 0)) && (!ev.value || o.event === ev.value) && (!bu.value || o.budget === bu.value) && (!cp.value || o.compta === cp.value)
+        && (!f || plier([o.nature, o.budget, o.compta, o.event, o.comment, o.action, o.point].join(' ')).includes(f)))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.row - a.row);
+      const filtre = f || sens.value || ev.value || bu.value || cp.value, r = hits.reduce((n, o) => n + o.credit, 0), d = hits.reduce((n, o) => n + o.debit, 0);
+      tot.innerHTML = filtre ? `<span>${hits.length} opération${hits.length > 1 ? 's' : ''}</span><span>Recettes <b class="pos">${trEur(r)}</b></span><span>Dépenses <b class="neg">${trEur(d)}</b></span><span>Résultat <b class="${r - d < 0 ? 'neg' : 'pos'}">${trEur(r - d)}</b></span><button class="btn petit secondaire" data-action="treso-effacer">✕ Effacer les filtres</button>` : '';
+      tot.hidden = !filtre;
+      liste.innerHTML = hits.length ? hits.slice(0, 300).map(trLigne).join('') : '<div class="vide">Aucune opération.</div>';
+    };
+    q.addEventListener('input', dessiner);
+    [sens, ev, bu, cp].forEach((x) => x.addEventListener('change', dessiner));
+    dessiner();
+  }
+}
+
+function formTreso(o, sens) {
+  const ops = trOps(), L = (treso.data && treso.data.lists) || {};
+  const kind = o ? (o.credit ? 'credit' : 'debit') : sens;
+  const auj = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const lecture = !canTreso();
+  // Listes déroulantes du fichier ; sinon suggestions tirées des lignes existantes.
+  const choix = (col, name, cur, ph, secours) => {
+    const vals = L[col];
+    if (!vals || !vals.length) return `<input name="${name}" list="tr-${name}" value="${esc(cur || '')}" placeholder="${esc(ph)}" maxlength="200"><datalist id="tr-${name}">${secours.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`;
+    const opts = cur && !vals.includes(cur) ? [cur, ...vals] : vals;
+    return `<select name="${name}"><option value="">— Choisir —</option>${opts.map((v) => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+  };
+  const pts = (L[8] && L[8].length) ? L[8] : ['OK', 'KO', 'DI', 'ANT'];
+  fenetre(o ? (lecture ? 'Opération' : 'Modifier l’opération') : kind === 'credit' ? '➕ Ajouter une recette' : '➖ Ajouter une dépense', `
+    <form id="form-treso" class="vue-col" novalidate>
+      <fieldset class="seg trsens" ${lecture ? 'disabled' : ''}><legend class="sr">Sens</legend>${['debit', 'credit'].map((k) => `<label><input type="radio" name="sens" value="${k}" ${k === kind ? 'checked' : ''}> ${k === 'debit' ? '➖ Dépense' : '➕ Recette'}</label>`).join('')}</fieldset>
+      <fieldset class="vue-col" ${lecture ? 'disabled' : ''} style="border:0;padding:0;margin:0">
+      <div class="grid2"><label class="field">Date<input type="date" name="date" value="${esc((o && o.date) || auj)}" required></label>
+      <label class="field">Montant (€)<input name="montant" inputmode="decimal" required value="${o ? esc(String(o.credit || o.debit).replace('.', ',')) : ''}" placeholder="Ex. 57,43"></label></div>
+      <label class="field">Nature de l’opération<input name="nature" required maxlength="200" value="${esc((o && o.nature) || '')}" placeholder="Ex. Achat boissons Carrefour"></label>
+      <label class="field">Affectation globale${choix(2, 'budget', o && o.budget, 'Choisir ou écrire', trUniq(ops, 'budget'))}</label>
+      <label class="field">Affectation détail${choix(3, 'compta', o && o.compta, 'Ex. 606 - Achats alimentaires', trUniq(ops, 'compta'))}</label>
+      <label class="field">Type d’évènement${choix(4, 'event', o && o.event, 'Ex. Général asso', trUniq(ops, 'event'))}</label>
+      <label class="field">Pointage banque<select name="pointage"><option value="">— Pas encore pointé —</option>${pts.map((p) => `<option ${o && o.point === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label>
+      <label class="field">Commentaire (facultatif)<input name="comment" maxlength="500" value="${esc((o && o.comment) || '')}"></label>
+      <label class="field">Action à faire (facultatif)<input name="action" maxlength="300" value="${esc((o && o.action) || '')}" placeholder="Ex. Faire virement"></label>
+      </fieldset>
+      ${o ? `<p class="muted">Ligne ${o.row} du fichier.</p>` : ''}
+      <p class="erreur" role="alert"></p>
+      ${lecture ? '' : `<div class="row wrap"><button class="btn" type="submit">${o ? 'Enregistrer dans le fichier' : 'Ajouter au fichier'}</button>${o ? '<button class="btn danger" type="button" data-action="treso-suppr">🗑 Supprimer la ligne</button>' : ''}</div>`}
+    </form>`);
+  const f = document.getElementById('form-treso');
+  const envoyer = async (d) => {
+    await addDoc(collection(db, 'tresoOps'), { ...d, by: state.user.uid, byName: (state.profil && state.profil.nom) || '', at: new Date().toISOString(), status: 'pending' });
+  };
+  f.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(f), g = (k) => String(fd.get(k) || '').trim(), err = f.querySelector('.erreur');
+    const m = trNum(g('montant'));
+    if (!g('nature')) { err.textContent = 'Indiquez la nature de l’opération.'; return; }
+    if (!(m > 0)) { err.textContent = 'Indiquez un montant (ex. 57,43).'; return; }
+    if (!g('date')) { err.textContent = 'Indiquez la date.'; return; }
+    const d = { kind: o ? 'edit' : 'add', date: g('date'), nature: g('nature'), budget: g('budget'), compta: g('compta'), event: g('event'),
+      debit: g('sens') === 'debit' ? m : '', credit: g('sens') === 'credit' ? m : '', pointage: g('pointage'), comment: g('comment'), action: g('action') };
+    if (o) Object.assign(d, { row: o.row, expect: o.nature });
+    safe(async () => { await envoyer(d); fermerFenetre(); if (!o) confettis(); toast(o ? '✅ Modification envoyée au fichier' : '✅ Opération ajoutée, elle arrive dans le fichier d’ici 5 min'); treso.cle = ''; render(); });
+  });
+  const sup = f.querySelector('[data-action="treso-suppr"]');
+  if (sup) sup.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (!confirm(`Supprimer « ${o.nature} » de l’appli ET du fichier ?`)) return;
+    safe(async () => { await envoyer({ kind: 'delete', row: o.row, expect: o.nature, nature: o.nature }); fermerFenetre(); toast('🗑 Suppression envoyée au fichier'); treso.cle = ''; render(); });
+  });
 }
 
 async function screenCotisations() {
@@ -960,6 +1184,11 @@ const actions = {
     await setDoc(doc(db, 'reunions', el.dataset.id, 'reponses', state.user.uid), { vient: el.dataset.v === '1', nom: state.profil ? state.profil.nom : '' });
     render();
   }),
+  'treso-tab': (el) => { treso.tab = el.dataset.k; render(); },
+  'treso-ev': (el) => { Object.assign(treso, { tab: 'ops', ev: el.dataset.ev, q: '', bud: '', cpt: '', sens: '' }); render(); },
+  'treso-effacer': () => { Object.assign(treso, { q: '', ev: '', bud: '', cpt: '', sens: '' }); render(); },
+  'treso-form': (el) => formTreso(null, el.dataset.sens),
+  'treso-op': (el) => { const o = trOps().find((x) => x.row === Number(el.dataset.row)); if (o) formTreso(o); },
   refuser: (el) => { if (confirm('Confirmer ?')) safe(async () => { await updateDoc(doc(db, 'users', el.dataset.id), { statut: 'refuse', roles: [] }); toast('Accès retiré'); history.back(); }); }
 };
 document.addEventListener('click', (ev) => {
@@ -980,7 +1209,7 @@ async function render() {
   try {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), editer: () => screenEditer(param),
-      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, profil: screenProfil
+      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, tresorerie: screenTresorerie, profil: screenProfil
     };
     if (seq !== renderSeq) return;
     await (screens[route] || screenAccueil)();

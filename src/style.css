@@ -471,3 +471,67 @@ button.tile { border: 1px solid #efe6d3; font: inherit; text-align: left; cursor
   .grille-poles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pole-tete h2 { font-size: 32px; }
 }
+
+/* ---------- Mini-appli Trésorerie ---------- */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.pos { color: var(--vert); }
+.neg { color: var(--rouge); }
+.treso-carte { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 20px; background: linear-gradient(135deg, #fff, #eef1ff); border: 2px solid #4b4fc4; text-decoration: none; color: var(--encre); box-shadow: var(--ombre); transition: transform .15s ease; }
+.treso-carte:hover { transform: translateY(-3px); }
+.treso-carte .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.treso-carte b { font-family: Fredoka, sans-serif; font-size: 26px; font-weight: 600; color: #4b4fc4; line-height: 1.1; }
+.treso-carte b.neg { color: var(--rouge); }
+.treso-carte .fleche { font-size: 22px; color: #4b4fc4; }
+.treso-tete { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 14px; }
+.treso-tete .grow { display: flex; flex-direction: column; gap: 6px; min-width: 240px; }
+.treso-tete p { margin: 0; }
+.treso-solde { display: flex; flex-direction: column; align-items: flex-end; background: #fff; border-radius: 18px; padding: 12px 18px; box-shadow: var(--ombre); }
+.treso-solde span { font-size: 12px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--gris); }
+.treso-solde b { font-family: Fredoka, sans-serif; font-size: 34px; font-weight: 600; color: #4b4fc4; line-height: 1.1; white-space: nowrap; }
+.treso-solde b.neg { color: var(--rouge); }
+.trboutons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.btn.trdep { background: var(--rouge); border-color: var(--rouge); box-shadow: 0 3px 0 #8e2a20; }
+.btn.trrec { background: var(--vert); border-color: var(--vert); box-shadow: 0 3px 0 #146343; }
+.trattente { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 700; color: var(--bleu); background: var(--bleu-clair); }
+.trattente .mauvais { color: var(--rouge); }
+.trtuiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.trtuiles .tile.on { border: 2px solid #4b4fc4; background: #fff; box-shadow: 0 6px 16px rgba(75, 79, 196, .18); }
+.trtuiles .tile-txt small { font-size: 12px; }
+@media (min-width: 760px) { .trtuiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.trsum { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 14px; font-weight: 700; color: var(--gris); padding: 4px 2px; }
+.trsum b { font-size: 15.5px; }
+.trsum.filtre { background: var(--beige-clair); border-radius: 12px; padding: 8px 12px; }
+.trfiltres { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.trfiltres select { min-height: 42px; border: 2px solid var(--beige-fonce); border-radius: 12px; padding: 6px 10px; background: #fff; color: var(--encre); }
+@media (min-width: 760px) { .trfiltres { grid-template-columns: 2fr 1fr 1fr; } .trfiltres .recherche { grid-column: 1 / -1; } }
+.trliste { display: flex; flex-direction: column; gap: 6px; }
+.trop { display: grid; grid-template-columns: 74px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; font: inherit; color: var(--encre); background: #fff; border: 1px solid #efe6d3; border-radius: 14px; padding: 10px 12px; cursor: pointer; transition: transform .1s, box-shadow .15s; }
+.trop:hover { transform: translateY(-1px); box-shadow: 0 6px 14px rgba(27, 58, 156, .1); }
+.trd { font-size: 12.5px; font-weight: 800; color: var(--gris); }
+.trn { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.trn b { overflow-wrap: anywhere; }
+.trn small { font-size: 12.5px; color: var(--gris); }
+.trn small.trc { color: #8a5a00; }
+.tra { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; white-space: nowrap; }
+.trpt { font-size: 11.5px; font-weight: 900; padding: 2px 8px; border-radius: 999px; background: var(--or-clair); color: #8a5a00; }
+.trpt.p-ok { background: var(--vert-clair); color: var(--vert); }
+.trpt.p-di { background: var(--violet-clair); color: var(--violet); }
+.trpt.p-ko { background: var(--rouge-clair); color: var(--rouge); }
+.trpt.p-ant { background: var(--bleu-clair); color: var(--bleu); }
+@media (max-width: 520px) { .trop { grid-template-columns: 1fr auto; } .trd { grid-column: 1 / -1; } }
+.trbud { display: flex; flex-direction: column; gap: 5px; padding: 8px 0 8px 14px; border-bottom: 1px dashed #eadfc6; }
+.trbud.groupe { padding-left: 0; }
+.trbud.total { padding-left: 0; border-bottom: 0; }
+.trbud.total b { font-size: 16px; }
+.trbl { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.trbl small { color: var(--gris); font-weight: 700; }
+.trbud:not(.groupe):not(.total) .trbl b { font-weight: 600; font-size: 14px; }
+.trbar { height: 9px; border-radius: 999px; background: var(--beige); overflow: hidden; }
+.trbar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #4b4fc4, #7b7ff0); }
+.trbar.trop i { background: linear-gradient(90deg, var(--rouge), #e86a5c); }
+.trsens { display: flex; }
+.trsens label { flex: 1; text-align: center; padding: 10px; font-weight: 800; cursor: pointer; }
+.trsens label:has(input:checked) { background: var(--bleu-vif); color: #fff; }
+.trsens input { position: absolute; opacity: 0; }
+.erreur { color: var(--rouge); font-weight: 700; margin: 0; min-height: 1em; }
+.trsum[hidden] { display: none; }

@@ -27,6 +27,7 @@ service cloud.firestore {
       return rs is list && rs.size() <= 7
         && rs.toSet().difference(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'echasses', 'sol', 'membre'].toSet()).size() == 0;
     }
+    function canTreso() { return isOwner() || hasRole('tresoriere') || hasRole('presidente'); }
     function canPole(p) {
       return isOwner()
         || (p == 'presidence' && (hasRole('presidente') || hasRole('vice_president')))
@@ -88,6 +89,23 @@ service cloud.firestore {
       allow read: if isBureau();
       allow create, update: if canPole(request.resource.data.pole);
       allow delete: if canPole(resource.data.pole);
+    }
+
+    // Trésorerie : copie du fichier Google Sheets (écrite seulement par la synchro), lue par le bureau.
+    match /tresorerie/{id} {
+      allow read: if isBureau();
+      allow write: if false;
+    }
+    // Opérations saisies par la trésorière ou la présidente, écrites dans le fichier par la synchro.
+    match /tresoOps/{id} {
+      allow read: if canTreso();
+      allow create: if canTreso()
+        && request.resource.data.keys().hasOnly(['kind', 'row', 'expect', 'date', 'nature', 'budget', 'compta', 'event', 'debit', 'credit', 'pointage', 'comment', 'action', 'by', 'byName', 'at', 'status'])
+        && request.resource.data.kind in ['add', 'edit', 'delete']
+        && request.resource.data.status == 'pending'
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.nature is string && request.resource.data.nature.size() <= 200;
+      allow update, delete: if false;
     }
 
     // Cotisations : gérées par la trésorière, visibles par le bureau et par le membre concerné.

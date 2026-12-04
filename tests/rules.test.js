@@ -104,3 +104,19 @@ test('la présidente liste les demandes en attente', async () => {
   const s = await assertSucceeds(getDocs(query(collection(as('presidente'), 'users'), where('statut', '==', 'en_attente'))));
   if (s.size !== 1) throw new Error('attendu 1 demande');
 });
+
+test('trésorerie : le bureau consulte, seules la trésorière et la présidente saisissent', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'tresorerie', 'sheet'), { rows: '[]' }); });
+  await assertSucceeds(getDoc(doc(as('secretaire'), 'tresorerie', 'sheet')));
+  await assertFails(getDoc(doc(as('danseur'), 'tresorerie', 'sheet')));
+  await assertFails(setDoc(doc(as('tresoriere'), 'tresorerie', 'sheet'), { rows: '[1]' }));
+  const op = (uid) => ({ kind: 'add', date: '2026-12-04', nature: 'Achat', debit: 10, credit: '', by: uid, byName: uid, at: '2026-12-04T12:00:00Z', status: 'pending' });
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'tresoOps', 'o1'), op('tresoriere')));
+  await assertSucceeds(setDoc(doc(as('presidente'), 'tresoOps', 'o2'), op('presidente')));
+  await assertFails(setDoc(doc(as('secretaire'), 'tresoOps', 'o3'), op('secretaire')));
+  await assertFails(setDoc(doc(as('tresoriere'), 'tresoOps', 'o4'), { ...op('tresoriere'), status: 'ok' }));
+  await assertFails(setDoc(doc(as('tresoriere'), 'tresoOps', 'o5'), op('presidente')));
+  await assertFails(updateDoc(doc(as('tresoriere'), 'tresoOps', 'o1'), { status: 'ok' }));
+  await assertSucceeds(getDoc(doc(as('tresoriere'), 'tresoOps', 'o1')));
+  await assertFails(getDoc(doc(as('secretaire'), 'tresoOps', 'o1')));
+});
