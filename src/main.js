@@ -542,12 +542,20 @@ async function screenAccueil() {
   const extra = nbDemandes ? `<a class="alerte" href="#membres">🙋 ${nbDemandes} demande${nbDemandes > 1 ? 's' : ''} d'accès en attente de validation →</a>` : '';
   const tile = (couleur, emoji, n, label, href) => (href.startsWith('#') ? `<a class="tile" href="${href}">` : `<button class="tile" data-action="resume" data-k="${href}">`) + `<span class="ico c-${couleur}" aria-hidden="true">${emoji}</span><span class="tile-txt"><strong>${esc(n)}</strong><span>${esc(label)}</span></span>${href.startsWith('#') ? '</a>' : '</button>'}`;
   const groupe = [];
-  groupe.push(tile('rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', 'repondre'));
-  if (voitTout() || isParent()) {
-    groupe.push(tile('bleu', '🚌', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', 'sortie'));
-    groupe.push(tile('vert', '👟', nbEntr, 'entraînement' + (nbEntr > 1 ? 's' : '') + ' ce mois-ci', 'entrainement'));
+  // Accueil (demande de Rémi) : sorties et entraînements en petit, événements en grand, et le rendez-vous le plus proche mis en évidence.
+  const prochainDe = (t) => futurs.find((e) => typeDe(e) === t && (t !== 'entrainement' || toDate(e.debut) < new Date(now.getTime() + 30 * 86400e3)));
+  const voitDanse = voitTout() || isParent();
+  const proch = { sortie: voitDanse ? prochainDe('sortie') : null, entrainement: voitDanse ? prochainDe('entrainement') : null, evenement: prochainDe('evenement') };
+  const leProche = Object.entries(proch).filter(([, e]) => e).sort((x, y) => toDate(x[1].debut) - toDate(y[1].debut))[0];
+  const kProche = leProche ? leProche[0] : '';
+  const quand = (e) => { const d = toDate(e.debut); return compteRebours(d).replace(/<[^>]+>/g, '') || fmtDate(d); };
+  const tuile = (cls, couleur, emoji, n, label, k, e) => `<button class="tile ${cls}${k === kProche ? ' proche' : ''}" data-action="resume" data-k="${k}">${k === kProche ? '<span class="tile-proche">⏰ Le plus proche</span>' : ''}<span class="ico c-${couleur}" aria-hidden="true">${emoji}</span><span class="tile-txt"><strong>${esc(n)}</strong><span>${esc(label)}</span>${e ? `<em class="tile-next">${esc(e.titre)} · ${esc(quand(e))}</em>` : ''}</span></button>`;
+  groupe.push(tuile('grand', 'or', '🎉', nbEvt, 'événement' + (nbEvt > 1 ? 's' : '') + ' à venir', 'evenement', proch.evenement));
+  groupe.push(tuile('mini', 'rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', 'repondre'));
+  if (voitDanse) {
+    groupe.push(tuile('mini', 'bleu', '🚌', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', 'sortie', kProche === 'sortie' ? proch.sortie : null));
+    groupe.push(tuile('mini', 'vert', '👟', nbEntr, 'entraînement' + (nbEntr > 1 ? 's' : '') + ' ce mois-ci', 'entrainement', kProche === 'entrainement' ? proch.entrainement : null));
   }
-  groupe.push(tile('or', '🎉', nbEvt, 'événement' + (nbEvt > 1 ? 's' : '') + ' à venir', 'evenement'));
   const bureau = [];
   if (nbReunions !== null) bureau.push(tile('violet', '📣', nbReunions, 'réunion' + (nbReunions > 1 ? 's' : '') + ' à venir', 'reunions'));
   if (nbDemandes !== null) bureau.push(tile(nbDemandes ? 'rouge' : 'vert', '🙋', nbDemandes, 'demande' + (nbDemandes > 1 ? 's' : '') + ' d’accès', '#membres'));
@@ -596,7 +604,7 @@ async function screenAccueil() {
     <section class="bloc"><h3 class="bloc-titre">📅 Cette semaine <a class="voir" href="#agenda">Tout l’agenda →</a></h3>
     ${jours.length ? `<div class="semaine-liste">${jours.map((j) => `<div class="sj"><div class="sj-nom${Math.round((debutJour(j.d) - debutJour(now)) / 86400e3) <= 0 ? ' auj' : ''}">${esc(nomJour(j.d))}</div>${j.evts.map(ligneRdv).join('')}</div>`).join('')}</div>` : '<div class="vide">🌿 Rien de prévu cette semaine. Profitez-en pour réviser vos pas !</div>'}
     </section>
-    <section class="bloc"><h3 class="bloc-titre">🗓️ Agenda du groupe</h3><div class="tiles">${groupe.join('')}</div></section>
+    <section class="bloc"><h3 class="bloc-titre">🗓️ Agenda du groupe</h3><div class="tiles tiles-groupe">${groupe.join('')}</div></section>
     ${autres.length ? `<section class="bloc"><h3 class="bloc-titre">⭐ Mes espaces</h3><div class="tiles">${autres.join('')}</div></section>` : ''}
     ${bureau.length ? `<section class="bloc"><h3 class="bloc-titre">🏛️ Bureau</h3><div class="tiles">${bureau.join('')}</div></section>` : ''}
   `);

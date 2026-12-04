@@ -959,3 +959,27 @@ img, video, iframe, table { max-width: 100%; }
 @keyframes bbr-defile { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 .hero-anneau { margin-left: auto; z-index: 1; padding: 5px; animation: flotte 4s ease-in-out infinite; }
 .hero-anneau .hero-logo { margin-left: 0; box-shadow: none; animation: none; }
+/* Accueil : événements en grand, sorties / entraînements / présences en petit, le plus proche en évidence */
+.tiles-groupe { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.tiles-groupe .tile { position: relative; font: inherit; text-align: left; cursor: pointer; }
+.tiles-groupe .tile.grand { grid-column: 1 / -1; padding: 16px 18px; gap: 16px; }
+.tiles-groupe .tile.grand .ico { width: 64px; height: 64px; font-size: 34px; }
+.tiles-groupe .tile.grand strong { font-size: 38px; }
+.tiles-groupe .tile.grand .tile-txt > span { font-size: 15px; }
+.tiles-groupe .tile.mini { flex-direction: column; align-items: flex-start; gap: 4px; padding: 9px 10px; }
+.tiles-groupe .tile.mini .ico { width: 32px; height: 32px; font-size: 16px; }
+.tiles-groupe .tile.mini strong { font-size: 20px; }
+.tiles-groupe .tile.mini .tile-txt > span { font-size: 12px; line-height: 1.2; }
+.tile-next { font-style: normal; font-size: 12.5px; font-weight: 800; color: var(--bleu-vif); margin-top: 3px; overflow-wrap: anywhere; }
+.tile.grand .tile-next { font-size: 14px; }
+.tile.proche { border: 2px solid var(--or); background: linear-gradient(135deg, #fff8df, #fff); animation: proche-lueur 2.2s ease-in-out infinite; }
+.tile-proche { position: absolute; top: -10px; right: 10px; background: var(--or); color: #5b3b00; font-size: 11px; font-weight: 900; padding: 2px 8px; border-radius: 999px; box-shadow: 0 2px 6px rgba(0, 0, 0, .15); white-space: nowrap; }
+.tile.mini .tile-proche { right: 4px; font-size: 10px; padding: 2px 6px; }
+@keyframes proche-lueur { 0%, 100% { box-shadow: 0 0 0 0 rgba(242, 193, 78, .0); } 50% { box-shadow: 0 0 16px 2px rgba(242, 193, 78, .65); } }
+@media (prefers-reduced-motion: reduce) { .tile.proche { animation: none; } }
+@media (max-width: 400px) { .tiles-groupe .tile.mini { padding: 8px; } .tiles-groupe .tile.grand strong { font-size: 30px; } .tiles-groupe .tile.grand .ico { width: 50px; height: 50px; font-size: 26px; } }
+@media (max-width: 400px) {
+  .tiles-groupe .tile.grand { flex-direction: row; align-items: center; }
+  .tiles-groupe .tile.mini .tile-txt > span { font-size: 11px; overflow-wrap: normal; hyphens: auto; -webkit-hyphens: auto; }
+  .tiles-groupe .tile.mini .tile-next { font-size: 11px; }
+}
