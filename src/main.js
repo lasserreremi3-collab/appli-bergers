@@ -28,6 +28,7 @@ export const ROLES = [
   { id: 'secretaire', label: 'Secrétaire', emoji: '🖋️' },
   { id: 'tresoriere', label: 'Trésorière', emoji: '💰' },
   { id: 'bureau', label: 'Membre du bureau', emoji: '🗂️' },
+  { id: 'ca', label: 'Membre du CA', emoji: '🏛️' },
   { id: 'entraineur', label: 'Entraîneur', emoji: '🎯' },
   { id: 'echasses', label: 'Danseur échasses', emoji: '🦩' },
   { id: 'sol', label: 'Danseuse au sol', emoji: '💃' },
@@ -612,6 +613,7 @@ async function screenMembres() {
   }
   const groupes = [
     ['🏛️ Bureau', (m) => (m.roles || []).some((r) => BUREAU.includes(r))],
+    ['🏛️ Conseil d’administration', (m) => (m.roles || []).includes('ca')],
     ['🎯 Entraîneurs', (m) => (m.roles || []).includes('entraineur')],
     ['🦩 Danseurs échasses', (m) => (m.roles || []).includes('echasses')],
     ['💃 Danseuses au sol', (m) => (m.roles || []).includes('sol')],
@@ -1298,15 +1300,17 @@ async function screenMemo(id) {
 const ASSO = 'Les Bergers du Seignanx';
 const CV_TYPES = [
   { k: 'bureau', t: 'Réunion du Bureau', dest: 'Aux membres du Bureau', conv: ['bureau'], intro: `Vous êtes convoqué(e) à la réunion du Bureau de l’association ${ASSO}`, odj: ['Approbation du compte rendu de la dernière réunion', 'Point financier', 'Préparation des prochaines sorties et événements', 'Questions diverses'] },
-  { k: 'ca', t: 'Réunion du Conseil d’administration', dest: 'Aux membres du Conseil d’administration', conv: ['bureau'], intro: `Vous êtes convoqué(e) à la réunion du Conseil d’administration de l’association ${ASSO}`, odj: ['Approbation du compte rendu du dernier Conseil d’administration', 'Point financier', 'Bilan des dernières sorties', 'Projets et événements à venir', 'Questions diverses'], excuse: true },
-  { k: 'ago', t: 'Assemblée générale ordinaire', dest: 'À l’ensemble des adhérents de l’association', conv: ['tous'], intro: `Conformément aux statuts, vous êtes convoqué(e) à l’Assemblée générale ordinaire de l’association ${ASSO}`, odj: ['Rapport moral de la Présidente', 'Rapport d’activité', 'Rapport financier et approbation des comptes', 'Vote du budget prévisionnel', 'Fixation du montant de la cotisation', 'Renouvellement des membres du Conseil d’administration', 'Questions diverses'], ag: true },
-  { k: 'age', t: 'Assemblée générale extraordinaire', dest: 'À l’ensemble des adhérents de l’association', conv: ['tous'], intro: `Conformément aux statuts, vous êtes convoqué(e) à l’Assemblée générale extraordinaire de l’association ${ASSO}`, odj: ['Modification des statuts', 'Questions diverses'], ag: true },
-  { k: 'danseurs', t: 'Réunion des danseurs', dest: 'À l’ensemble des danseurs du groupe', conv: ['echasses', 'sol'], intro: `Vous êtes invité(e) à la réunion des danseurs de l’association ${ASSO}`, odj: ['Programme des prochaines sorties', 'Costumes et matériel', 'Questions diverses'] },
+  { k: 'ca', t: 'Réunion du Conseil d’administration', dest: 'Aux membres du Conseil d’administration', conv: ['ca'], intro: `Vous êtes convoqué(e) à la réunion du Conseil d’administration de l’association ${ASSO}`, odj: ['Approbation du compte rendu du dernier Conseil d’administration', 'Point financier', 'Bilan des dernières sorties', 'Projets et événements à venir', 'Questions diverses'], excuse: true },
   { k: 'commission', t: 'Réunion de commission', dest: 'Aux membres de la commission', conv: [], intro: 'Vous êtes invité(e) à la réunion de la commission', odj: ['Point sur les actions en cours', 'Organisation des prochaines échéances', 'Questions diverses'] },
+  { k: 'echasses', t: 'Réunion des danseurs échasses', dest: 'Aux danseurs échasses du groupe', conv: ['echasses'], intro: `Vous êtes invité(e) à la réunion des danseurs échasses de l’association ${ASSO}`, odj: ['Programme des prochaines sorties', 'Échasses, costumes et matériel', 'Questions diverses'] },
+  { k: 'sol', t: 'Réunion des danseurs au sol', dest: 'Aux danseurs au sol du groupe', conv: ['sol'], intro: `Vous êtes invité(e) à la réunion des danseurs au sol de l’association ${ASSO}`, odj: ['Programme des prochaines sorties', 'Costumes et répertoire', 'Questions diverses'] },
+  { k: 'membres', t: 'Réunion des membres', dest: 'Aux membres de l’association', conv: ['membre'], intro: `Vous êtes invité(e) à la réunion des membres de l’association ${ASSO}`, odj: ['Vie de l’association', 'Prochains événements', 'Questions diverses'] },
+  { k: 'ago', t: 'Assemblée générale ordinaire', dest: 'À l’ensemble des adhérents de l’association', conv: ['bureau', 'ca', 'echasses', 'sol', 'membre'], intro: `Conformément aux statuts, vous êtes convoqué(e) à l’Assemblée générale ordinaire de l’association ${ASSO}`, odj: ['Rapport moral de la Présidente', 'Rapport d’activité', 'Rapport financier et approbation des comptes', 'Vote du budget prévisionnel', 'Fixation du montant de la cotisation', 'Renouvellement des membres du Conseil d’administration', 'Questions diverses'], ag: true },
+  { k: 'age', t: 'Assemblée générale extraordinaire', dest: 'À l’ensemble des adhérents de l’association', conv: ['bureau', 'ca', 'echasses', 'sol', 'membre'], intro: `Conformément aux statuts, vous êtes convoqué(e) à l’Assemblée générale extraordinaire de l’association ${ASSO}`, odj: ['Modification des statuts', 'Questions diverses'], ag: true },
   { k: 'autre', t: 'Autre réunion', dest: '', conv: [], intro: 'Vous êtes invité(e) à la réunion', odj: ['Questions diverses'] }
 ];
-const GROUPES_CONV = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['echasses', '🦩 Échasses'], ['sol', '💃 Au sol'], ['entraineur', '🎯 Entraîneurs'], ['membre', '💙 Membres']];
-const libConv = (c, comms) => (c.startsWith('commission:') ? '🧩 ' + ((comms || []).find((x) => 'commission:' + x.id === c) || { titre: 'Commission' }).titre : (GROUPES_CONV.find((g) => g[0] === c) || [c, c === 'bureau' ? 'Bureau' : roleLabel(c)])[1]);
+const GROUPES_CONV = [['bureau', '🗂️ Bureau'], ['ca', '🏛️ CA'], ['echasses', '🦩 Danseurs échasses'], ['sol', '💃 Danseurs au sol'], ['membre', '💙 Membres']];
+const libConv = (c, comms) => (c === 'tous' ? '👥 Tout le monde' : c.startsWith('commission:') ? '🧩 ' + ((comms || []).find((x) => 'commission:' + x.id === c) || { titre: 'Commission' }).titre : (GROUPES_CONV.find((g) => g[0] === c) || [c, c === 'bureau' ? 'Bureau' : roleLabel(c)])[1]);
 // Suis-je convoqué(e) à cette réunion ?
 function estConvoque(r) {
   const cs = r.convoques || [];
@@ -1387,8 +1391,9 @@ async function screenConvocations() {
           <div class="chips">${CV_TYPES.map((x) => `<button type="button" class="chip ${d.type === x.k ? 'on' : ''}" data-cvtype="${x.k}">${esc(x.t)}</button>`).join('')}</div>
           ${champ('titre', 'Titre de la réunion', 'maxlength="120"')}
           ${champ('dest', 'Destinataires (dans la lettre)', 'maxlength="160" placeholder="Ex. Aux membres de la commission Couture"')}
-          <span class="muted">Qui reçoit la convocation dans l’appli ?</span>
-          <div class="chips">${[...GROUPES_CONV, ...comms.map((c) => ['commission:' + c.id, '🧩 ' + c.titre])].map(([k, l]) => `<label class="check"><input type="checkbox" data-cvconv value="${esc(k)}" ${(d.convoques || []).includes(k) ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div>
+          <span class="muted">Qui est convoqué ?</span>
+          <div class="chips">${GROUPES_CONV.map(([k, l]) => `<label class="check"><input type="checkbox" data-cvconv value="${esc(k)}" ${(d.convoques || []).includes(k) ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div>
+          ${comms.length ? `<span class="muted">Commissions</span><div class="chips">${comms.map((c) => ['commission:' + c.id, emojiCommission(c.titre) + ' ' + c.titre]).map(([k, l]) => `<label class="check"><input type="checkbox" data-cvconv value="${esc(k)}" ${(d.convoques || []).includes(k) ? 'checked' : ''}>${esc(l)}</label>`).join('')}</div>` : ''}
         </section>
         <section class="bloc"><h3 class="bloc-titre">2. Quand et où ?</h3>
           <div class="grid3">${champ('date', 'Date', 'type="date"')}${champ('debut', 'Heure de début', 'type="time"')}${champ('fin', 'Fin (facultatif)', 'type="time"')}</div>
@@ -1425,7 +1430,19 @@ async function screenConvocations() {
   maj();
   f.addEventListener('input', (ev) => { const k = ev.target.dataset.cv; if (k) { d[k] = ev.target.value; maj(); } });
   f.addEventListener('change', (ev) => {
-    if (ev.target.hasAttribute('data-cvconv')) d.convoques = [...f.querySelectorAll('[data-cvconv]:checked')].map((x) => x.value);
+    if (ev.target.hasAttribute('data-cvconv')) {
+      d.convoques = [...f.querySelectorAll('[data-cvconv]:checked')].map((x) => x.value);
+      // Réunion de commission : le titre et les destinataires suivent la ou les commissions cochées.
+      const cs = comms.filter((c) => d.convoques.includes('commission:' + c.id));
+      if (d.type === 'commission' && cs.length) {
+        const noms = cs.map((c) => c.titre).join(', ');
+        d.titre = (cs.length > 1 ? 'Réunion des commissions ' : 'Réunion de la commission ') + noms;
+        d.dest = (cs.length > 1 ? 'Aux membres des commissions ' : 'Aux membres de la commission ') + noms;
+        d.intro = (cs.length > 1 ? 'Vous êtes invité(e) à la réunion des commissions ' : 'Vous êtes invité(e) à la réunion de la commission ') + noms + ` de l’association ${ASSO}`;
+        const ti = f.querySelector('[data-cv=titre]'), de = f.querySelector('[data-cv=dest]');
+        if (ti) ti.value = d.titre; if (de) de.value = d.dest;
+      }
+    }
     if (ev.target.id === 'cv-pouvoir') d.pouvoir = ev.target.checked;
     maj();
   });

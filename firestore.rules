@@ -34,8 +34,8 @@ service cloud.firestore {
       return t in ['sortie', 'entrainement', 'evenement'] && (isSecretariat() || (t == 'entrainement' && hasRole('entraineur')));
     }
     function validRoles(rs) {
-      return rs is list && rs.size() <= 9
-        && rs.toSet().difference(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau', 'entraineur', 'echasses', 'sol', 'membre'].toSet()).size() == 0;
+      return rs is list && rs.size() <= 10
+        && rs.toSet().difference(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau', 'ca', 'entraineur', 'echasses', 'sol', 'membre'].toSet()).size() == 0;
     }
     function canTreso() { return isPresidence() || hasRole('tresoriere'); }
     function canPole(p) {

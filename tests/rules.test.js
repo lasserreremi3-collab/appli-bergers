@@ -168,5 +168,5 @@ test('commissions et Drive : bureau et membres d’une commission lisent, l’en
     try { await assertFails(f()); } catch (e) { throw new Error(n + ' : ' + e.message); }
   }
   await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'membre'), { commissions: ['c1'] }));
-  await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'membre'), { roles: ['entraineur', 'bureau'] }));
+  await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'membre'), { roles: ['entraineur', 'bureau', 'ca'] }));
 });

@@ -630,3 +630,5 @@ button.tile { border: 1px solid #efe6d3; font: inherit; text-align: left; cursor
   .cv-print .cv-lettre { width: 180mm; box-shadow: none; border-radius: 0; margin: 0 auto; }
 }
 @page { size: A4; margin: 12mm; }
+.r-ca { --c1: #3b4a8c; --c2: #7d8ee0; }
+.choix-role.r-ca { --c1: #3b4a8c; --c2: #7d8ee0; }
