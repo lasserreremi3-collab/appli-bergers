@@ -273,7 +273,7 @@ label.check input { width: 20px; height: 20px; accent-color: var(--bleu-vif); }
 @media (min-width: 960px) {
   .page { padding-left: 270px; }
   .drawer { transform: none; width: 270px; }
-  .voile, .menu-btn { display: none; }
+  .voile, .menu-btn, .top-btn.rond[href="#accueil"] { display: none; }
   .topbar { padding: 12px 24px; }
   main { padding: 24px 28px 60px; }
   .hero { padding: 30px; }
