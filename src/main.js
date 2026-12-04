@@ -409,7 +409,6 @@ async function screenAccueil() {
     if (!s) return;
     if (s.exists()) myPres[e.id] = s.data();
   }));
-  const prochaineSortie = futurs.find((e) => e.type === 'sortie');
   const dans30j = new Date(now.getTime() + 30 * 86400e3);
   const aRepondreL = futurs.slice(0, 12).filter((e) => peutRepondre(e) && (!myPres[e.id] || myPres[e.id].reponse === 'peut') && toDate(e.debut) < dans30j);
   const aRepondre = aRepondreL.length;
@@ -432,6 +431,14 @@ async function screenAccueil() {
   const mesRepReu = {};
   await Promise.all(mesConvocs.slice(0, 6).map(async (r) => { const x = await getDoc(doc(db, 'reunions', r.id, 'reponses', state.user.uid)).catch(() => null); if (x && x.exists()) mesRepReu[r.id] = x.data().vient; }));
   resumes.reunionsParId = Object.fromEntries(toutesReu.map((r) => [r.id, r]));
+  // En-tête : prochaine sortie, prochain entraînement et prochaine réunion, du plus proche au plus lointain.
+  const extDe = (re) => futurs.find((e) => e.externe && re.test(e.agenda || ''));
+  const plusTot = (...l) => l.filter(Boolean).sort((p, q) => toDate(p.debut) - toDate(q.debut))[0];
+  const pSortie = plusTot(futurs.find((e) => e.type === 'sortie'), extDe(/sortie/i));
+  const pEntr = plusTot(futurs.find((e) => e.type === 'entrainement'), extDe(/entra[iî]n/i));
+  const pReu = plusTot(isBureau() ? toutesReu[0] : mesConvocs[0], extDe(/r[ée]union/i));
+  const prochains = [[pSortie, '🚌', 'Prochaine sortie :'], [pEntr, '👟', 'Prochain entraînement :'], [pReu, '📣', 'Prochaine réunion :']]
+    .filter(([e]) => e).map(([e, ico, lib]) => ({ ico, lib, titre: e.titre, d: toDate(e.debut), journee: e.journee })).sort((p, q) => p.d - q.d);
   if (isBureau()) {
     resumes.reunions = toutesReu;
     nbReunions = resumes.reunions.length;
@@ -478,7 +485,7 @@ async function screenAccueil() {
       <div class="hero-txt">
         <p class="hero-date">${esc(now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
         <h2>Bonjour ${prenom} ! <span class="coucou" aria-hidden="true">👋</span></h2>
-        <p>${prochaineSortie ? 'Prochaine sortie : <b>' + esc(prochaineSortie.titre) + '</b>, ' + esc(fmtDate(toDate(prochaineSortie.debut))) + '.' : 'Pas de sortie prévue pour le moment.'}</p>
+        ${prochains.length ? `<ul class="hero-prochains">${prochains.map((x) => `<li><span class="hp-l">${x.ico} ${x.lib}</span> <b>${esc(x.titre)}</b>, ${esc(fmtDate(x.d))}${x.journee ? '' : ' à ' + fmtHeure(x.d)}</li>`).join('')}</ul>` : '<p>Rien de prévu pour le moment.</p>'}
         <div class="hero-roles">${roleBadges(roles()) || (isOwner() ? '<span class="role r-presidente"><i>🔑</i>Administrateur</span>' : '')}</div>
       </div>
       <img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx">
