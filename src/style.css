@@ -983,3 +983,6 @@ img, video, iframe, table { max-width: 100%; }
   .tiles-groupe .tile.mini .tile-txt > span { font-size: 11px; overflow-wrap: normal; hyphens: auto; -webkit-hyphens: auto; }
   .tiles-groupe .tile.mini .tile-next { font-size: 11px; }
 }
+/* Pas de zoom sur téléphone (demande de Rémi) : pas de double-tap zoom, et champs à 16 px pour éviter le zoom automatique d'iPhone */
+html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (max-width: 960px) { input, select, textarea { font-size: 16px !important; } }

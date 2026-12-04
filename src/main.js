@@ -147,6 +147,9 @@ function fermerFenetre() {
   document.body.classList.remove('fenetre-ouverte');
 }
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fermerFenetre(); });
+// Pas de zoom à deux doigts sur iPhone (Safari ignore user-scalable=no).
+['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (ev) => ev.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', (ev) => { if (ev.touches && ev.touches.length > 1) ev.preventDefault(); }, { passive: false });
 window.addEventListener('hashchange', fermerFenetre);
 function resumeEvt(e) {
   const d = toDate(e.debut), fin = toDate(e.fin);
