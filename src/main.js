@@ -148,8 +148,7 @@ const NAV = [
   { id: 'agenda', label: 'Agenda', emoji: '🗓️', couleur: 'rouge' },
   { id: 'entraineur', label: 'Entraîneur', emoji: '🎯', couleur: 'rouge', voir: () => isEntraineur() },
   { id: 'commissions', label: 'Commissions', emoji: '🧩', couleur: 'violet', voir: () => voitCommissions() },
-  { id: 'bureau', label: 'Espace Bureau', emoji: '🗂️', couleur: 'or', voir: () => isBureau() },
-  { id: 'profil', label: 'Mon profil', emoji: '🙂', couleur: 'violet' }
+  { id: 'bureau', label: 'Espace Bureau', emoji: '🗂️', couleur: 'or', voir: () => isBureau() }
 ];
 
 // Confettis aux couleurs du groupe, pour fêter une réponse positive.
@@ -186,7 +185,10 @@ function layout(titre, contenu, { back } = {}) {
         ${items.map((n) => `<a href="#${n.id}" class="${current === '#' + n.id ? 'on' : ''}"><span class="ico c-${n.couleur}" aria-hidden="true">${n.emoji}</span>${n.label}</a>`).join('')}
       </nav>
       <div class="drawer-roles">${roleBadges(roles(), true) || (isOwner() ? '<span class="role r-presidente petit"><i>🔑</i>Administrateur</span>' : '')}</div>
-      <div class="drawer-bas">${isPresidence() ? `<a href="#membres" class="lien-membres ${current === '#membres' ? 'on' : ''}"><span aria-hidden="true">👥</span> Membres</a>` : ''}<button class="lien-deco" data-action="logout">Se déconnecter</button></div>
+      <nav class="menu drawer-bas" aria-label="Mon compte">
+        ${isPresidence() ? `<a href="#membres" class="${current === '#membres' ? 'on' : ''}"><span class="ico c-vert" aria-hidden="true">👥</span>Membres</a>` : ''}
+        <a href="#profil" class="${current === '#profil' ? 'on' : ''}"><span class="ico c-violet" aria-hidden="true">🙂</span>Mon profil</a>
+      </nav>
     </aside>
     <div class="voile" data-action="menu"></div>
     <div class="page">
