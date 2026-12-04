@@ -683,8 +683,8 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .ag-reglages summary { cursor: pointer; }
 
 /* ---------- Entraînements et sorties qui scintillent partout ---------- */
-.brille { position: relative; overflow: hidden; isolation: isolate; }
-.brille::after { content: ""; position: absolute; top: -50%; bottom: -50%; width: 40%; left: -60%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .8), transparent); transform: skewX(-20deg); animation: reflet 3.4s ease-in-out infinite; pointer-events: none; z-index: 1; }
+/* Reflet dessiné dans le fond (pas de calque par-dessus le texte : marche aussi sur Safari / iPhone). */
+.brille { position: relative; background-image: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, .85) 50%, transparent 65%); background-size: 300% 100%; background-repeat: no-repeat; background-position: 150% 0; }
 .brille.t-entrainement, .brille.t-sortie, .brille.t-externe { box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent), 0 0 10px color-mix(in srgb, currentColor 25%, transparent); }
 .pill.brille::before, .date.brille::before { content: "✦"; position: absolute; right: 3px; top: 0; font-size: 8px; color: currentColor; opacity: 0; animation: etincelle 2.6s ease-in-out infinite; pointer-events: none; }
 .points i.brille { animation: pop 1.8s ease-in-out infinite; overflow: visible; }
@@ -716,3 +716,13 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .ev-chip.t-externe.t-sortie, .rdv.t-externe.t-sortie { border-left-color: var(--jaune); }
 .points i.t-externe.t-entrainement { background: var(--vert); }
 .points i.t-externe.t-sortie { background: var(--jaune); }
+/* Couleurs prioritaires (aussi pour les filtres de l'agenda). */
+.t-entrainement, .leg.t-entrainement, .ev-chip.t-entrainement, .rdv.t-entrainement { background-color: var(--vert-clair); color: var(--vert); }
+.t-sortie, .leg.t-sortie, .ev-chip.t-sortie, .rdv.t-sortie { background-color: var(--jaune-clair); color: var(--jaune-txt); }
+.leg.t-evenement { background-color: var(--orange-clair); color: #8a3b0a; }
+.brille.t-entrainement { animation: lueurVert 2.4s ease-in-out infinite, refletFond 3.4s ease-in-out infinite; }
+.brille.t-sortie { animation: lueurJaune 2.4s ease-in-out infinite, refletFond 3.4s ease-in-out infinite; }
+.brille.t-externe:not(.t-entrainement):not(.t-sortie) { animation: refletFond 3.4s ease-in-out infinite; }
+@keyframes refletFond { 0%, 45% { background-position: 150% 0; } 100% { background-position: -50% 0; } }
+.points i.brille { background-image: none; }
+@media (prefers-reduced-motion: reduce) { .brille { animation: none !important; } }

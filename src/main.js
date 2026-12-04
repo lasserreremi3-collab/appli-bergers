@@ -270,7 +270,7 @@ function formExt(e) {
   if (!modif.length) { toast('Aucun autre agenda modifiable'); return; }
   const d = e ? toDate(e.debut) : null, f = e ? toDate(e.fin) : null;
   fenetre(e ? '✏️ Modifier' : '➕ Ajouter dans un agenda', `<form id="form-ext" class="vue-col">
-    <label class="field">Agenda<select name="key" ${e ? 'disabled' : ''}>${modif.map((a) => `<option value="${esc(a.key)}" ${e && e.key === a.key ? 'selected' : ''}>${esc(a.nom)}</option>`).join('')}</select></label>
+    <label class="field">Agenda<select name="key">${isSecretariat() ? '<option value="__principal">📒 Agenda des Bergers (principal)</option>' : ''}${modif.map((a) => `<option value="${esc(a.key)}" ${e && e.key === a.key ? 'selected' : ''}>📅 ${esc(a.nom)}</option>`).join('')}</select>${e ? '<span class="muted">Choisir un autre agenda y déplace ce rendez-vous.</span>' : ''}</label>
     <label class="field">Titre<input name="titre" required maxlength="200" value="${esc(e ? e.titre : '')}"></label>
     <div class="grid3"><label class="field">Date<input name="date" type="date" required value="${d ? isoJour(d) : ''}"></label><label class="field">Début<input name="heure" type="time" value="${d && !e.journee ? isoHeure(d) : ''}"></label><label class="field">Fin<input name="heureFin" type="time" value="${f && !e.journee ? isoHeure(f) : ''}"></label></div>
     <label class="check"><input type="checkbox" name="journee" ${e && e.journee ? 'checked' : ''}> Toute la journée</label>
@@ -284,12 +284,21 @@ function formExt(e) {
     ev.preventDefault();
     const v = Object.fromEntries(new FormData(fo).entries());
     if (!v.titre.trim() || !v.date) { fo.querySelector('.erreur').textContent = 'Indiquez au moins le titre et la date.'; return; }
+    const champs = { titre: v.titre.trim(), lieu: v.lieu.trim(), description: v.description.trim(), date: v.date, heure: v.journee ? '' : v.heure, heureFin: v.journee ? '' : v.heureFin, journee: !!v.journee || !v.heure, status: 'pending', uid: state.user.uid, at: serverTimestamp() };
+    const deplace = e && v.key !== e.key;
     safe(async () => {
-      await addDoc(collection(db, 'agendasOps'), {
-        kind: e ? 'edit' : 'add', key: e ? e.key : v.key, eventId: e ? e.gid : '', titre: v.titre.trim(), lieu: v.lieu.trim(), description: v.description.trim(),
-        date: v.date, heure: v.journee ? '' : v.heure, heureFin: v.journee ? '' : v.heureFin, journee: !!v.journee || !v.heure, status: 'pending', uid: state.user.uid, at: serverTimestamp()
-      });
-      fermerFenetre(); toast('📅 Envoyé : visible dans l’agenda Google d’ici 5 minutes');
+      if (v.key === '__principal') {
+        // Vers l'agenda principal : devient un événement de l'appli (avec présences, mémo…).
+        const debut = new Date(`${v.date}T${champs.heure || '00:00'}`);
+        const fin = champs.heureFin ? new Date(`${v.date}T${champs.heureFin}`) : null;
+        await addDoc(collection(db, 'evenements'), { type: (e && genreExt(e)) || 'evenement', titre: champs.titre, lieu: champs.lieu, description: champs.description, rdv: '', tenue: '', besoinEchasses: 0, besoinSol: 0, taches: [], debut: Timestamp.fromDate(debut), fin: fin ? Timestamp.fromDate(fin) : null, journee: champs.journee, modifieLe: serverTimestamp(), modifiePar: state.profil ? state.profil.nom : '' });
+      } else {
+        await addDoc(collection(db, 'agendasOps'), { ...champs, kind: e && !deplace ? 'edit' : 'add', key: v.key, eventId: e && !deplace ? e.gid : '' });
+      }
+      if (e && (deplace || v.key === '__principal')) await addDoc(collection(db, 'agendasOps'), { kind: 'delete', key: e.key, eventId: e.gid, titre: e.titre, status: 'pending', uid: state.user.uid, at: serverTimestamp() });
+      agendasExt.at = 0;
+      fermerFenetre(); toast(deplace ? '📅 Déplacé : visible dans le bon agenda d’ici 5 minutes' : '📅 Envoyé : visible dans l’agenda Google d’ici 5 minutes');
+      if (v.key === '__principal') render();
     });
   });
 }
@@ -703,8 +712,10 @@ async function screenEditer(id) {
     if (!canAgenda(e.type)) { location.hash = '#evenement/' + id; return; }
   }
   const tachesTxt = (e.taches || []).map((t) => (t.besoin ? `${t.label} (${t.besoin})` : t.label)).join('\n');
+  const agendasModif = (await loadAgendasExt().catch(() => ({ liste: [] }))).liste.filter(peutModifierAgenda);
   layout(id ? 'Modifier' : 'Nouvel événement', `
     <form class="card" id="form-event">
+      ${agendasModif.length ? `<label class="field">Agenda<select name="agenda"><option value="">📒 Agenda des Bergers (principal)</option>${agendasModif.map((a) => `<option value="${esc(a.key)}">📅 ${esc(a.nom)}</option>`).join('')}</select>${id ? '<span class="muted">Choisir un autre agenda y déplace ce rendez-vous.</span>' : ''}</label>` : ''}
       <label class="field">Type<select name="type" required>${Object.entries(TYPES).filter(([k]) => canAgenda(k)).map(([k, l]) => `<option value="${k}" ${e.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field">Titre<input name="titre" required maxlength="120" value="${esc(e.titre)}" placeholder="Ex. Fête du village"></label>
       <div class="grid2">
@@ -740,6 +751,22 @@ async function screenEditer(id) {
       taches, modifieLe: serverTimestamp(), modifiePar: state.profil ? state.profil.nom : state.user.email,
       journee: !!e.journee && /T00:00$/.test(String(f.get('debut')))
     };
+    const versAgenda = String(f.get('agenda') || '');
+    if (versAgenda) {
+      // Vers un autre agenda Google : envoyé à Google par la synchro ; l'événement quitte l'agenda principal.
+      const a = agendasModif.find((x) => x.key === versAgenda);
+      if (id && !confirm(`Déplacer « ${data.titre} » dans l’agenda ${a ? a.nom : ''} ? Les réponses déjà données ici ne suivent pas.`)) return;
+      const d0 = toDate(data.debut), d1 = data.fin ? toDate(data.fin) : null;
+      const infos = [data.rdv ? 'Rendez-vous : ' + data.rdv : '', data.tenue ? 'Tenue : ' + data.tenue : '', data.description].filter(Boolean).join('\n');
+      safe(async () => {
+        await addDoc(collection(db, 'agendasOps'), { kind: 'add', key: versAgenda, eventId: '', titre: data.titre, lieu: data.lieu, description: infos, date: isoJour(d0), heure: data.journee ? '' : isoHeure(d0), heureFin: d1 && !data.journee ? isoHeure(d1) : '', dateFin: d1 ? isoJour(d1) : '', journee: !!data.journee, status: 'pending', uid: state.user.uid, at: serverTimestamp() });
+        if (id) await deleteDoc(doc(db, 'evenements', id));
+        agendasExt.at = 0;
+        toast(`📅 ${id ? 'Déplacé' : 'Ajouté'} dans ${a ? a.nom : 'l’agenda'} : visible d’ici 5 minutes`);
+        location.hash = '#agenda';
+      });
+      return;
+    }
     safe(async () => {
       if (id) await updateDoc(doc(db, 'evenements', id), data);
       else { const r = await addDoc(collection(db, 'evenements'), data); id = r.id; }
