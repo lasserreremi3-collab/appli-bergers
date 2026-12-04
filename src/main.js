@@ -805,7 +805,6 @@ async function screenBureau(param) {
   const saison = `${annee}-${annee + 1}`;
   const payees = membres.filter((m) => cot[m.id] && cot[m.id].saison === saison && cot[m.id].payee).length;
 
-  const fichiers = drive ? drive.items.filter((x) => !estDossier(x)).sort((x, y) => String(y.t).localeCompare(String(x.t))) : [];
   const maj = drive && drive.verifieLe ? toDate(drive.verifieLe) : null;
   layout('Espace Bureau', `
     ${pageHead('Bureau des Bergers', '🗂️', 'Espace Bureau', 'Tous les documents du bureau, rangés comme dans le Drive. Touchez un dossier pour l’ouvrir, un fichier pour le lire.', `<div class="row wrap">${maj ? `<span class="synchro">🔄 Mis à jour le ${esc(maj.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · toutes les 5 min</span>` : ''}<a class="btn secondaire petit" href="https://drive.google.com/drive/folders/${DRIVE_RACINE}" target="_blank" rel="noopener noreferrer">Ouvrir le Drive ↗</a></div>`)}
@@ -816,8 +815,7 @@ async function screenBureau(param) {
       <section class="bloc"><h3 class="bloc-titre">🏛️ Les pôles du Bureau</h3>
       <div class="grille-poles">${POLES_DRIVE.map((p) => `<a class="pole-carte ${p.couleur}" href="#bureau/p-${p.id}"><span class="pole-ico" aria-hidden="true">${p.emoji}</span><span class="grow"><strong>${p.titre}</strong><span class="muted">${p.detail}</span></span><span class="fleche">→</span></a>`).join('')}</div></section>
       <div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>
-      <section class="bloc"><h3 class="bloc-titre">🕑 Derniers documents modifiés</h3>
-      <div class="docs-liste">${fichiers.slice(0, 8).map((it) => ligneDrive(it, drive.chemin(it))).join('') || '<span class="muted">Aucun document.</span>'}</div></section>
+
     </div>` : `<div class="vide">📂 Le Drive du bureau arrive bientôt ici. Il apparaîtra quelques minutes après le partage du dossier avec l’appli.</div>
       <div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>`}
 
