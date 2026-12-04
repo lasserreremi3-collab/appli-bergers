@@ -1674,7 +1674,6 @@ async function screenEntraineur() {
   layout('Entraîneur', `
     ${pageHead('Espace entraîneur', '🎯', 'Mémo des danses', 'Touchez un rendez-vous, ajoutez vos danses, puis touchez les prénoms pour placer les danseurs présents.')}
     ${liste.length ? `<div class="coach-score"><span class="cs-ico" aria-hidden="true">${prets === liste.length ? '🏆' : prets ? '💪' : '🎯'}</span><div class="grow"><b>${prets} mémo${prets > 1 ? 's' : ''} prêt${prets > 1 ? 's' : ''} sur ${liste.length}</b><div class="bar"><div style="width:${Math.round((prets / liste.length) * 100)}%"></div></div></div></div>` : ''}
-    ${hasRole('entraineur') || isSecretariat() ? '<a class="btn petit" href="#editer" style="align-self:flex-start">➕ Nouvel entraînement</a>' : ''}
     <div class="liste">${liste.map((e, idx) => {
       const d = toDate(e.debut), m = memos[e.id], n = (m && m.danses || []).length, [ek, el] = etatMemo(m), c = nbCat[e.id] || {};
       return `<a class="item memo-ligne em-${ek}${idx === 0 ? ' prochain' : ''}" href="#memo/${esc(e.id)}">${idx === 0 ? '<span class="tile-proche">⏰ Le prochain</span>' : ''}<div class="date t-${esc(e.type)}${brille(e)}"${extStyle(e)}><small>${fmtJour(d)}</small><b>${d.getDate()}</b><small>${fmtMois(d)}</small></div>
