@@ -25,7 +25,7 @@ service cloud.firestore {
     function isBureau() {
       return isPresidence() || (isActive() && myRoles().hasAny(['secretaire', 'tresoriere', 'bureau']));
     }
-    function isPresidente() { return isOwner() || hasRole('presidente'); }
+    function isPresidente() { return isPresidence(); } // vice-président : mêmes droits (Rémi, 4 déc.)
     function isSecretariat() { return isPresidence() || hasRole('secretaire'); }
     function isEntraineur() { return isPresidence() || hasRole('entraineur'); }
     function voitTout() { return isBureau() || (isActive() && myRoles().hasAny(['echasses', 'sol', 'entraineur'])); }

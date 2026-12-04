@@ -55,13 +55,14 @@ const isOwner = () => !!state.user && String(state.user.email || '').toLowerCase
 const roles = () => (state.profil && state.profil.roles) || [];
 const hasRole = (r) => roles().includes(r);
 // Droits (demande de Rémi 2026-12-04) :
-//  présidence (présidente, vice-président) voit et fait tout ; seule la présidente change les rôles ;
+//  présidence (présidente, vice-président) voit et fait tout ; vice-président = mêmes droits que la présidente (rôles compris) ;
 //  bureau : voit l'Espace Bureau sans les pôles, sans rien modifier ; secrétariat et trésorerie : idem + leur pôle ;
 //  commissions : chacun voit sa commission ; entraîneur : sa page mémo, pas le bureau ni les commissions ;
 //  danseurs : sorties, entraînements et événements ; membres : seulement les événements.
 const isPresidence = () => isOwner() || hasRole('presidente') || hasRole('vice_president');
 const isBureau = () => isPresidence() || roles().some((r) => BUREAU.includes(r));
-const isPresidente = () => isOwner() || hasRole('presidente');
+// Vice-président : mêmes droits que la présidente (demande de Rémi, 4 déc.), y compris les rôles et les agendas reliés.
+const isPresidente = () => isPresidence();
 const isSecretariat = () => isPresidence() || hasRole('secretaire');
 const isEntraineur = () => isPresidence() || hasRole('entraineur');
 const isDanseur = () => hasRole('echasses') || hasRole('sol');
@@ -1055,12 +1056,13 @@ async function screenDossier(param) {
       ${choixDossier}
     </section>
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a>${poleDe ? ` › <a href="#bureau/p-${poleDe.id}">${poleDe.emoji} ${esc(poleDe.titre)}</a>` : ''}${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
-    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}${pole && pole.id === 'presidence' && isPresidence() ? carteContrats() : ''}
+    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}${pole && pole.id === 'presidence' && isPresidence() ? carteContrats() + carteParticipation() : ''}
     ${id ? `<section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau" class="vue-col">${contenuDossier(drive, id, !!pole)}</div>` : `<div class="vide">📂 Aucun dossier Drive n’est encore relié à ce pôle.${isPresidente() ? ' Choisissez-le juste au-dessus.' : ' La présidente peut le choisir.'}</div>`}
   `, { back: true });
   if (id) brancherRecherche(drive, sousArbre(drive, id));
+  if (pole && pole.id === 'presidence' && isPresidence()) { remplirParticipation(); suivreSheet(); }
   const f = document.getElementById('form-pole');
   if (f) f.addEventListener('submit', (ev) => {
     ev.preventDefault();
@@ -1917,6 +1919,110 @@ function ctZoom() {
   if (z) z.style.zoom = Math.min(1, (w.clientWidth - 2) / 794);
 }
 window.addEventListener('resize', ctZoom);
+// ---------- Présidence : participation de chaque membre (demande de Rémi) ----------
+// Compte les « je viens » des rendez-vous passés de la saison (septembre à août), par type, pour tous les membres actifs.
+const PART_COLS = [['entrainement', '👟', 'Entraînements'], ['sortie', '🚌', 'Sorties'], ['evenement', '🎉', 'Événements'], ['reunion', '🗂️', 'Réunions'], ['autre', '📅', 'Autres agendas']];
+let partSaison = null, partDonnees = null, partMinuteur = null;
+const debutSaison = (d = new Date()) => new Date(d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1, 8, 1);
+const libSaison = (d) => `${d.getFullYear()}-${d.getFullYear() + 1}`;
+function carteParticipation() {
+  return `<section class="bloc part-carte" id="participation"><div class="row between wrap"><h3 class="bloc-titre">📊 Participation des membres</h3><span class="row" style="gap:6px"><button class="btn petit secondaire" type="button" data-action="part-maj" aria-label="Actualiser">↻</button><button class="btn petit secondaire" type="button" data-action="part-csv">⬇️ Fichier tableur</button><button class="btn petit" type="button" data-action="part-extraire">📤 Extraire dans Google Sheets</button></span></div><div id="part-sheet" class="muted"></div><div id="part-corps"><p class="muted">Calcul en cours…</p></div></section>`;
+}
+async function calcParticipation(debut) {
+  const fin = new Date(debut.getFullYear() + 1, 8, 1), now = new Date();
+  const dans = (x) => { const d = toDate(x); return d && d >= debut && d < fin && d <= now; };
+  const [evts, membres, reuSnap] = await Promise.all([loadEvents(), loadMembres().catch(() => []), getDocs(collection(db, 'reunions')).catch(() => ({ docs: [] }))]);
+  const zero = () => Object.fromEntries(PART_COLS.map(([k]) => [k, 0]));
+  const totaux = zero(), par = {};
+  const ligne = (uid, nom) => (par[uid] = par[uid] || { nom: nom || '', ...zero() });
+  membres.forEach((m) => ligne(m.id, m.nom));
+  const passes = evts.filter((e) => dans(e.debut));
+  await Promise.all(passes.map(async (e) => {
+    const c = e.externe ? genreExt(e) || 'autre' : (TYPES[e.type] ? e.type : 'evenement');
+    totaux[c]++;
+    const sn = await getDocs(collection(db, ...evPath(e.id), presColl(e.id))).catch(() => null);
+    if (sn) sn.docs.forEach((d) => { const v = d.data(); if (v.reponse === 'oui') ligne(d.id, v.nom)[c]++; });
+  }));
+  const reus = reuSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => dans(r.debut));
+  await Promise.all(reus.map(async (r) => {
+    totaux.reunion++;
+    const sn = await getDocs(collection(db, 'reunions', r.id, 'reponses')).catch(() => null);
+    if (sn) sn.docs.forEach((d) => { const v = d.data(); if (v.vient) ligne(d.id, v.nom).reunion++; });
+  }));
+  const lignes = Object.entries(par).map(([uid, l]) => ({ uid, ...l, total: PART_COLS.reduce((a, [k]) => a + l[k], 0) }))
+    .filter((l) => l.nom || l.total).sort((a, b) => b.total - a.total || String(a.nom).localeCompare(String(b.nom), 'fr'));
+  const cols = PART_COLS.filter(([k]) => totaux[k] > 0);
+  return { debut, totaux, lignes, cols, maj: new Date() };
+}
+function htmlParticipation(D, imprime) {
+  const max = Math.max(1, ...D.lignes.map((l) => l.total));
+  const nbRdv = D.cols.reduce((a, [k]) => a + D.totaux[k], 0);
+  const resume = D.cols.map(([k, e, t]) => `<span class="part-tot"><b>${D.totaux[k]}</b> ${e} ${t.toLowerCase()}</span>`).join('') || '<span class="muted">Aucun rendez-vous passé pour l’instant.</span>';
+  const podium = D.lignes.filter((l) => l.total > 0).slice(0, 3);
+  return `<p class="muted" style="margin:0">Saison ${libSaison(D.debut)}, rendez-vous passés depuis le 1er septembre ${D.debut.getFullYear()} : ${nbRdv} au total.</p>
+    <div class="part-tots">${resume}</div>
+    ${podium.length ? `<div class="part-podium">${podium.map((l, i) => `<div class="pp pp-${i + 1}"><span>${['🥇', '🥈', '🥉'][i]}</span><b>${esc(l.nom)}</b><small>${l.total} présence${l.total > 1 ? 's' : ''}</small></div>`).join('')}</div>` : ''}
+    <div class="part-table-wrap"><table class="part-table"><thead><tr><th>Membre</th>${D.cols.map(([k, e, t]) => `<th title="${esc(t)}">${e}${imprime ? ' ' + t : ''}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+    ${D.lignes.map((l) => `<tr class="${l.total ? '' : 'part-zero'}"><td>${esc(l.nom || '?')}</td>${D.cols.map(([k]) => `<td>${l[k] ? `${l[k]}<small>/${D.totaux[k]}</small>` : '<span class="muted">·</span>'}</td>`).join('')}<td class="part-total"><span class="part-barre"><i style="width:${Math.round((l.total / max) * 100)}%"></i></span><b>${l.total}</b></td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+async function remplirParticipation(force) {
+  const box = document.getElementById('part-corps');
+  if (!box) return;
+  partSaison = partSaison || debutSaison();
+  const choix = [0, 1, 2].map((k) => new Date(debutSaison().getFullYear() - k, 8, 1));
+  const tete = `<div class="row wrap" style="gap:6px;margin-bottom:6px">${choix.map((d) => `<button type="button" class="chip ${d.getTime() === partSaison.getTime() ? 'on' : ''}" data-action="part-saison" data-y="${d.getFullYear()}">${libSaison(d)}</button>`).join('')}</div>`;
+  if (force || !partDonnees || partDonnees.debut.getTime() !== partSaison.getTime()) {
+    box.innerHTML = tete + '<p class="muted">Calcul en cours…</p>';
+    try { partDonnees = await calcParticipation(partSaison); } catch (e) { box.innerHTML = tete + '<p class="erreur">Calcul impossible pour le moment.</p>'; return; }
+  }
+  const b2 = document.getElementById('part-corps');
+  if (!b2) return;
+  b2.innerHTML = tete + htmlParticipation(partDonnees) + `<p class="muted" style="margin:6px 0 0">Mis à jour à ${fmtHeure(partDonnees.maj)} · se met à jour tout seul toutes les 2 minutes.</p>`;
+  clearTimeout(partMinuteur);
+  partMinuteur = setTimeout(() => { if (document.getElementById('part-corps')) remplirParticipation(true); }, 120e3);
+}
+// Tableau (lignes de cellules) envoyé au Google Sheets ou téléchargé.
+function tableauParticipation(D) {
+  const t = [['Membre', ...D.cols.map(([, , n]) => n), 'Total']];
+  D.lignes.forEach((l) => t.push([l.nom || '?', ...D.cols.map(([k]) => l[k]), l.total]));
+  t.push(['', ...D.cols.map(() => ''), '']);
+  t.push(['Rendez-vous de la saison', ...D.cols.map(([k]) => D.totaux[k]), D.cols.reduce((a, [k]) => a + D.totaux[k], 0)]);
+  return t;
+}
+// Le script Google de la Gmail des Bergers (celui des contrats) remplit l'onglet de la saison dans le Google Sheets « Participation des membres ».
+function extraireParticipation() {
+  const D = partDonnees;
+  if (!D) { toast('Patientez, le calcul est en cours'); return; }
+  safe(async () => {
+    await setDoc(doc(db, 'presidence', 'participation'), { etat: 'demande', saison: libSaison(D.debut), tableau: JSON.stringify(tableauParticipation(D)), demandeLe: serverTimestamp(), par: (state.profil && state.profil.nom) || '' }, { merge: true });
+    toast('📤 Envoyé : le Google Sheets se remplit d’ici 5 minutes');
+    suivreSheet();
+  });
+}
+let partSheetStop = null;
+function suivreSheet() {
+  if (partSheetStop) partSheetStop();
+  partSheetStop = onSnapshot(doc(db, 'presidence', 'participation'), (s) => {
+    const box = document.getElementById('part-sheet');
+    if (!box) { partSheetStop(); partSheetStop = null; return; }
+    const v = s.exists() ? s.data() : null;
+    box.innerHTML = !v ? '' : v.etat === 'demande' ? '⏳ Extraction en cours vers Google Sheets (5 minutes au plus)…'
+      : v.etat === 'erreur' ? `⚠️ Le Google Sheets n’a pas pu être rempli : ${esc(v.erreur || '')}`
+      : v.lien ? `✅ <a href="${esc(v.lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le Google Sheets « Participation des membres »</a>${v.majLe ? ' · rempli le ' + esc(fmtDate(toDate(v.majLe))) + ' à ' + fmtHeure(toDate(v.majLe)) : ''}` : '';
+  }, () => {});
+}
+function telechargerParticipation() {
+  const D = partDonnees;
+  if (!D) { toast('Patientez, le calcul est en cours'); return; }
+  const cel = (x) => { const v = String(x); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const csv = '\ufeff' + tableauParticipation(D).map((l) => l.map(cel).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `Participation des membres ${libSaison(D.debut)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 function carteContrats() {
   return `<a class="treso-carte convoc-carte" href="#contrats"><span class="pole-ico" aria-hidden="true">📝</span><span class="grow"><strong>Contrats et devis</strong><span class="muted">Le contrat ou le devis se remplit, se télécharge en PDF et part dans le Drive</span></span><span class="fleche">→</span></a>`;
 }
@@ -2234,6 +2340,10 @@ const actions = {
     await setDoc(doc(db, 'reunions', el.dataset.id, 'reponses', state.user.uid), { vient: el.dataset.v === '1', nom: state.profil ? state.profil.nom : '' });
     render();
   }),
+  'part-maj': () => remplirParticipation(true),
+  'part-saison': (el) => { partSaison = new Date(Number(el.dataset.y), 8, 1); remplirParticipation(); },
+  'part-extraire': () => extraireParticipation(),
+  'part-csv': () => telechargerParticipation(),
   'cv-drive': (el) => safe(async () => {
     const r = (resumes.reunionsParId || {})[el.dataset.id];
     if (!r || !r.lettre) return;

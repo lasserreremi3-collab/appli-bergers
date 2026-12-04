@@ -767,3 +767,35 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .file-choix { gap: 8px; flex-wrap: wrap; }
 .fiche-print .file { border: 1px solid #999; break-inside: avoid; }
 .fiche-print .file-meneur { color: #000; background: #eee; }
+
+/* Présidence : participation des membres */
+.part-carte { background: #fff; border-radius: var(--rayon); box-shadow: var(--ombre); padding: 14px; }
+.part-tots { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.part-tot { background: var(--bleu-clair); color: var(--bleu); border-radius: 999px; padding: 3px 10px; font-size: 13px; }
+.part-podium { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 10px; }
+.pp { display: flex; flex-direction: column; align-items: center; text-align: center; border-radius: 14px; padding: 8px 6px; background: linear-gradient(160deg, #fff7d6, #fde9a8); }
+.pp-2 { background: linear-gradient(160deg, #f4f6f8, #dde3ea); } .pp-3 { background: linear-gradient(160deg, #fff0e3, #f6d2b0); }
+.pp span { font-size: 24px; } .pp b { font-size: 13.5px; line-height: 1.2; } .pp small { color: var(--gris); font-size: 12px; }
+.part-table-wrap { overflow-x: auto; }
+.part-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.part-table th { text-align: center; font-size: 12.5px; color: var(--gris); padding: 4px 6px; border-bottom: 2px solid var(--bleu-clair); white-space: nowrap; }
+.part-table th:first-child, .part-table td:first-child { text-align: left; }
+.part-table td { text-align: center; padding: 5px 6px; border-bottom: 1px solid #edf3f8; }
+.part-table td small { color: var(--gris); font-size: 10.5px; }
+.part-table tr.part-zero td:first-child { color: var(--gris); }
+.part-total { display: flex; align-items: center; gap: 6px; justify-content: flex-end; min-width: 90px; }
+.part-barre { flex: 1; height: 8px; border-radius: 99px; background: var(--bleu-clair); overflow: hidden; min-width: 40px; }
+.part-barre i { display: block; height: 100%; background: linear-gradient(90deg, var(--bleu-vif), #6cc3e8); border-radius: 99px; }
+@media print {
+  .part-print .part-tots { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .part-print .part-tot { border: 1px solid #9bbcd6; border-radius: 99px; padding: 2px 8px; font-size: 10pt; }
+  .part-print .part-podium { display: flex; gap: 8px; margin: 8px 0; }
+  .part-print .pp { flex: 1; border: 1px solid #ccc; border-radius: 10px; padding: 6px; display: flex; flex-direction: column; align-items: center; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .part-print .part-table { width: 100%; border-collapse: collapse; font-size: 10.5pt; }
+  .part-print .part-table th, .part-print .part-table td { border-bottom: 1px solid #ddd; padding: 3px 5px; text-align: center; }
+  .part-print .part-table th:first-child, .part-print .part-table td:first-child { text-align: left; }
+  .part-print .part-total { display: flex; align-items: center; gap: 6px; }
+  .part-print .part-barre { flex: 1; height: 7px; background: #e2f1fb; border-radius: 99px; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .part-print .part-barre i { display: block; height: 100%; background: #2f86c6; }
+  .part-print tr { break-inside: avoid; }
+}

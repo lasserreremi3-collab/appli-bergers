@@ -54,7 +54,7 @@ test('une personne en attente ne voit rien d’autre que sa fiche', async () => 
 
 test('seule la présidente change les rôles et valide les accès', async () => {
   await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'attente'), { statut: 'actif', roles: ['membre'] }));
-  await assertFails(updateDoc(doc(as('vice'), 'users', 'membre'), { roles: ['presidente'] }));
+  await assertSucceeds(updateDoc(doc(as('vice'), 'users', 'membre'), { roles: ['membre'] })); // vice-président = mêmes droits
   await assertFails(updateDoc(doc(as('tresoriere'), 'users', 'membre'), { roles: ['secretaire'] }));
   await assertFails(updateDoc(doc(as('membre'), 'users', 'membre'), { roles: ['presidente'] }));
   await assertFails(updateDoc(doc(as('presidente'), 'users', 'membre'), { roles: ['roi'] }));
@@ -165,7 +165,7 @@ test('commissions et Drive : bureau et membres d’une commission lisent, l’en
   await assertSucceeds(getDoc(doc(as('bureau'), 'config', 'drive')));
   await assertSucceeds(getDoc(doc(as('commis'), 'config', 'drive')));
   for (const [n, f] of [['coach drive', () => getDoc(doc(as('coach'), 'config', 'drive'))], ['membre drive', () => getDoc(doc(as('membre'), 'config', 'drive'))],
-    ['vice comm', () => updateDoc(doc(as('vice'), 'users', 'membre'), { commissions: ['c2'] })], ['self comm', () => updateDoc(doc(as('membre'), 'users', 'membre'), { commissions: ['c3'] })]]) {
+    ['self comm', () => updateDoc(doc(as('membre'), 'users', 'membre'), { commissions: ['c3'] })]]) {
     try { await assertFails(f()); } catch (e) { throw new Error(n + ' : ' + e.message); }
   }
   await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'membre'), { commissions: ['c1'] }));
@@ -203,10 +203,10 @@ test('autres agendas : chacun ne lit que les agendas de ses rôles ; présidence
   await assertSucceeds(setDoc(doc(as('coach'), 'agendasOps', 'o2'), op('coach', 'ke')));
   await assertFails(setDoc(doc(as('coach'), 'agendasOps', 'o3'), op('coach', 'kb')));
   await assertFails(setDoc(doc(as('danseur'), 'agendasOps', 'o4'), op('danseur', 'ke')));
-  await assertFails(setDoc(doc(as('vice'), 'agendasConf', 'main'), { roles: {} }));
+  await assertSucceeds(setDoc(doc(as('vice'), 'agendasConf', 'main'), { roles: {} }));
   await assertSucceeds(setDoc(doc(as('presidente'), 'agendasConf', 'main'), { roles: {} }));
   await assertFails(getDoc(doc(as('secretaire'), 'agendasConf', 'trouves')));
-  await assertFails(getDoc(doc(as('vice'), 'agendasConf', 'trouves')));
+  await assertSucceeds(getDoc(doc(as('vice'), 'agendasConf', 'trouves')));
 });
 
 test('autres agendas : présence et mémo', async () => {
