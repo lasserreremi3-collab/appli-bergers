@@ -25,6 +25,7 @@ beforeEach(async () => {
     await u('bureau', ['bureau']);
     await u('coach', ['entraineur']);
     await u('musico', ['membre', 'musicien']);
+    await u('papa', ['membre', 'parent']);
     await setDoc(doc(db, 'users', 'commis'), { nom: 'commis', email: 'commis@x.fr', photo: '', statut: 'actif', roles: ['membre'], commissions: ['c1'], creeLe: 1 });
     await setDoc(doc(db, 'evenements', 'e9'), { type: 'evenement', titre: 'Fête', debut: 3 });
     await setDoc(doc(db, 'config', 'drive'), { parts: 1 });
@@ -281,4 +282,15 @@ test('tâches d’organisation : le secrétariat attribue, la personne choisie a
   await assertFails(updateDoc(doc(as('membre'), 'taches', 't3'), { statut: 'a_faire' }));
   await assertSucceeds(updateDoc(doc(as('danseur'), 'taches', 't3'), { gens: [], noms: {}, parSoi: [] }));
   await assertSucceeds(updateDoc(doc(as('membre'), 'taches', 't1'), { gens: ['membre', 'danseur'].slice(0, 1), noms: { membre: 'M' }, parSoi: [] }).catch(() => { throw new Error('ancien format'); }));
+});
+
+test('parents : ils inscrivent leurs enfants (sans compte) aux sorties et entraînements', async () => {
+  const pa = as('papa');
+  await assertSucceeds(getDoc(doc(pa, 'evenements', 'e1')));
+  await assertSucceeds(updateDoc(doc(pa, 'users', 'papa'), { enfants: [{ id: 'k1', prenom: 'Léa', categorie: 'sol' }] }));
+  await assertSucceeds(setDoc(doc(pa, 'evenements', 'e1', 'presences', 'papa__k1'), { reponse: 'oui', categorie: 'sol', nom: 'Léa', parent: 'papa', enfant: true }));
+  await assertFails(setDoc(doc(pa, 'evenements', 'e1', 'presences', 'membre'), { reponse: 'oui' }));
+  await assertFails(setDoc(doc(pa, 'evenements', 'e1', 'presences', 'membre__k1'), { reponse: 'oui' }));
+  await assertFails(setDoc(doc(as('membre'), 'evenements', 'e1', 'presences', 'membre__k1'), { reponse: 'oui' }));
+  await assertFails(getDoc(doc(as('membre'), 'evenements', 'e1')));
 });

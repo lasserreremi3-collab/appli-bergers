@@ -29,13 +29,15 @@ service cloud.firestore {
     function isSecretariat() { return isPresidence() || hasRole('secretaire'); }
     function isEntraineur() { return isPresidence() || hasRole('entraineur'); }
     function voitTout() { return isBureau() || (isActive() && myRoles().hasAny(['echasses', 'sol', 'entraineur'])); }
+    // Parent : répond pour ses enfants (sans compte), sous l'identifiant <uid du parent>__<id de l'enfant>.
+    function pourMoi(uid) { return request.auth.uid == uid || (hasRole('parent') && uid.matches(request.auth.uid + '__[A-Za-z0-9]{1,20}')); }
     function myCommissions() { return hasDoc() ? me().get('commissions', []) : []; }
     function canAgenda(t) {
       return t in ['sortie', 'entrainement', 'evenement'] && (isSecretariat() || (t == 'entrainement' && hasRole('entraineur')));
     }
     function validRoles(rs) {
       return rs is list && rs.size() <= 10
-        && rs.toSet().difference(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau', 'ca', 'entraineur', 'echasses', 'sol', 'musicien', 'membre'].toSet()).size() == 0;
+        && rs.toSet().difference(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau', 'ca', 'entraineur', 'echasses', 'sol', 'musicien', 'parent', 'membre'].toSet()).size() == 0;
     }
     function canTreso() { return isPresidence() || hasRole('tresoriere'); }
     function canPole(p) {
@@ -57,7 +59,8 @@ service cloud.firestore {
           && request.resource.data.statut in ['en_attente', 'actif', 'refuse']
           && (!('commissions' in request.resource.data) || (request.resource.data.commissions is list && request.resource.data.commissions.size() <= 20)))
         || (signedIn() && request.auth.uid == uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nom', 'telephone', 'photo']));
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nom', 'telephone', 'photo', 'enfants'])
+          && (!('enfants' in request.resource.data) || (request.resource.data.enfants is list && request.resource.data.enfants.size() <= 8)));
       allow delete: if isPresidente();
     }
 
@@ -68,7 +71,7 @@ service cloud.firestore {
     }
 
     match /evenements/{eventId} {
-      allow read: if voitTout() || (isActive() && resource.data.type == 'evenement')
+      allow read: if voitTout() || hasRole('parent') || (isActive() && resource.data.type == 'evenement')
         || (isActive() && hasRole('musicien') && resource.data.besoinMusiciens == true);
       allow create: if canAgenda(request.resource.data.type);
       allow update: if canAgenda(request.resource.data.type) && canAgenda(resource.data.type);
@@ -82,7 +85,7 @@ service cloud.firestore {
 
       match /presences/{uid} {
         allow read: if isActive();
-        allow write: if isActive() && request.auth.uid == uid;
+        allow write: if isActive() && pourMoi(uid);
       }
       match /benevoles/{uid} {
         allow read: if isActive();
@@ -126,7 +129,9 @@ service cloud.firestore {
 
     // Autres agendas Google : copiés par le script de synchro ; chacun lisible par les rôles choisis par la présidente.
     function voitAgenda(roles) {
-      return isActive() && (isBureau() || roles.hasAny(['tous', 'membre']) || myRoles().hasAny(roles) || (roles.hasAny(['bureau']) && isBureau()));
+      let mr = myRoles();
+      return isActive() && (isOwner() || mr.hasAny(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau'])
+        || roles.hasAny(['tous', 'membre']) || mr.hasAny(roles) || (mr.hasAny(['parent']) && roles.hasAny(['echasses', 'sol'])));
     }
     match /agendasEvts/{key} {
       allow read: if voitAgenda(resource.data.roles);
@@ -136,7 +141,7 @@ service cloud.firestore {
       function rolesAgenda() { return get(/databases/$(database)/documents/agendasEvts/$(evId.split('__')[0])).data.roles; }
       match /reponses/{uid} {
         allow read: if isActive();
-        allow write: if isActive() && request.auth.uid == uid
+        allow write: if isActive() && pourMoi(uid)
           && (voitAgenda(rolesAgenda()) || (hasRole('musicien') && exists(/databases/$(database)/documents/musiciens/$(evId))));
       }
       match /memo/{m} {

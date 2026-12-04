@@ -34,6 +34,7 @@ export const ROLES = [
   { id: 'echasses', label: 'Danseur échasses', emoji: '🦩' },
   { id: 'sol', label: 'Danseuse au sol', emoji: '💃' },
   { id: 'musicien', label: 'Musicien', emoji: '🎵' },
+  { id: 'parent', label: 'Parent', emoji: '👨‍👧' },
   { id: 'membre', label: 'Membre de l’association', emoji: '💙' }
 ];
 const BUREAU = ['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau'];
@@ -44,7 +45,7 @@ const roleEmoji = (id) => (ROLES.find((r) => r.id === id) || {}).emoji || '⭐';
 const roleBadge = (id, petit) => `<span class="role r-${esc(id)}${petit ? ' petit' : ''}"><i aria-hidden="true">${roleEmoji(id)}</i>${esc(roleLabel(id))}</span>`;
 const roleBadges = (rs, petit) => (rs || []).map((r) => roleBadge(r, petit)).join('');
 // Affichage court (demande de Rémi) : seulement le grade le plus haut, plus le type de danseur (et musicien).
-const ROLES_PRATIQUE = ['echasses', 'sol', 'musicien'];
+const ROLES_PRATIQUE = ['echasses', 'sol', 'musicien', 'parent'];
 const roleBadgesCourts = (rs, petit) => {
   const l = rs || [], pratique = ROLES_PRATIQUE.filter((r) => l.includes(r));
   const grade = ROLES.find((r) => !ROLES_PRATIQUE.includes(r.id) && l.includes(r.id) && !(r.id === 'membre' && pratique.length));
@@ -79,6 +80,22 @@ const mesCommissions = () => (state.profil && state.profil.commissions) || [];
 const voitCommissions = () => isBureau() || mesCommissions().length > 0;
 const canAgenda = (type) => isSecretariat() || (type === 'entrainement' && hasRole('entraineur'));
 const isMusicien = () => hasRole('musicien');
+// Parents (demande de Rémi, 4 déc.) : ils inscrivent leurs enfants mineurs (sans compte) aux événements, entraînements et sorties.
+// Chaque enfant répond dans le même document de présence que les autres, sous l'identifiant <uid du parent>__<id de l'enfant>.
+const isParent = () => hasRole('parent');
+const mesEnfants = () => (isParent() && state.profil && Array.isArray(state.profil.enfants) ? state.profil.enfants : []);
+const cleEnfant = (en) => state.user.uid + '__' + en.id;
+// Zone remplie après l'affichage : une ligne Je viens / Je ne viens pas par enfant.
+const zoneEnfants = (e) => (mesEnfants().length && e && e.id ? `<div class="enfants-zone" data-ev="${esc(e.id)}"></div>` : '');
+async function remplirEnfants() {
+  const zones = [...document.querySelectorAll('.enfants-zone:not([data-ok])')];
+  for (const z of zones) {
+    z.dataset.ok = '1';
+    const id = z.dataset.ev, l = mesEnfants();
+    const reps = await Promise.all(l.map((en) => getDoc(presDoc(id, cleEnfant(en))).then((x) => (x.exists() ? x.data() : null)).catch(() => null)));
+    z.innerHTML = `<div class="enfants-titre">👨‍👧 Mes enfants</div>${l.map((en, i) => `<div class="enfant-ligne"><span class="grow">${en.categorie === 'echasses' ? '🦩' : '💃'} ${esc(en.prenom)}</span>${boutonsPresence(id, reps[i], false, en.id)}</div>`).join('')}`;
+  }
+}
 // Musiciens (demande de Rémi) : ils voient et répondent aux rendez-vous où la présidence a coché « J'ai besoin de musiciens ».
 // Entraînements et sorties : seuls les danseurs (sol ou échasses) répondent, quel que soit leur autre rôle (présidence, bureau, CA…),
 // pour que l'entraîneur puisse les placer dans les danses (demande de Rémi, 4 déc.).
@@ -121,6 +138,7 @@ function fenetre(titre, contenu) {
   f.addEventListener('click', (ev) => { if (ev.target === f) fermerFenetre(); });
   document.body.appendChild(f);
   document.body.classList.add('fenetre-ouverte');
+  remplirEnfants();
 }
 function fermerFenetre() {
   document.querySelectorAll('.fenetre-fond').forEach((x) => x.remove());
@@ -141,14 +159,15 @@ function resumeEvt(e) {
     </div>
     ${e.description ? `<p class="resume-desc">${esc(e.description.length > 280 ? e.description.slice(0, 280) + '…' : e.description)}</p>` : ''}
     ${peutRepondre(e) ? `<span class="muted">Ma présence</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}` : ''}
+    ${zoneEnfants(e)}
     <div class="row wrap"><a class="btn petit" href="#evenement/${esc(e.id)}">Voir la fiche${(e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 ? ' et répondre' : ''} →</a>${canAgenda(e.type) ? `<a class="btn petit secondaire" href="#editer/${esc(e.id)}">✏️ Modifier</a><button class="btn petit danger" data-action="del-event" data-id="${esc(e.id)}">🗑️ Supprimer</button>` : ''}${boutonMusiciens(e)}</div>
   </div>`;
 }
 const memeJourR = (a, b) => a.toDateString() === b.toDateString();
 // Boutons « je viens / je ne viens pas » (plus de « peut-être », demande de Rémi), utilisables partout (accueil, résumé, fiche).
-function boutonsPresence(id, mine, grand) {
+function boutonsPresence(id, mine, grand, enfant) {
   const r = mine && mine.reponse;
-  return `<div class="pres-rapide${grand ? ' grand' : ''}" role="group" aria-label="Ma présence">${[['oui', '✅', 'Je viens'], ['non', '❌', 'Je ne viens pas']].map(([k, ico, l]) => `<button class="pr pr-${k}${r === k ? ' on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${k}" title="${l}" aria-label="${l}" aria-pressed="${r === k}">${ico}${grand ? ' ' + l : ''}</button>`).join('')}</div>`;
+  return `<div class="pres-rapide${grand ? ' grand' : ''}" role="group" aria-label="${enfant ? 'Présence de mon enfant' : 'Ma présence'}">${[['oui', '✅', enfant ? 'Il ou elle vient' : 'Je viens'], ['non', '❌', enfant ? 'Ne vient pas' : 'Je ne viens pas']].map(([k, ico, l]) => `<button class="pr pr-${k}${r === k ? ' on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${k}"${enfant ? ` data-enfant="${esc(enfant)}"` : ''} title="${l}" aria-label="${l}" aria-pressed="${r === k}">${ico}${grand ? ' ' + l : ''}</button>`).join('')}</div>`;
 }
 function listeResume(evts) {
   if (!evts.length) return '<p class="muted">Rien de prévu pour l’instant.</p>';
@@ -229,6 +248,7 @@ function layout(titre, contenu, { back } = {}) {
       <main>${contenu}</main>
     </div>
   </div>`;
+  setTimeout(remplirEnfants);
   document.body.classList.remove('menu-ouvert');
 }
 
@@ -236,7 +256,7 @@ function layout(titre, contenu, { back } = {}) {
 // ---------- Autres agendas Google (copiés toutes les 5 min par scripts/sync-agendas.mjs, dans les deux sens) ----------
 const GROUPES_AGENDA = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['ca', '🏛️ CA'], ['echasses', '🦩 Danseurs échasses'], ['sol', '💃 Danseurs au sol'], ['entraineur', '🎯 Entraîneurs'], ['musicien', '🎵 Musiciens'], ['membre', '💙 Membres']];
 // « Membres » = tous les membres validés, quel que soit leur rôle (bureau, CA, danseurs… sont aussi membres de l'association).
-const voitAgenda = (a) => isBureau() || (a.roles || []).some((r) => r === 'tous' || r === 'membre') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
+const voitAgenda = (a) => isBureau() || (isParent() && (a.roles || []).some((r) => r === 'echasses' || r === 'sol')) || (a.roles || []).some((r) => r === 'tous' || r === 'membre') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
 const peutModifierAgenda = (a) => !!a.modifiable && (isSecretariat() || (hasRole('entraineur') && (a.roles || []).includes('entraineur')));
 let agendasExt = { at: 0, liste: [], evts: [] };
 // Rendez-vous supprimés dans l'appli : cachés tout de suite, le temps que Google confirme (15 min max).
@@ -286,6 +306,7 @@ function resumeExt(e) {
     <div class="kv"><span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>${e.lieu ? `<span>📍 Lieu</span><span>${esc(e.lieu)}</span>` : ''}</div>
     ${e.description ? `<p class="resume-desc">${esc(e.description)}</p>` : ''}
     ${peutRepondre(e) ? `<span class="muted">Ma présence</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}` : ''}
+    ${zoneEnfants(e)}
     ${isBureau() || isEntraineur() ? `<div class="ext-reps muted" data-ext="${esc(e.id)}">Chargement des réponses…</div>` : ''}
     ${e.modifiable ? `<div class="row wrap"><button class="btn petit secondaire" data-action="ext-editer" data-id="${esc(e.id)}">✏️ Modifier</button><button class="btn petit danger" data-action="ext-suppr" data-id="${esc(e.id)}">🗑️ Supprimer</button></div>` : ''}
     ${estProjet(e) ? `<a class="btn petit secondaire" href="#projet/${encodeURIComponent(e.id)}">📋 Tâches de l’organisation</a>` : ''}
@@ -393,7 +414,7 @@ function brancherReglagesAgendas() {
 
 async function loadEventsAppli() {
   // Les membres ne voient que les événements (pas les sorties ni les entraînements).
-  if (!voitTout()) {
+  if (!voitTout() && !isParent()) {
     const snap = await getDocs(query(collection(db, 'evenements'), where('type', '==', 'evenement')));
     const out = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     // Les musiciens voient en plus tous les rendez-vous où l'on a besoin de musiciens.
@@ -516,7 +537,7 @@ async function screenAccueil() {
   const tile = (couleur, emoji, n, label, href) => (href.startsWith('#') ? `<a class="tile" href="${href}">` : `<button class="tile" data-action="resume" data-k="${href}">`) + `<span class="ico c-${couleur}" aria-hidden="true">${emoji}</span><span class="tile-txt"><strong>${esc(n)}</strong><span>${esc(label)}</span></span>${href.startsWith('#') ? '</a>' : '</button>'}`;
   const groupe = [];
   groupe.push(tile('rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', 'repondre'));
-  if (voitTout()) {
+  if (voitTout() || isParent()) {
     groupe.push(tile('bleu', '🚌', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', 'sortie'));
     groupe.push(tile('vert', '👟', nbEntr, 'entraînement' + (nbEntr > 1 ? 's' : '') + ' ce mois-ci', 'entrainement'));
   }
@@ -546,7 +567,7 @@ async function screenAccueil() {
     const mine = myPres[e.id];
     const attente = peutRepondre(e) && !mine;
     const ligne = `<button class="rdv t-${esc(e.type)}${brille(e)}"${extStyle(e)} data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente && !peutRepondre(e) ? '<span class="rdv-a">✋ À répondre</span>' : ''}</button>`;
-    return peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, mine)}</div>` : ligne;
+    return (peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, mine)}</div>` : ligne) + zoneEnfants(e);
   };
   layout('Accueil', `
     <section class="hero">
@@ -697,7 +718,7 @@ async function screenAgenda() {
     <section class="module-tete">
       <span class="surtitre">Module</span>
       <h2>Agenda des Bergers</h2>
-      <p>${voitTout() ? 'Sorties, entraînements et événements du groupe' : 'Les événements de l’association'}. Touchez un rendez-vous pour voir le détail et dire si vous venez.</p>
+      <p>${voitTout() || isParent() ? 'Sorties, entraînements et événements du groupe' : 'Les événements de l’association'}. Touchez un rendez-vous pour voir le détail et dire si vous venez.</p>
       <div class="row wrap">${isSecretariat() || hasRole('entraineur') ? `<a class="btn petit" href="#editer">➕ ${isSecretariat() ? 'Nouvel événement' : 'Nouvel entraînement'}</a>` : ''}${agendasExt.liste.some(peutModifierAgenda) ? '<button class="btn petit secondaire" data-action="ext-ajouter">📅 Ajouter dans un autre agenda</button>' : ''}${gcal}</div>
     </section>
     <section class="cal">
@@ -710,7 +731,7 @@ async function screenAgenda() {
           ${agendaVue !== 'liste' ? '<button class="nav-btn" data-action="cal-nav" data-d="1" aria-label="Suivant">›</button>' : ''}
         </div>
       </div>
-      <div class="legende" ${voitTout() || agendasExt.liste.length ? '' : 'hidden'}>${chips.map(([id, l]) => `<button class="leg ${id !== 'tout' ? 't-' + id : ''} ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}${chipsAgendas}</div>
+      <div class="legende" ${voitTout() || isParent() || agendasExt.liste.length ? '' : 'hidden'}>${chips.map(([id, l]) => `<button class="leg ${id !== 'tout' ? 't-' + id : ''} ${agendaFiltre === id ? 'on' : ''}" data-action="filtre" data-id="${id}">${l}</button>`).join('')}${chipsAgendas}</div>
       ${vue}
     </section>
     ${resumeMois}
@@ -758,6 +779,7 @@ async function screenEvenement(id) {
         ${[['oui', '✅ Présent'], ['non', '❌ Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}">${l}</button>`).join('')}
       </div>${!avecDanseurs && (isBureau() || isEntraineur()) ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
         <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}</div>` : ''}
+    ${mesEnfants().length ? `<div class="card">${zoneEnfants(e)}</div>` : ''}
     ${memo && ((memo.danses || []).length || memo.note) ? `<div class="card memo-vue"><strong class="card-titre">🎯 Programme de l’entraîneur</strong>${memo.note ? `<p style="margin:0;white-space:pre-line">${esc(memo.note)}</p>` : ''}
       ${(memo.danses || []).map((d, i) => `<div class="memo-danse"><b>${i + 1}. ${esc(d.nom)}${d.genre === 'echasses' ? ' · 🦩 Échasses' : d.genre === 'sol' ? ' · 💃 Au sol' : ''}</b>${d.notes ? `<span class="muted">${esc(d.notes)}</span>` : ''}${formationHtml(d, (u) => (pres[u] && pres[u].nom) || (d.noms && d.noms[u]) || '?', (u) => ((pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂')) || ((d.danseurs || []).length ? `<span class="memo-noms">${(d.danseurs || []).map((u) => `<span class="chip-nom">${(pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂'} ${esc((pres[u] && pres[u].nom) || (d.noms && d.noms[u]) || '?')}</span>`).join('')}</span>` : '')}</div>`).join('')}</div>` : ''}
     ${avecDanseurs ? `<div class="card">
@@ -2496,9 +2518,22 @@ function screenProfil() {
       <label class="field">Téléphone<input name="telephone" type="tel" maxlength="20" value="${esc(p.telephone || '')}"></label>
       <button class="btn" type="submit">Enregistrer</button>
     </form>
+    ${isParent() ? `<section class="card"><strong class="card-titre">👨‍👧 Mes enfants</strong>
+      <p class="muted" style="margin:0">Ajoutez vos enfants ici : vous pourrez ensuite répondre pour eux aux événements, entraînements et sorties, et l’entraîneur les verra pour ses danses.</p>
+      ${(p.enfants || []).map((en) => `<div class="enfant-ligne"><span class="grow">${en.categorie === 'echasses' ? '🦩 Échasses' : '💃 Au sol'} · <b>${esc(en.prenom)}</b></span><button class="nav-btn" data-action="enfant-suppr" data-id="${esc(en.id)}" aria-label="Retirer ${esc(en.prenom)}">✕</button></div>`).join('') || '<p class="muted" style="margin:0">Aucun enfant ajouté pour l’instant.</p>'}
+      ${(p.enfants || []).length < 8 ? `<form id="form-enfant" class="vue-col"><div class="grid2"><input class="champ" name="prenom" required maxlength="40" placeholder="Prénom de l’enfant"><select class="champ" name="categorie"><option value="sol">💃 Danse au sol</option><option value="echasses">🦩 Danse sur échasses</option></select></div><button class="btn petit" type="submit">➕ Ajouter mon enfant</button></form>` : ''}
+    </section>` : ''}
     ${carteNotifs(false)}
     <button class="btn danger" data-action="logout">Se déconnecter</button>
   `);
+  const fe = document.getElementById('form-enfant');
+  if (fe) fe.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(fe), prenom = String(fd.get('prenom') || '').trim();
+    if (!prenom) return;
+    const enfants = [...(p.enfants || []), { id: Math.random().toString(36).slice(2, 10), prenom, categorie: fd.get('categorie') === 'echasses' ? 'echasses' : 'sol' }];
+    safe(async () => { await updateDoc(doc(db, 'users', state.user.uid), { enfants }); await loadProfil(); toast(`👧 ${prenom} est ajouté(e)`); render(); });
+  });
   document.getElementById('form-profil').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
@@ -2610,9 +2645,16 @@ const actions = {
     if (!e) { location.hash = '#evenement/' + el.dataset.id; return; }
     fenetre(`${TYPE_EMOJI[e.type] || ''} ${TYPES[e.type] || 'Événement'}`, resumeEvt(e));
   },
+  'enfant-suppr': (el) => { const p = state.profil || {}, en = (p.enfants || []).find((x) => x.id === el.dataset.id); if (en && confirm(`Retirer ${en.prenom} de vos enfants ?`)) safe(async () => { await updateDoc(doc(db, 'users', state.user.uid), { enfants: (p.enfants || []).filter((x) => x.id !== en.id) }); await loadProfil(); render(); }); },
   repondre: (el) => safe(async () => {
     if (el.dataset.rep === 'oui') confettis(el);
     fermerFenetre();
+    const en = el.dataset.enfant && mesEnfants().find((x) => x.id === el.dataset.enfant);
+    if (en) {
+      toast(el.dataset.rep === 'oui' ? `✅ C’est noté, ${en.prenom} vient !` : `❌ Noté : ${en.prenom} ne vient pas`);
+      await setDoc(presDoc(el.dataset.id, cleEnfant(en)), { reponse: el.dataset.rep, categorie: en.categorie === 'echasses' ? 'echasses' : 'sol', nom: en.prenom + ' (enfant de ' + ((state.profil && state.profil.nom) || '') + ')', parent: state.user.uid, enfant: true, le: serverTimestamp() });
+      render(); return;
+    }
     toast(el.dataset.rep === 'oui' ? '✅ C’est noté, vous venez !' : '❌ Noté : vous ne venez pas');
     await setDoc(presDoc(el.dataset.id, state.user.uid), {
       reponse: el.dataset.rep, categorie: dancerCat() || 'membre', nom: state.profil ? state.profil.nom : '', le: serverTimestamp()
