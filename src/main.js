@@ -225,7 +225,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
   const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -1283,11 +1283,12 @@ async function screenBureau(param) {
   if (!isBureau()) { location.hash = '#accueil'; return; }
   if (param) return screenDossier(param);
   baseDrive = '#bureau/';
-  const [drive, reuSnap, cotSnap, membres] = await Promise.all([
+  const [drive, reuSnap, cotSnap, membres, adhInfo] = await Promise.all([
     chargerDrive(),
     getDocs(query(collection(db, 'reunions'), orderBy('debut'))),
     getDocs(collection(db, 'cotisations')),
-    loadMembres()
+    loadMembres(),
+    gereAdh() ? infoAdh() : ''
   ]);
   const now = new Date(Date.now() - 3 * 3600e3);
   const reunions = reuSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => toDate(r.debut) >= now);
@@ -1319,9 +1320,11 @@ async function screenBureau(param) {
       <div class="grille-poles">${POLES_DRIVE.filter((p) => canPole(p.id)).map((p) => `<a class="pole-carte ${p.couleur}" href="#bureau/p-${p.id}"><span class="pole-ico" aria-hidden="true">${p.emoji}</span><span class="grow"><strong>${p.titre}</strong><span class="muted">${p.detail}</span></span><span class="fleche">→</span></a>`).join('')}</div>
       </section>` : ''}
       ${carteCotis(saison, payees, membres.length)}
+      ${gereAdh() ? carteAdh(adhInfo) : ''}
 
     </div>` : `<div class="vide">📂 Le Drive du bureau arrive bientôt ici. Il apparaîtra quelques minutes après le partage du dossier avec l’appli.</div>
-      ${carteCotis(saison, payees, membres.length)}`}
+      ${carteCotis(saison, payees, membres.length)}
+      ${gereAdh() ? carteAdh(adhInfo) : ''}`}
 
     <div class="section-title">📣 Réunions à venir</div>
     ${reunions.map((r) => `<div class="card reunion">
@@ -2528,6 +2531,191 @@ async function screenCotisations() {
   })));
 }
 
+// ---------- Membres du fichier (demande de Rémi) ----------
+// Liste des membres du fichier Google Sheets : ajouter (avec les listes déroulantes du fichier), supprimer, cocher la cotisation.
+// Les demandes partent dans adherentsOps ; la synchro (scripts/sync-adherents.mjs) les écrit dans le fichier toutes les 5 minutes.
+const gereAdh = () => canTreso() || isSecretariat();
+const COMPTE_SERVICE = 'firebase-adminsdk-fbsvc@bergers-du-seignanx.iam.gserviceaccount.com';
+const adh = { conf: null, data: null, ops: [], unsub: [], cle: '', filtre: 'tous', q: '' };
+const adhT = (v) => String(v ?? '').trim();
+const adhPaye = (v) => { const s = adhT(v).toLowerCase(); return !!s && !/^(non|no|n|false|faux|0|0[.,]0+|-|—|✗|❌)$|^non\b|impay|à payer|a payer|attente|relanc/.test(s); };
+const adhCle = (r, cc) => (r || []).map((c, i) => (i === cc ? '' : adhT(c))).join('|').replace(/\|+$/, '');
+function adhParse(d) {
+  if (!d) return null;
+  const j = (s, def) => { try { return JSON.parse(s || ''); } catch { return def; } };
+  const entetes = j(d.entetes, []);
+  const lignes = j(d.lignes, []).map(([row, ...v]) => ({ row, v }));
+  return { ...d, entetes, lignes, options: j(d.options, {}), cases: d.cases || [], colCotis: d.colCotis ?? -1 };
+}
+function adhNomCols(ent) {
+  const n = ent.findIndex((e) => /^nom\b|nom de famille|^nom$/i.test(adhT(e))), p = ent.findIndex((e) => /pr[ée]nom/i.test(adhT(e)));
+  return n >= 0 || p >= 0 ? [p, n].filter((i) => i >= 0) : [0, 1].filter((i) => i < ent.length);
+}
+const adhNom = (l, cols) => cols.map((i) => adhT(l.v[i])).filter(Boolean).join(' ') || '(sans nom)';
+function abonnerAdh() {
+  if (adh.unsub.length) return;
+  const rafraichir = () => {
+    const cle = [!!adh.conf, !!adh.data, adh.data && adh.data.empreinte, adh.data && adh.data.error, adh.conf && adh.conf.lien, adh.ops.map((x) => x.id + x.status).join(',')].join('|');
+    if (cle === adh.cle) return;
+    adh.cle = cle;
+    if (/^#adherents/.test(location.hash) && !document.querySelector('.fenetre-fond')) render();
+  };
+  adh.unsub.push(onSnapshot(doc(db, 'adherents', 'conf'), (d) => { adh.conf = d.exists() ? d.data() : {}; rafraichir(); }, () => { adh.conf = {}; rafraichir(); }));
+  adh.unsub.push(onSnapshot(doc(db, 'adherents', 'fichier'), (d) => { adh.data = d.exists() ? adhParse(d.data()) : { vide: true }; rafraichir(); }, () => { adh.data = { error: 'lecture refusée' }; rafraichir(); }));
+  adh.unsub.push(onSnapshot(query(collection(db, 'adherentsOps'), orderBy('at', 'desc'), limit(40)), (s) => { adh.ops = s.docs.map((d) => ({ id: d.id, ...d.data() })); rafraichir(); }, () => {}));
+}
+window.addEventListener('hashchange', () => {
+  if (!/^#adherents/.test(location.hash) && adh.unsub.length) { adh.unsub.forEach((u) => u()); adh.unsub = []; adh.cle = ''; adh.data = null; adh.conf = null; }
+});
+function carteAdh(info) {
+  return `<a class="treso-carte adh-carte" href="#adherents"><span class="pole-ico" aria-hidden="true">📋</span><span class="grow">${info ? `<b>${esc(info)}</b>` : ''}<strong>Liste des membres (fichier)</strong><span class="muted">ajouter, supprimer, cocher les cotisations</span></span><span class="fleche">→</span></a>`;
+}
+async function infoAdh() {
+  try {
+    const s = await getDoc(doc(db, 'adherents', 'fichier'));
+    if (!s.exists() || s.data().error) return '';
+    const d = adhParse(s.data());
+    const n = d.lignes.length, p = d.colCotis >= 0 ? d.lignes.filter((l) => adhPaye(l.v[d.colCotis])).length : null;
+    return `${n} membre${n > 1 ? 's' : ''}${p != null ? ` · ${p} cotisation${p > 1 ? 's' : ''} payée${p > 1 ? 's' : ''}` : ''}`;
+  } catch { return ''; }
+}
+function adhReglage(conf) {
+  return `<section class="bloc adh-reglage">
+    <h3 class="bloc-titre">🔗 Relier le fichier des membres</h3>
+    <ol class="adh-etapes">
+      <li>Ouvrez le fichier dans Google Drive. S’il est en Excel (.xlsx), faites <b>Fichier › Enregistrer au format Google Sheets</b> et gardez le nouveau fichier.</li>
+      <li>Bouton <b>Partager</b>, ajoutez cette adresse en <b>Éditeur</b> :<br><code class="adh-sa">${COMPTE_SERVICE}</code> <button type="button" class="btn petit secondaire" data-action="adh-copier">📋 Copier</button></li>
+      <li>Collez ici le lien du fichier Google Sheets :</li>
+    </ol>
+    <form id="adh-lien" class="row wrap"><label class="field grow"><input name="lien" type="url" required placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc((conf && conf.lien) || '')}"></label><button class="btn">Enregistrer</button></form>
+    <p class="muted">La liste arrive dans les 5 minutes.</p>
+  </section>`;
+}
+function adhCarteLigne(d, l, cols, attente) {
+  const cc = d.colCotis, op = attente[l.row];
+  const sup = op && op.kind === 'delete';
+  const paye = op && op.kind === 'cotis' ? !!op.payee : cc >= 0 && adhPaye(l.v[cc]);
+  const autres = d.entetes.map((e, i) => [e, adhT(l.v[i]), i]).filter(([e, v, i]) => v && !cols.includes(i) && i !== cc).slice(0, 3);
+  return `<div class="adh-ligne${paye ? ' ok' : ''}${sup ? ' sup' : ''}" data-nom="${esc(adhNom(l, cols).toLowerCase() + ' ' + l.v.join(' ').toLowerCase())}">
+    <button class="adh-qui" data-adh-voir="${l.row}"><span class="avatar">${initiales(adhNom(l, cols))}</span><span class="grow"><b>${esc(adhNom(l, cols))}</b><span class="muted">${esc(autres.map(([, v]) => v).join(' · '))}</span></span></button>
+    ${sup ? '<span class="adh-etat attente">⏳ Suppression…</span>' : `<button class="adh-cotis${paye ? ' on' : ''}" data-adh-cotis="${l.row}" aria-pressed="${paye}">${paye ? '✅ Payée' : '⏳ À payer'}${op && op.kind === 'cotis' ? ' <small>⏳</small>' : ''}</button>`}
+  </div>`;
+}
+async function screenAdherents() {
+  if (!gereAdh()) { location.hash = '#bureau'; return; }
+  abonnerAdh();
+  const conf = adh.conf, d = adh.data;
+  const fil = '<nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a> › Liste des membres</nav>';
+  if (!conf || !d) { layout('Liste des membres', `${fil}<div class="vide">⏳ Chargement…</div>`, { back: true }); return; }
+  const lien = conf.lien || '';
+  const lu = d.at ? new Date(d.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const tete = pageHead('Bureau des Bergers', '📋', 'Liste des membres', 'La liste du fichier Google Sheets. Ce que vous faites ici s’écrit dans le fichier en moins de 5 minutes.',
+    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)} · toutes les 5 min</span>` : ''}${lien ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a><button class="btn secondaire petit" data-action="adh-reglage">⚙️ Lien</button>` : ''}</div>`);
+  const erreursOps = adh.ops.filter((o) => o.status === 'erreur' && o.by === state.user.uid && Date.now() - toDate(o.faitLe || o.at) < 86400e3);
+  if (!lien || !d.entetes) {
+    layout('Liste des membres', `${fil}${tete}${d.error && lien ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}${lien && !d.error ? '<div class="vide">⏳ Le fichier est en cours de lecture (moins de 5 minutes)…</div>' : ''}${adhReglage(conf)}`, { back: true });
+    brancherAdh(d);
+    return;
+  }
+  const cols = adhNomCols(d.entetes), cc = d.colCotis;
+  const attente = {};
+  adh.ops.filter((o) => o.status === 'pending' && o.row).sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach((o) => { attente[o.row] = o; });
+  const ajouts = adh.ops.filter((o) => o.status === 'pending' && o.kind === 'add');
+  const payeL = (l) => (attente[l.row] && attente[l.row].kind === 'cotis' ? !!attente[l.row].payee : cc >= 0 && adhPaye(l.v[cc]));
+  const tri = (l) => [...cols].reverse().map((i) => adhT(l.v[i])).join(' ');
+  const lignes = [...d.lignes].sort((a, b) => tri(a).localeCompare(tri(b), 'fr'));
+  const nb = lignes.filter(payeL).length, tot = lignes.length, pct = tot ? Math.round((nb / tot) * 100) : 0;
+  const filtres = [['tous', `👥 Tous (${tot})`, () => true], ['apayer', `⏳ À payer (${tot - nb})`, (l) => !payeL(l)], ['payees', `✅ Payées (${nb})`, payeL]];
+  const f = filtres.find((x) => x[0] === adh.filtre) || filtres[0];
+  layout('Liste des membres', `${fil}${tete}
+    ${d.error ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}
+    ${erreursOps.map((o) => `<div class="alerte">⚠️ ${o.kind === 'add' ? 'Ajout' : o.kind === 'delete' ? 'Suppression' : 'Cotisation'}${o.nom ? ' de ' + esc(o.nom) : ''} pas faite : ${esc(o.error || '')}</div>`).join('')}
+    <section class="cotis-tete${tot && nb === tot ? ' complet' : ''}"><span class="cotis-anneau grand" style="--p:${pct}"><b>${pct}%</b></span>
+      <div class="grow"><strong>${tot} membre${tot > 1 ? 's' : ''} dans le fichier · ${nb} cotisation${nb > 1 ? 's' : ''} payée${nb > 1 ? 's' : ''}</strong>
+      <span>${cc >= 0 ? `Colonne « ${esc(d.entetes[cc])} »` : `Pas encore de colonne cotisation : « Cotisation ${esc(d.saison || '')} » sera créée au premier coche.`}</span></div></section>
+    <div class="row wrap"><button class="btn" data-action="adh-ajout">➕ Ajouter un membre</button></div>
+    <div class="chips">${filtres.map(([k, l]) => `<button class="leg ${f[0] === k ? 'on' : ''}" data-adh-f="${k}">${l}</button>`).join('')}</div>
+    <label class="field recherche"><input id="adh-cherche" placeholder="🔎 Chercher un membre…" aria-label="Chercher un membre" value="${esc(adh.q)}"></label>
+    ${ajouts.length ? `<div class="adh-liste">${ajouts.map((o) => `<div class="adh-ligne attente"><span class="avatar">➕</span><span class="grow"><b>${esc(o.nom || 'Nouveau membre')}</b><span class="muted">⏳ Ajout dans le fichier (moins de 5 min)</span></span></div>`).join('')}</div>` : ''}
+    <div class="adh-liste" id="adh-liste">${lignes.filter(f[2]).map((l) => adhCarteLigne(d, l, cols, attente)).join('') || '<div class="vide">Personne ici.</div>'}</div>
+  `, { back: true });
+  brancherAdh(d, { cols, attente, payeL });
+}
+function adhChamp(d, i, valeurs) {
+  const e = d.entetes[i] || `Colonne ${i + 1}`, id = 'adh-c' + i;
+  if (i === d.colCotis) return `<label class="adh-case"><input type="checkbox" name="payee"> 💶 ${esc(e)} : payée</label>`;
+  if (d.cases.includes(i)) return `<label class="adh-case"><input type="checkbox" name="c${i}"> ${esc(e)}</label>`;
+  const opts = d.options[i];
+  if (opts && opts.length) return `<label class="field"><span>${esc(e)}</span><select name="c${i}"><option value="">—</option>${opts.map((o) => `<option>${esc(o)}</option>`).join('')}</select></label>`;
+  const date = /naiss|^date|date d/i.test(e);
+  // Sans liste déroulante dans le fichier : on propose les valeurs déjà utilisées quand elles se répètent.
+  const vus = [...new Set(valeurs.map(adhT).filter(Boolean))];
+  const dl = !date && vus.length && vus.length <= 15 && valeurs.filter(Boolean).length > vus.length;
+  const type = date ? 'date' : /mail/i.test(e) ? 'email' : /t[ée]l|portable|mobile/i.test(e) ? 'tel' : 'text';
+  return `<label class="field"><span>${esc(e)}</span><input name="c${i}" type="${type}"${dl ? ` list="${id}"` : ''} maxlength="300">${dl ? `<datalist id="${id}">${vus.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>` : ''}</label>`;
+}
+function brancherAdh(d, x = {}) {
+  document.querySelectorAll('[data-action="adh-copier"]').forEach((b) => b.addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(COMPTE_SERVICE).then(() => toast('📋 Adresse copiée')).catch(() => {}); }));
+  const fl = document.getElementById('adh-lien');
+  if (fl) fl.addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
+    const lien = adhT(new FormData(fl).get('lien'));
+    if (!/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]{20,}/.test(lien)) { toast('Collez le lien d’un fichier Google Sheets (docs.google.com/spreadsheets/d/…)'); return; }
+    await setDoc(doc(db, 'adherents', 'conf'), { lien, par: (state.profil && state.profil.nom) || '', le: serverTimestamp() });
+    fermerFenetre(); toast('🔗 Lien enregistré : la liste arrive dans les 5 minutes');
+  }); });
+  document.querySelectorAll('[data-action="adh-reglage"]').forEach((b) => b.addEventListener('click', () => { fenetre('Fichier des membres', adhReglage(adh.conf)); brancherAdh(d); }));
+  if (!d || !d.entetes || !x.cols) return;
+  const { cols, attente, payeL } = x, cc = d.colCotis;
+  const parRow = Object.fromEntries(d.lignes.map((l) => [l.row, l]));
+  const demander = (o) => addDoc(collection(db, 'adherentsOps'), { ...o, by: state.user.uid, byName: (state.profil && state.profil.nom) || '', at: new Date().toISOString(), status: 'pending' });
+  document.querySelectorAll('[data-adh-f]').forEach((b) => b.addEventListener('click', () => { adh.filtre = b.dataset.adhF; render(); }));
+  const ch = document.getElementById('adh-cherche');
+  const filtrer = () => { const q = ch.value.trim().toLowerCase(); adh.q = ch.value; document.querySelectorAll('#adh-liste .adh-ligne').forEach((l) => { l.hidden = q && !l.dataset.nom.includes(q); }); };
+  ch.addEventListener('input', filtrer); if (adh.q) filtrer();
+  document.querySelectorAll('[data-adh-cotis]').forEach((b) => b.addEventListener('click', () => safe(async () => {
+    const l = parRow[b.dataset.adhCotis], ok = !payeL(l);
+    if (ok) confettis(b);
+    await demander({ kind: 'cotis', row: l.row, expect: adhCle(l.v, cc), payee: ok, nom: adhNom(l, cols).slice(0, 80) });
+    toast(ok ? `✅ Cotisation de ${adhNom(l, cols)} cochée` : `↺ ${adhNom(l, cols)} remis à payer`);
+  })));
+  document.querySelectorAll('[data-adh-voir]').forEach((b) => b.addEventListener('click', () => {
+    const l = parRow[b.dataset.adhVoir], enCours = attente[l.row] && attente[l.row].kind === 'delete';
+    fenetre(adhNom(l, cols), `<div class="kv">${d.entetes.map((e, i) => (adhT(l.v[i]) ? `<span>${esc(e || 'Colonne ' + (i + 1))}</span><span>${esc(l.v[i])}</span>` : '')).join('')}</div>
+      <p class="muted">Ligne ${l.row} du fichier. Pour modifier une case, ouvrez le fichier.</p>
+      <div class="row wrap">${enCours ? '<span class="muted">⏳ Suppression en cours…</span>' : `<button class="btn danger" id="adh-suppr">🗑️ Supprimer du fichier</button>`}</div>`);
+    const s = document.getElementById('adh-suppr');
+    if (s) s.addEventListener('click', () => safe(async () => {
+      if (!confirm(`Supprimer ${adhNom(l, cols)} de la liste ET du fichier ?`)) return;
+      await demander({ kind: 'delete', row: l.row, expect: adhCle(l.v, cc), nom: adhNom(l, cols).slice(0, 80) });
+      fermerFenetre(); toast('🗑️ Suppression demandée : faite dans le fichier en moins de 5 minutes');
+    }));
+  }));
+  document.querySelectorAll('[data-action="adh-ajout"]').forEach((b) => b.addEventListener('click', () => {
+    const n = Math.max(d.entetes.length, 1);
+    const champs = Array.from({ length: n }, (_, i) => i).filter((i) => adhT(d.entetes[i]) || i === cc);
+    fenetre('➕ Ajouter un membre', `<form id="adh-form" class="vue-col" style="gap:10px">${champs.map((i) => adhChamp(d, i, d.lignes.map((l) => l.v[i]))).join('')}
+      <button class="btn">➕ Ajouter au fichier</button><p class="muted">La ligne est ajoutée à la fin du fichier en moins de 5 minutes.</p></form>`);
+    const fm = document.getElementById('adh-form');
+    fm.addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
+      const fd = new FormData(fm), vals = [];
+      for (let i = 0; i < n; i++) {
+        if (i === cc) { vals.push(''); continue; }
+        if (d.cases.includes(i)) { vals.push(fd.get('c' + i) ? 'TRUE' : 'FALSE'); continue; }
+        let v = adhT(fd.get('c' + i));
+        if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { const [a, m, j] = v.split('-'); v = `${j}/${m}/${a}`; }
+        vals.push(v);
+      }
+      if (!vals.some((v) => v && v !== 'FALSE')) { toast('Remplissez au moins une case'); return; }
+      const nom = cols.map((i) => vals[i]).filter(Boolean).join(' ') || vals.find(Boolean);
+      const o = { kind: 'add', vals, nom: String(nom).slice(0, 80) };
+      if (cc >= 0) o.payee = !!fd.get('payee');
+      await demander(o);
+      fermerFenetre(); toast(`➕ ${nom} sera ajouté au fichier en moins de 5 minutes`);
+      if (o.payee) confettis(document.querySelector('[data-action="adh-ajout"]'));
+    }); });
+  }));
+}
+
 // ---------- Notifications sur téléphone (Firebase Cloud Messaging, gratuit) ----------
 // Le téléphone s'inscrit ici ; la synchro (scripts/notifier.mjs) envoie une notification à chaque nouveau rendez-vous.
 const notifPossible = () => 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
@@ -2847,7 +3035,7 @@ async function render() {
   try {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), evenements: screenEvenements, projet: () => screenProjet(param), editer: () => screenEditer(param),
-      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, tresorerie: screenTresorerie, profil: screenProfil,
+      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, tresorerie: screenTresorerie, profil: screenProfil,
       entraineur: screenEntraineur, convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };
     if (seq !== renderSeq) return;

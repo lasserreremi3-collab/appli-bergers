@@ -1,7 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, addDoc, getDocs, query, where } from 'firebase/firestore';
 
 const rules = readFileSync('firestore.rules', 'utf8');
 const OWNER = (rules.match(/ownerEmail\(\) \{ return '([^']+)'/) || [])[1];
@@ -294,4 +294,22 @@ test('parents : ils inscrivent leurs enfants (sans compte) aux sorties et entra�
   await assertFails(setDoc(doc(pa, 'evenements', 'e1', 'presences', 'membre__k1'), { reponse: 'oui' }));
   await assertFails(setDoc(doc(as('membre'), 'evenements', 'e1', 'presences', 'membre__k1'), { reponse: 'oui' }));
   await assertFails(getDoc(doc(as('membre'), 'evenements', 'e1')));
+});
+
+test('membres du fichier : présidence, secrétariat et trésorerie seulement', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'adherents', 'fichier'), { lignes: '[]' }); });
+  await assertSucceeds(getDoc(doc(as('secretaire'), 'adherents', 'fichier')));
+  await assertSucceeds(getDoc(doc(as('tresoriere'), 'adherents', 'fichier')));
+  await assertFails(getDoc(doc(as('bureau'), 'adherents', 'fichier')));
+  await assertFails(getDoc(doc(as('danseur'), 'adherents', 'fichier')));
+  await assertFails(setDoc(doc(as('secretaire'), 'adherents', 'fichier'), { lignes: '[1]' }));
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'adherents', 'conf'), { lien: 'https://docs.google.com/spreadsheets/d/x/edit', par: 'S' }));
+  await assertFails(setDoc(doc(as('bureau'), 'adherents', 'conf'), { lien: 'x' }));
+  const op = (uid, extra) => addDoc(collection(as(uid), 'adherentsOps'), { kind: 'cotis', row: 3, expect: 'a|b', payee: true, by: uid, at: 'x', status: 'pending', ...extra });
+  await assertSucceeds(op('tresoriere'));
+  await assertSucceeds(op('secretaire', { kind: 'add', vals: ['a', 'b'] }));
+  await assertFails(op('bureau'));
+  await assertFails(op('secretaire', { status: 'ok' }));
+  await assertFails(op('secretaire', { by: 'autre' }));
+  await assertFails(op('secretaire', { kind: 'vider' }));
 });

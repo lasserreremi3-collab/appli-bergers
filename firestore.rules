@@ -127,6 +127,27 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Membres du fichier Google Sheets (demande de Rémi) : présidence, secrétariat et trésorerie.
+    // « fichier » est écrit par la synchro ; « conf » garde le lien collé dans l'appli.
+    function gereAdh() { return canTreso() || isSecretariat(); }
+    match /adherents/{id} {
+      allow read: if gereAdh();
+      allow write: if id == 'conf' && gereAdh()
+        && request.resource.data.keys().hasOnly(['lien', 'par', 'le'])
+        && request.resource.data.lien is string && request.resource.data.lien.size() <= 400;
+    }
+    match /adherentsOps/{id} {
+      allow read: if gereAdh();
+      allow create: if gereAdh()
+        && request.resource.data.keys().hasOnly(['kind', 'row', 'expect', 'vals', 'payee', 'nom', 'by', 'byName', 'at', 'status'])
+        && request.resource.data.kind in ['add', 'delete', 'cotis']
+        && request.resource.data.status == 'pending'
+        && request.resource.data.by == request.auth.uid
+        && (!('vals' in request.resource.data) || (request.resource.data.vals is list && request.resource.data.vals.size() <= 52))
+        && (!('expect' in request.resource.data) || (request.resource.data.expect is string && request.resource.data.expect.size() <= 3000));
+      allow update, delete: if false;
+    }
+
     // Autres agendas Google : copiés par le script de synchro ; chacun lisible par les rôles choisis par la présidente.
     function voitAgenda(roles) {
       let mr = myRoles();

@@ -1055,3 +1055,23 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adju
 .cotis-ligne.ok { border-color: #b9e4cb; background: #f6fcf8; }
 .cotis-ligne.ok .cotis-etat { background: var(--vert-clair); color: #145c3c; }
 @media (max-width: 400px) { .cotis-carte .btn { display: none; } .cotis-carte strong { font-size: 18px; } }
+
+/* Liste des membres du fichier (Google Sheets) */
+.adh-liste { display: flex; flex-direction: column; gap: 8px; }
+.adh-ligne { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 16px; border: 2px solid #f1e3bf; background: #fff; }
+.adh-ligne.ok { border-color: #b9e4cb; background: #f6fcf8; }
+.adh-ligne.sup { opacity: .55; text-decoration: line-through; }
+.adh-ligne.attente { border-style: dashed; }
+.adh-ligne .avatar { width: 40px; height: 40px; flex-shrink: 0; }
+.adh-ligne > .grow, .adh-qui .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.adh-qui { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; color: inherit; }
+.adh-qui b, .adh-qui .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adh-cotis { font: inherit; font-weight: 900; font-size: 13px; padding: 9px 12px; border-radius: 999px; border: 0; background: #ffe6d4; color: #a24e00; white-space: nowrap; cursor: pointer; min-height: 40px; }
+.adh-cotis.on { background: var(--vert-clair); color: #145c3c; }
+.adh-cotis:active { transform: scale(.95); }
+.adh-etat.attente { font-size: 12px; font-weight: 800; color: #8a6d1f; white-space: nowrap; }
+.adh-case { display: flex; align-items: center; gap: 10px; font-weight: 700; padding: 6px 0; }
+.adh-case input { width: 22px; height: 22px; }
+.adh-etapes { margin: 0 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
+.adh-sa { display: inline-block; word-break: break-all; background: #eef4fb; padding: 3px 6px; border-radius: 8px; font-size: 12px; margin: 4px 0; }
+@media (max-width: 380px) { .adh-ligne .avatar { display: none; } .adh-cotis { padding: 8px 9px; font-size: 12px; } }
