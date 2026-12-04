@@ -327,7 +327,7 @@ async function screenAgenda() {
   if (isBureau()) {
     const cfg = await getDoc(doc(db, 'config', 'agenda')).catch(() => null);
     const derniere = cfg && cfg.exists() ? toDate(cfg.data().derniereSynchro) : null;
-    gcal = `<span class="synchro">🔄 Synchronisé avec l’agenda Google toutes les 30 min${derniere ? ' · dernière synchro ' + derniere.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>`;
+    gcal = `<span class="synchro">🔄 Synchronisé avec l’agenda Google toutes les 5 min${derniere ? ' · dernière synchro ' + derniere.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>`;
   }
 
   let vue = '';
@@ -487,7 +487,7 @@ async function screenEditer(id) {
     safe(async () => {
       if (id) await updateDoc(doc(db, 'evenements', id), data);
       else { const r = await addDoc(collection(db, 'evenements'), data); id = r.id; }
-      toast('✅ Enregistré ! Il arrivera dans l’agenda Google d’ici 30 minutes');
+      toast('✅ Enregistré ! Il arrivera dans l’agenda Google d’ici quelques minutes');
       location.hash = '#evenement/' + id;
     });
   });

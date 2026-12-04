@@ -2,8 +2,12 @@ name: Synchro agenda Google
 
 on:
   schedule:
-    - cron: '7,37 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
 
 concurrency:
   group: sync-agenda
@@ -29,3 +33,13 @@ jobs:
           printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
           node scripts/sync-agenda.mjs
+      # GitHub met en pause les tâches planifiées d'un dépôt public sans activité pendant 60 jours :
+      # on la réactive une fois par jour pour qu'elle tourne pour toujours.
+      - name: Garder la synchro active
+        if: github.event_name == 'schedule' && github.event.schedule == '*/5 * * * *'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%H%M)" \< "0005" ]; then
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/sync-agenda.yml/enable"
+          fi

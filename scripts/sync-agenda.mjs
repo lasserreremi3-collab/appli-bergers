@@ -1,5 +1,5 @@
 // Synchronisation automatique entre l'appli (Firestore) et l'agenda Google des Bergers.
-// Lancée toutes les 30 minutes par GitHub Actions (.github/workflows/sync-agenda.yml), gratuitement.
+// Lancée toutes les 5 minutes par GitHub Actions (.github/workflows/sync-agenda.yml), gratuitement.
 // Le compte de service Firebase doit avoir le droit « Apporter des modifications aux événements »
 // sur l'agenda Google des Bergers.
 import { initializeApp } from 'firebase-admin/app';
