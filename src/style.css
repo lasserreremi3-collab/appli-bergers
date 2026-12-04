@@ -957,3 +957,5 @@ img, video, iframe, table { max-width: 100%; }
 @keyframes anneau-tourne { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .logo-anneau::before { animation: none; } }
 @keyframes bbr-defile { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
+.hero-anneau { margin-left: auto; z-index: 1; padding: 5px; animation: flotte 4s ease-in-out infinite; }
+.hero-anneau .hero-logo { margin-left: 0; box-shadow: none; animation: none; }

@@ -584,7 +584,7 @@ async function screenAccueil() {
         ${messageSaison()}
         <div class="hero-roles">${roleBadgesCourts(roles()) || (isOwner() ? '<span class="role r-presidente"><i>🔑</i>Administrateur</span>' : '')}</div>
       </div>
-      <img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx">
+      <span class="logo-anneau hero-anneau r-${esc(roleFort())}"><img class="hero-logo" src="/logo.png" alt="Logo des Bergers du Seignanx"></span>
     </section>
     ${state.profil && state.profil.statut === 'actif' ? carteNotifs(true) : ''}
     ${isPresidence() ? '<button class="raccourci-unique" data-action="ajout-rapide"><span aria-hidden="true">➕</span> J’ajoute un entraînement, un événement ou une réunion</button>' : ''}
