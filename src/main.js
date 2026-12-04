@@ -221,7 +221,7 @@ function layout(titre, contenu, { back } = {}) {
     <div class="page">
       <header class="topbar">
         ${back ? '<button class="top-btn" data-action="back" aria-label="Retour">‹ Retour</button>' : '<button class="top-btn menu-btn" data-action="menu" aria-label="Ouvrir le menu">☰ Menu</button>'}
-        <a class="top-btn rond" href="#accueil" aria-label="Accueil">🏠</a>
+        ${(location.hash || '#accueil').split('/')[0] === '#accueil' ? '' : '<a class="top-btn rond" href="#accueil" aria-label="Accueil">🏠</a>'}
         <strong class="titre">${esc(titre)}</strong>
         <a class="avatar top-avatar" href="#profil" aria-label="Mon profil">${avatar}</a>
       </header>
