@@ -68,6 +68,47 @@ const fmtHeure = (d) => (d ? d.toLocaleTimeString('fr-FR', { hour: '2-digit', mi
 const toInputDT = (d) => { if (!d) return ''; const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 const app$ = document.getElementById('app');
 
+// ---------- Fenêtre de résumé ----------
+const resumes = { evts: {}, listes: {}, reunions: [] };
+function fenetre(titre, contenu) {
+  fermerFenetre();
+  const f = document.createElement('div');
+  f.className = 'fenetre-fond';
+  f.innerHTML = `<div class="fenetre" role="dialog" aria-modal="true" aria-label="${esc(titre)}"><div class="fenetre-tete"><strong>${esc(titre)}</strong><button class="fenetre-x" data-action="fermer" aria-label="Fermer">✕</button></div><div class="fenetre-corps">${contenu}</div></div>`;
+  f.addEventListener('click', (ev) => { if (ev.target === f) fermerFenetre(); });
+  document.body.appendChild(f);
+  document.body.classList.add('fenetre-ouverte');
+}
+function fermerFenetre() {
+  document.querySelectorAll('.fenetre-fond').forEach((x) => x.remove());
+  document.body.classList.remove('fenetre-ouverte');
+}
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fermerFenetre(); });
+window.addEventListener('hashchange', fermerFenetre);
+function resumeEvt(e) {
+  const d = toDate(e.debut), fin = toDate(e.fin);
+  return `<div class="resume">
+    <span class="row" style="gap:6px"><span class="pill t-${esc(e.type)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${compteRebours(d)}</span>
+    <h3>${esc(e.titre)}</h3>
+    <div class="kv">
+      <span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>
+      ${e.lieu ? `<span>📍 Lieu</span><span>${esc(e.lieu)}</span>` : ''}
+      ${e.rdv ? `<span>⏰ Rendez-vous</span><span>${esc(e.rdv)}</span>` : ''}
+      ${e.tenue ? `<span>👗 Tenue</span><span>${esc(e.tenue)}</span>` : ''}
+    </div>
+    ${e.description ? `<p class="resume-desc">${esc(e.description.length > 280 ? e.description.slice(0, 280) + '…' : e.description)}</p>` : ''}
+    <a class="btn petit" href="#evenement/${esc(e.id)}">Voir la fiche${(e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 ? ' et répondre' : ''} →</a>
+  </div>`;
+}
+const memeJourR = (a, b) => a.toDateString() === b.toDateString();
+function listeResume(evts) {
+  if (!evts.length) return '<p class="muted">Rien de prévu pour l’instant.</p>';
+  return `<div class="resume-liste">${evts.slice(0, 30).map((e) => {
+    const d = toDate(e.debut);
+    return `<button class="rdv t-${esc(e.type)}" data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-d"><b>${d.getDate()}</b> ${esc(fmtMois(d))}</span><span class="rdv-t">${esc(e.titre)}</span><span class="rdv-h">${e.journee ? '' : fmtHeure(d)}</span></button>`;
+  }).join('')}</div>`;
+}
+
 function toast(msg) {
   const t = document.createElement('div');
   t.className = 'toast';
@@ -226,20 +267,28 @@ async function screenAccueil() {
   const nbEntr = futurs.filter((e) => e.type === 'entrainement' && toDate(e.debut) < new Date(now.getTime() + 30 * 86400e3)).length;
   const nbEvt = futurs.filter((e) => e.type === 'evenement').length;
   let nbReunions = null, nbDemandes = null;
+  resumes.evts = Object.fromEntries(futurs.map((e) => [e.id, e]));
+  resumes.listes = {
+    sortie: futurs.filter((e) => e.type === 'sortie'),
+    entrainement: futurs.filter((e) => e.type === 'entrainement' && toDate(e.debut) < new Date(now.getTime() + 30 * 86400e3)),
+    evenement: futurs.filter((e) => e.type === 'evenement'),
+    repondre: dancerCat() ? futurs.filter((e) => (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 && !myPres[e.id]) : []
+  };
   if (isBureau()) {
     const r = await getDocs(query(collection(db, 'reunions'), orderBy('debut')));
-    nbReunions = r.docs.filter((x) => toDate(x.data().debut) >= now).length;
+    resumes.reunions = r.docs.map((x) => ({ id: x.id, ...x.data() })).filter((x) => toDate(x.debut) >= now);
+    nbReunions = resumes.reunions.length;
   }
   if (isPresidente()) nbDemandes = (await getDocs(query(collection(db, 'users'), where('statut', '==', 'en_attente')))).size;
   const extra = nbDemandes ? `<a class="alerte" href="#membres">🙋 ${nbDemandes} demande${nbDemandes > 1 ? 's' : ''} d'accès en attente de validation →</a>` : '';
-  const tile = (couleur, emoji, n, label, href) => `<a class="tile" href="${href}"><span class="ico c-${couleur}" aria-hidden="true">${emoji}</span><span class="tile-txt"><strong>${esc(n)}</strong><span>${esc(label)}</span></span></a>`;
+  const tile = (couleur, emoji, n, label, href) => (href.startsWith('#') ? `<a class="tile" href="${href}">` : `<button class="tile" data-action="resume" data-k="${href}">`) + `<span class="ico c-${couleur}" aria-hidden="true">${emoji}</span><span class="tile-txt"><strong>${esc(n)}</strong><span>${esc(label)}</span></span>${href.startsWith('#') ? '</a>' : '</button>'}`;
   const groupe = [];
-  if (aRepondre !== null) groupe.push(tile('rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', '#agenda'));
-  groupe.push(tile('bleu', '🚌', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', '#agenda'));
-  groupe.push(tile('vert', '👟', nbEntr, 'entraînement' + (nbEntr > 1 ? 's' : '') + ' ce mois-ci', '#agenda'));
-  groupe.push(tile('or', '🎉', nbEvt, 'événement' + (nbEvt > 1 ? 's' : '') + ' à venir', '#agenda'));
+  if (aRepondre !== null) groupe.push(tile('rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', 'repondre'));
+  groupe.push(tile('bleu', '🚌', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', 'sortie'));
+  groupe.push(tile('vert', '👟', nbEntr, 'entraînement' + (nbEntr > 1 ? 's' : '') + ' ce mois-ci', 'entrainement'));
+  groupe.push(tile('or', '🎉', nbEvt, 'événement' + (nbEvt > 1 ? 's' : '') + ' à venir', 'evenement'));
   const bureau = [];
-  if (nbReunions !== null) bureau.push(tile('violet', '📣', nbReunions, 'réunion' + (nbReunions > 1 ? 's' : '') + ' à venir', '#bureau'));
+  if (nbReunions !== null) bureau.push(tile('violet', '📣', nbReunions, 'réunion' + (nbReunions > 1 ? 's' : '') + ' à venir', 'reunions'));
   if (nbDemandes !== null) bureau.push(tile(nbDemandes ? 'rouge' : 'vert', '🙋', nbDemandes, 'demande' + (nbDemandes > 1 ? 's' : '') + ' d’accès', '#membres'));
   if (isBureau()) bureau.push(tile('or', '🗂️', 'Drive', 'documents du bureau', '#bureau'));
   const finSemaine = new Date(debutJour(now).getTime() + 7 * 86400e3);
@@ -259,7 +308,7 @@ async function screenAccueil() {
   const ligneRdv = (e) => {
     const mine = myPres[e.id];
     const attente = dancerCat() && (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 && !mine;
-    return `<button class="rdv t-${esc(e.type)}" data-action="open-event" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente ? '<span class="rdv-a">✋ À répondre</span>' : mine && mine.reponse === 'oui' ? '<span class="rdv-ok">✅</span>' : ''}</button>`;
+    return `<button class="rdv t-${esc(e.type)}" data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente ? '<span class="rdv-a">✋ À répondre</span>' : mine && mine.reponse === 'oui' ? '<span class="rdv-ok">✅</span>' : ''}</button>`;
   };
   layout('Accueil', `
     <section class="hero">
@@ -611,12 +660,14 @@ function ligneDrive(it, chemin) {
   if (estDossier(it)) {
     return `<a class="item drive-item" href="#bureau/${esc(it.c || it.i)}"><span class="ico c-bleu" aria-hidden="true">📁</span><div class="grow"><div class="ellipsis"><b>${esc(it.n)}</b></div>${chemin ? `<div class="muted ellipsis">📁 ${esc(chemin)}</div>` : ''}</div><span class="fleche">→</span></a>`;
   }
-  return `<a class="item drive-item" href="${safeUrl(it.l)}" target="_blank" rel="noopener noreferrer"><span class="ico c-or" aria-hidden="true">${iconeFichier(it.m)}</span><div class="grow"><div class="ellipsis"><b>${esc(it.n)}</b></div><div class="muted ellipsis">modifié le ${esc(quand(it.t))}${it.u ? ' · par ' + esc(it.u) : ''}${chemin ? ' · 📁 ' + esc(chemin) : ''}</div></div><span class="fleche">↗</span></a>`;
+  return `<a class="item drive-item" href="https://drive.google.com/open?id=${encodeURIComponent(it.i)}" target="_blank" rel="noopener noreferrer"><span class="ico c-or" aria-hidden="true">${iconeFichier(it.m)}</span><div class="grow"><div class="ellipsis"><b>${esc(it.n)}</b></div><div class="muted ellipsis">modifié le ${esc(quand(it.t))}${it.u ? ' · par ' + esc(it.u) : ''}${chemin ? ' · 📁 ' + esc(chemin) : ''}</div></div><span class="fleche">↗</span></a>`;
 }
 async function chargerDrive() {
   const s = await getDoc(doc(db, 'config', 'drive')).catch(() => null);
-  if (!s || !s.exists() || !s.data().items) return null;
-  const d = s.data();
+  if (!s || !s.exists() || !s.data().parts) return null;
+  const d = { ...s.data(), items: [] };
+  const parts = await Promise.all(Array.from({ length: d.parts }, (_, k) => getDoc(doc(db, 'config', 'drive-' + (k + 1)))));
+  parts.forEach((x) => { if (x.exists()) d.items.push(...(x.data().items || [])); });
   const parId = new Map(d.items.map((x) => [x.i, x]));
   const enfants = (id) => d.items.filter((x) => x.p === id);
   const chemin = (it) => { const n = []; let p = parId.get(it.p); let k = 0; while (p && k++ < 8) { n.unshift(p.n); p = parId.get(p.p); } return n.join(' › '); };
@@ -808,6 +859,22 @@ const actions = {
   jour: (el) => { agendaJour = new Date(Number(el.dataset.jour)); render(); },
   passes: () => { agendaPasses = !agendaPasses; render(); },
   menu: () => document.body.classList.toggle('menu-ouvert'),
+  fermer: () => fermerFenetre(),
+  resume: (el) => {
+    const k = el.dataset.k;
+    const titres = { sortie: '🚌 Sorties à venir', entrainement: '👟 Entraînements ce mois-ci', evenement: '🎉 Événements à venir', repondre: '✋ Présences à confirmer', reunions: '📣 Réunions à venir' };
+    if (k === 'reunions') {
+      const l = resumes.reunions;
+      fenetre(titres[k], l.length ? `<div class="resume-liste">${l.map((r) => { const d = toDate(r.debut); return `<div class="rdv t-reunion"><span class="rdv-d"><b>${d.getDate()}</b> ${esc(fmtMois(d))}</span><span class="rdv-t">${esc(r.titre)}${r.lieu ? `<small class="muted"> · ${esc(r.lieu)}</small>` : ''}</span><span class="rdv-h">${fmtHeure(d)}</span></div>`; }).join('')}</div><a class="btn petit secondaire" href="#bureau">Répondre dans l’Espace Bureau →</a>` : '<p class="muted">Aucune réunion prévue.</p>');
+      return;
+    }
+    fenetre(titres[k] || 'Résumé', listeResume(resumes.listes[k] || []));
+  },
+  'resume-evt': (el) => {
+    const e = resumes.evts[el.dataset.id];
+    if (!e) { location.hash = '#evenement/' + el.dataset.id; return; }
+    fenetre(`${TYPE_EMOJI[e.type] || ''} ${TYPES[e.type] || 'Événement'}`, resumeEvt(e));
+  },
   repondre: (el) => safe(async () => {
     if (el.dataset.rep === 'oui') confettis(el);
     await setDoc(doc(db, 'evenements', el.dataset.id, 'presences', state.user.uid), {

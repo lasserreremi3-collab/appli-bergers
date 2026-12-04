@@ -29,7 +29,9 @@ test('copie l’arborescence du Drive', async () => {
   let r = await synchroniserDrive();
   assert.equal(r.nb, 5); assert.equal(r.change, true);
   const d = (await db.collection('config').doc('drive').get()).data();
-  assert.equal(d.items.find((x) => x.i === 'f1').p, 'd1');
+  assert.equal(d.parts, 1);
+  const items = (await db.collection('config').doc('drive-1').get()).data().items;
+  assert.equal(items.find((x) => x.i === 'f1').p, 'd1');
   r = await synchroniserDrive();
   assert.equal(r.change, false, 'pas de réécriture si rien ne change');
   server.close();
