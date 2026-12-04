@@ -871,17 +871,15 @@ async function screenBureau(param) {
   const interdits = new Set(POLES_DRIVE.filter((p) => !canPole(p.id) && liensPoles[p.id]).map((p) => liensPoles[p.id]));
   const exclus = new Set();
   if (drive) interdits.forEach((idp) => { exclus.add(idp); sousArbre(drive, idp).forEach((x) => { exclus.add(x.i); if (x.c) exclus.add(x.c); }); });
-  const dejaPoles = new Set(Object.values(liensPoles));
-  const autresDossiers = drive ? drive.items.filter((x) => x.p === DRIVE_RACINE && estDossier(x) && !dejaPoles.has(x.c || x.i) && !exclus.has(x.i)) : [];
   layout('Espace Bureau', `
     ${pageHead('Bureau des Bergers', '🗂️', 'Espace Bureau', (isPresidence() ? '' : 'En lecture seule. ') + 'Les documents du bureau, rangés comme dans le Drive. Touchez un dossier pour l’ouvrir, un fichier pour le lire.', `<div class="row wrap">${maj ? `<span class="synchro">🔄 Mis à jour le ${esc(maj.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · toutes les 5 min</span>` : ''}<a class="btn secondaire petit" href="https://drive.google.com/drive/folders/${DRIVE_RACINE}" target="_blank" rel="noopener noreferrer">Ouvrir le Drive ↗</a></div>`)}
     ${drive ? `
     <label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau">
-      <section class="bloc"><h3 class="bloc-titre">🏛️ Les pôles du Bureau</h3>
-      ${POLES_DRIVE.some((p) => canPole(p.id)) ? `<div class="grille-poles">${POLES_DRIVE.filter((p) => canPole(p.id)).map((p) => `<a class="pole-carte ${p.couleur}" href="#bureau/p-${p.id}"><span class="pole-ico" aria-hidden="true">${p.emoji}</span><span class="grow"><strong>${p.titre}</strong><span class="muted">${p.detail}</span></span><span class="fleche">→</span></a>`).join('')}</div>` : ''}
-      ${autresDossiers.length ? `<h3 class="bloc-titre" style="margin-top:14px">📂 Dossiers du bureau</h3><div class="grille-dossiers">${autresDossiers.map(carteDossier).join('')}</div>` : ''}</section>
+      ${POLES_DRIVE.some((p) => canPole(p.id)) ? `<section class="bloc"><h3 class="bloc-titre">🏛️ Les pôles du Bureau</h3>
+      <div class="grille-poles">${POLES_DRIVE.filter((p) => canPole(p.id)).map((p) => `<a class="pole-carte ${p.couleur}" href="#bureau/p-${p.id}"><span class="pole-ico" aria-hidden="true">${p.emoji}</span><span class="grow"><strong>${p.titre}</strong><span class="muted">${p.detail}</span></span><span class="fleche">→</span></a>`).join('')}</div>
+      </section>` : ''}
       <div class="info-box">💶 Cotisations ${saison} : ${payees} / ${membres.length} payées. <a href="#cotisations">Voir le détail</a></div>
 
     </div>` : `<div class="vide">📂 Le Drive du bureau arrive bientôt ici. Il apparaîtra quelques minutes après le partage du dossier avec l’appli.</div>
