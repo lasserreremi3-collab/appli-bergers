@@ -1253,7 +1253,7 @@ async function screenDossier(param) {
   const titre = pole ? pole.titre : dossier ? dossier.n : 'Dossier';
   const emoji = pole ? pole.emoji : styleDossier(titre).e;
   const surtitre = 'Espace Bureau' + (poleDe ? ' · ' + poleDe.titre : '');
-  const choixDossier = pole && isPresidente() ? `<details class="ajout"><summary>⚙️ Choisir le dossier Drive du pôle ${esc(pole.titre)}</summary>
+  const choixDossier = pole && pole.id === 'presidence' && isPresidente() ? `<details class="ajout"><summary>⚙️ Choisir le dossier Drive du pôle ${esc(pole.titre)}</summary>
       <form id="form-pole" data-pole="${pole.id}"><label class="field">Dossier<select name="dossier">${drive.items.filter(estDossier).map((d) => ({ d, ch: drive.chemin(d) })).sort((x, y) => (x.ch + x.d.n).localeCompare(y.ch + y.d.n)).map(({ d, ch }) => `<option value="${esc(d.c || d.i)}" ${(d.c || d.i) === id ? 'selected' : ''}>${esc((ch ? ch + ' › ' : '') + d.n)}</option>`).join('')}</select></label><button class="btn petit" type="submit">Enregistrer</button></form></details>` : '';
   layout(titre, `
     <section class="pole-tete ${poleDe ? poleDe.couleur : ''}">
