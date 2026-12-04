@@ -205,6 +205,7 @@ test('autres agendas : chacun ne lit que les agendas de ses rôles ; présidence
   await assertFails(setDoc(doc(as('vice'), 'agendasConf', 'main'), { roles: {} }));
   await assertSucceeds(setDoc(doc(as('presidente'), 'agendasConf', 'main'), { roles: {} }));
   await assertFails(getDoc(doc(as('secretaire'), 'agendasConf', 'trouves')));
+  await assertFails(getDoc(doc(as('vice'), 'agendasConf', 'trouves')));
 });
 
 test('autres agendas : présence et mémo', async () => {

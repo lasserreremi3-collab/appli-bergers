@@ -143,7 +143,7 @@ service cloud.firestore {
       }
     }
     match /agendasConf/{id} {
-      allow read: if isPresidence();
+      allow read: if isPresidente();
       allow write: if id == 'main' && isPresidente();
     }
     // Ajouts / modifications / suppressions dans ces agendas : envoyés à Google par le script.
