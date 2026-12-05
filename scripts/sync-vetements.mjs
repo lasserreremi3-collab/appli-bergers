@@ -182,6 +182,9 @@ export async function synchroniserVetements() {
   const ops = (await db.collection('vetementsOps').where('status', '==', 'pending').get()).docs.sort((a, b) => String(a.data().at).localeCompare(String(b.data().at)));
   let faites = 0;
   for (const d of ops) {
+    // Réservée d'abord (une autre synchro lancée en même temps ne la refait pas).
+    const prise = await db.runTransaction(async (tx) => { const x = await tx.get(d.ref); if (x.data().status !== 'pending') return false; tx.update(d.ref, { status: 'encours' }); return true; });
+    if (!prise) continue;
     try {
       const o = d.data();
       const ligne = await appliquer(o.kind === 'commande' ? { ...o, ref: d.id } : o, ctx);

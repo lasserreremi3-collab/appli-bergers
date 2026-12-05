@@ -125,6 +125,9 @@ export async function synchroniserInventaire(cfg) {
   const ops = (await db.collection(cfg.ops).where('status', '==', 'pending').get()).docs.sort((a, b) => String(a.data().at).localeCompare(String(b.data().at)));
   let faites = 0;
   for (const d of ops) {
+    // Réservée d'abord (une autre synchro lancée en même temps ne la refait pas).
+    const prise = await db.runTransaction(async (tx) => { const x = await tx.get(d.ref); if (x.data().status !== 'pending') return false; tx.update(d.ref, { status: 'encours' }); return true; });
+    if (!prise) continue;
     try { const ligne = await appliquer(d.data(), ctx); await d.ref.update({ status: 'ok', ligne, faitLe: Timestamp.now() }); faites++; }
     catch (e) { await d.ref.update({ status: 'erreur', error: String(e.message || e).slice(0, 300), faitLe: Timestamp.now() }); }
   }
