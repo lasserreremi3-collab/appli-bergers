@@ -1,4 +1,4 @@
-// Démo de la section entraîneur (demande de Rémi) : la vraie page, avec un faux Firestore en mémoire et des noms inventés.
+// Démo de la section moniteur (demande de Rémi) : la vraie page, avec un faux Firestore en mémoire et des noms inventés.
 // Construite avec l'appli (npm run build) dans dist/demo-entraineur, servie sur /demo-entraineur. Aucune vraie donnée.
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,7 @@ export default defineConfig({
   ] },
   plugins: [{
     name: 'demo-entraineur',
-    transformIndexHtml: (h) => h.replace(/<link rel="manifest"[^>]*>\n?/, '').replace('<title>Bergers du Seignanx</title>', '<title>Démo entraîneur · Bergers du Seignanx</title>'),
+    transformIndexHtml: (h) => h.replace(/<link rel="manifest"[^>]*>\n?/, '').replace('<title>Bergers du Seignanx</title>', '<title>Démo moniteur · Bergers du Seignanx</title>'),
     transform(code, id) {
       if (!id.endsWith('/src/main.js')) return;
       let c = code.replace('setTimeout(demanderNotifs, 1200)', 'null')

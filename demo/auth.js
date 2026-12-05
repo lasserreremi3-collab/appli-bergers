@@ -1,4 +1,4 @@
-// Fausse connexion : la démo s'ouvre directement avec un compte « Entraîneur » inventé.
+// Fausse connexion : la démo s'ouvre directement avec un compte « Moniteur » inventé.
 export class GoogleAuthProvider { static credential() { return {}; } }
 export const getAuth = () => ({});
 export const connectAuthEmulator = () => {};

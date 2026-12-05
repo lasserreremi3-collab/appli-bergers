@@ -30,7 +30,7 @@ export const ROLES = [
   { id: 'tresoriere', label: 'Trésorière', emoji: '💰' },
   { id: 'bureau', label: 'Membre du bureau', emoji: '🗂️' },
   { id: 'ca', label: 'Membre du CA', emoji: '🏛️' },
-  { id: 'entraineur', label: 'Entraîneur', emoji: '🎯' },
+  { id: 'entraineur', label: 'Moniteur', emoji: '🎯' },
   { id: 'echasses', label: 'Danseur échasses', emoji: '🦩' },
   { id: 'sol', label: 'Danseuse au sol', emoji: '💃' },
   { id: 'musicien', label: 'Musicien', emoji: '🎵' },
@@ -68,7 +68,7 @@ const hasRole = (r) => roles().includes(r);
 // Droits (demande de Rémi 2026-12-04) :
 //  présidence (présidente, vice-président) voit et fait tout ; vice-président = mêmes droits que la présidente (rôles compris) ;
 //  bureau : voit l'Espace Bureau sans les pôles, sans rien modifier ; secrétariat et trésorerie : idem + leur pôle ;
-//  commissions : chacun voit sa commission ; entraîneur : sa page mémo, pas le bureau ni les commissions ;
+//  commissions : chacun voit sa commission ; moniteur : sa page mémo, pas le bureau ni les commissions ;
 //  danseurs : sorties, entraînements et événements ; membres : seulement les événements.
 const isPresidence = () => isOwner() || hasRole('presidente') || hasRole('vice_president');
 const isBureau = () => isPresidence() || roles().some((r) => BUREAU.includes(r));
@@ -100,7 +100,7 @@ async function remplirEnfants() {
 }
 // Musiciens (demande de Rémi) : ils voient et répondent aux rendez-vous où la présidence a coché « J'ai besoin de musiciens ».
 // Entraînements et sorties : seuls les danseurs (sol ou échasses) répondent, quel que soit leur autre rôle (présidence, bureau, CA…),
-// pour que l'entraîneur puisse les placer dans les danses (demande de Rémi, 4 déc.).
+// pour que le moniteur puisse les placer dans les danses (demande de Rémi, 4 déc.).
 const peutRepondre = (e) => {
   const t = e.externe ? genreExt(e) : e.type;
   return !['entrainement', 'sortie'].includes(t) || isDanseur() || (isMusicien() && !!e.besoinMusiciens);
@@ -198,7 +198,7 @@ const NAV = [
   { id: 'accueil', label: 'Accueil', emoji: '🏠', couleur: 'bleu' },
   { id: 'agenda', label: 'Agenda', emoji: '🗓️', couleur: 'rouge' },
   { id: 'evenements', label: 'Événements', emoji: '🎉', couleur: 'or' },
-  { id: 'entraineur', label: 'Entraîneur', emoji: '🎯', couleur: 'rouge', voir: () => isEntraineur() },
+  { id: 'entraineur', label: 'Moniteur', emoji: '🎯', couleur: 'rouge', voir: () => isEntraineur() },
   { id: 'commissions', label: 'Commissions', emoji: '🧩', couleur: 'violet', voir: () => voitCommissions() },
   { id: 'bureau', label: 'Espace Bureau', emoji: '🗂️', couleur: 'or', voir: () => isBureau() }
 ];
@@ -259,7 +259,7 @@ function layout(titre, contenu, { back } = {}) {
 
 // ---------- Données ----------
 // ---------- Autres agendas Google (copiés toutes les 5 min par scripts/sync-agendas.mjs, dans les deux sens) ----------
-const GROUPES_AGENDA = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['ca', '🏛️ CA'], ['echasses', '🦩 Danseurs échasses'], ['sol', '💃 Danseurs au sol'], ['entraineur', '🎯 Entraîneurs'], ['musicien', '🎵 Musiciens'], ['membre', '💙 Membres']];
+const GROUPES_AGENDA = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['ca', '🏛️ CA'], ['echasses', '🦩 Danseurs échasses'], ['sol', '💃 Danseurs au sol'], ['entraineur', '🎯 Moniteurs'], ['musicien', '🎵 Musiciens'], ['membre', '💙 Membres']];
 // « Membres » = tous les membres validés, quel que soit leur rôle (bureau, CA, danseurs… sont aussi membres de l'association).
 const voitAgenda = (a) => isBureau() || (isParent() && (a.roles || []).some((r) => r === 'echasses' || r === 'sol')) || (a.roles || []).some((r) => r === 'tous' || r === 'membre') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
 const peutModifierAgenda = (a) => !!a.modifiable && (isSecretariat() || (hasRole('entraineur') && (a.roles || []).includes('entraineur')));
@@ -381,7 +381,7 @@ async function reglagesAgendas() {
   const echecs = (t && t.exists() ? t.data().echecs : []) || [];
   return `<details class="bloc ag-reglages"><summary><b>⚙️ Agendas Google reliés</b> <span class="muted">(${trouves.length})</span></summary>
     <form id="form-agendas" class="vue-col">
-      <p class="muted">Choisissez qui voit chaque agenda dans l’appli. La présidence et le bureau voient tout. Les agendas « modifiable » se mettent à jour dans les deux sens (présidence, secrétariat, et l’entraîneur sur les agendas des entraîneurs).</p>
+      <p class="muted">Choisissez qui voit chaque agenda dans l’appli. La présidence et le bureau voient tout. Les agendas « modifiable » se mettent à jour dans les deux sens (présidence, secrétariat, et le moniteur sur les agendas des moniteurs).</p>
       ${trouves.length ? trouves.map((a) => ({ ...a, roles: Array.isArray((conf.roles || {})[a.id]) ? conf.roles[a.id] : a.roles, choisi: a.choisi || Array.isArray((conf.roles || {})[a.id]) })).map((a) => `<div class="ag-ligne" data-cal="${esc(a.id)}"><b>${esc(a.nom)}</b> <span class="statut ${['owner', 'writer'].includes(a.acces) ? 'ok' : 'attente'}">${['owner', 'writer'].includes(a.acces) ? '✏️ modifiable' : '👁️ lecture seule'}</span>${a.choisi ? '' : ' <span class="muted">(proposé d’après le nom)</span>'}
         <label class="field petit">Type de rendez-vous<select class="champ" data-genre>${[['', 'Automatique (d’après le nom)'], ['evenement', '🎉 Événements'], ['sortie', '🚌 Sorties'], ['entrainement', '👟 Entraînements'], ['autre', '📅 Autre (réunions, fériés…)']].map(([k, l]) => `<option value="${k}" ${((conf.genres || {})[a.id] || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <div class="chips">${GROUPES_AGENDA.map(([k, l]) => `<label class="check"><input type="checkbox" value="${k}" ${(a.roles || []).includes(k) || (a.roles || []).includes('tous') ? 'checked' : ''}>${l}</label>`).join('')}</div></div>`).join('') : '<p class="muted">Aucun autre agenda trouvé pour l’instant (la liste se met à jour toutes les 5 minutes). Si un agenda partagé n’apparaît pas, ajoutez son identifiant ci-dessous : Google Agenda › Paramètres de l’agenda › « Intégrer l’agenda » › ID de l’agenda.</p>'}
@@ -792,14 +792,14 @@ async function screenEvenement(id) {
       ${e.googleId ? '<span class="pill t-gcal">📅 Dans l’agenda Google des Bergers</span>' : ''}
       ${canAgenda(e.type) ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a><button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button>${boutonMusiciens({ ...e, id })}</div>` : ''}
       ${e.besoinMusiciens && (isBureau() || isMusicien()) ? `<div class="row between"><span>🎵 Musiciens qui viennent</span><b>${musOui.length}</b></div>${musOui.length && isBureau() ? `<p class="muted" style="margin:0">${musOui.map((p) => esc(p.nom)).join(', ')}</p>` : ''}` : ''}
-      ${isEntraineur() && e.type !== 'evenement' ? `<a class="btn petit" href="#memo/${esc(id)}">🎯 Mémo de l’entraîneur</a>` : ''}
+      ${isEntraineur() && e.type !== 'evenement' ? `<a class="btn petit" href="#memo/${esc(id)}">🎯 Mémo du moniteur</a>` : ''}
     </div>
     ${peutRepondre(e) ? `<div class="card"><strong class="card-titre">🙋 Ma présence</strong><div class="grid2">
         ${[['oui', '✅ Présent'], ['non', '❌ Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}">${l}</button>`).join('')}
       </div>${!avecDanseurs && (isBureau() || isEntraineur()) ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
         <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}</div>` : ''}
     ${mesEnfants().length ? `<div class="card">${zoneEnfants(e)}</div>` : ''}
-    ${memo && ((memo.danses || []).length || memo.note) ? `<div class="card memo-vue"><strong class="card-titre">🎯 Programme de l’entraîneur</strong>${memo.note ? `<p style="margin:0;white-space:pre-line">${esc(memo.note)}</p>` : ''}
+    ${memo && ((memo.danses || []).length || memo.note) ? `<div class="card memo-vue"><strong class="card-titre">🎯 Programme du moniteur</strong>${memo.note ? `<p style="margin:0;white-space:pre-line">${esc(memo.note)}</p>` : ''}
       ${(memo.danses || []).map((d, i) => `<div class="memo-danse"><b>${i + 1}. ${esc(d.nom)}${d.genre === 'echasses' ? ' · 🦩 Échasses' : d.genre === 'sol' ? ' · 💃 Au sol' : ''}</b>${d.notes ? `<span class="muted">${esc(d.notes)}</span>` : ''}${formationHtml(d, (u) => (pres[u] && pres[u].nom) || (d.noms && d.noms[u]) || '?', (u) => ((pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂')) || ((d.danseurs || []).length ? `<span class="memo-noms">${(d.danseurs || []).map((u) => `<span class="chip-nom">${(pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂'} ${esc((pres[u] && pres[u].nom) || (d.noms && d.noms[u]) || '?')}</span>`).join('')}</span>` : '')}</div>`).join('')}</div>` : ''}
     ${avecDanseurs ? `<div class="card">
       <strong class="card-titre">💃 Danseurs présents</strong>
@@ -1134,7 +1134,7 @@ async function screenMembres() {
   const groupes = [
     ['🏛️ Bureau', (m) => (m.roles || []).some((r) => BUREAU.includes(r))],
     ['🏛️ Conseil d’administration', (m) => (m.roles || []).includes('ca')],
-    ['🎯 Entraîneurs', (m) => (m.roles || []).includes('entraineur')],
+    ['🎯 Moniteurs', (m) => (m.roles || []).includes('entraineur')],
     ['🦩 Danseurs échasses', (m) => (m.roles || []).includes('echasses')],
     ['💃 Danseuses au sol', (m) => (m.roles || []).includes('sol')],
     ['💙 Membres de l’association', (m) => (m.roles || []).includes('membre') || !(m.roles || []).length]
@@ -1774,8 +1774,8 @@ async function screenCommissions(param) {
   if (comm.id === param && commAReparations(comm.titre)) remplirReparations(comm);
 }
 
-// ---------- Entraîneur : mémo des danses et placement des présents ----------
-// Formation d'une danse (demande de Rémi) : 0, 1 ou 2 meneurs ; chaque meneur a sa file, l'entraîneur choisit qui va derrière qui.
+// ---------- Moniteur : mémo des danses et placement des présents ----------
+// Formation d'une danse (demande de Rémi) : 0, 1 ou 2 meneurs ; chaque meneur a sa file, le moniteur choisit qui va derrière qui.
 // Champs d'une danse : meneurs (0|1|2), tetes [uid, uid], file { uid: 0|1 } ; l'ordre dans une file suit l'ordre de sélection.
 function filesDe(x) {
   const n = Math.min(2, Number(x.meneurs) || 0);
@@ -1804,7 +1804,7 @@ function filesHtml(x, nom, emo) {
 async function screenEntraineur() {
   if (!isEntraineur()) { location.hash = '#accueil'; return; }
   const now = new Date(Date.now() - 6 * 3600e3), fin = new Date(Date.now() + 75 * 86400e3);
-  // Entraînements et sorties de l'appli, plus les rendez-vous des agendas Google ouverts aux danseurs ou aux entraîneurs.
+  // Entraînements et sorties de l'appli, plus les rendez-vous des agendas Google ouverts aux danseurs ou aux moniteurs.
   // Seulement les sorties et les entraînements (demande de Rémi) : pas les événements, y compris ceux des agendas Google reliés.
   const evts = (await loadEvents()).filter((e) => ['entrainement', 'sortie'].includes(e.externe ? genreExt(e) : e.type) && toDate(e.debut) >= now && toDate(e.debut) < fin);
   const memos = {}, nbOui = {}, nbMus = {}, nbCat = {};
@@ -1818,8 +1818,8 @@ async function screenEntraineur() {
   // État du mémo, pour voir d'un coup d'œil ce qu'il reste à faire (demande de Rémi : plus facile et ludique).
   const etatMemo = (m) => { const l = (m && m.danses) || []; if (!l.length) return ['afaire', '⚠️ À préparer']; return l.every((x) => (x.danseurs || []).length) ? ['pret', '✅ Prêt'] : ['encours', '✏️ En cours']; };
   const liste = evts.slice(0, 30), prets = liste.filter((e) => etatMemo(memos[e.id])[0] === 'pret').length;
-  layout('Entraîneur', `
-    ${pageHead('Espace entraîneur', '🎯', 'Mémo des danses', 'Touchez un rendez-vous, ajoutez vos danses, puis touchez les prénoms pour placer les danseurs présents.')}
+  layout('Moniteur', `
+    ${pageHead('Espace moniteur', '🎯', 'Mémo des danses', 'Touchez un rendez-vous, ajoutez vos danses, puis touchez les prénoms pour placer les danseurs présents.')}
     ${liste.length ? `<div class="coach-score"><span class="cs-ico" aria-hidden="true">${prets === liste.length ? '🏆' : prets ? '💪' : '🎯'}</span><div class="grow"><b>${prets} mémo${prets > 1 ? 's' : ''} prêt${prets > 1 ? 's' : ''} sur ${liste.length}</b><div class="bar"><div style="width:${Math.round((prets / liste.length) * 100)}%"></div></div></div></div>` : ''}
     <div class="liste">${liste.map((e, idx) => {
       const d = toDate(e.debut), m = memos[e.id], n = (m && m.danses || []).length, [ek, el] = etatMemo(m), c = nbCat[e.id] || {};
@@ -1846,14 +1846,14 @@ async function screenMemo(id) {
   const cat = (g) => (g.categorie === 'echasses' ? '🦩' : g.categorie === 'sol' ? '💃' : g.categorie === 'musicien' ? '🎵' : '🙂');
   const CATS = [['echasses', '🦩 Échasses'], ['sol', '💃 Au sol'], ['musicien', '🎶 Musiciens'], ['autre', '🙂 Autres']];
   const deCat = (l, k) => l.filter((g) => (k === 'autre' ? !['echasses', 'sol', 'musicien'].includes(g.categorie) : g.categorie === k));
-  // Musiciens : l'entraîneur voit tout de suite s'il y en a et qui (demande de Rémi).
+  // Musiciens : le moniteur voit tout de suite s'il y en a et qui (demande de Rémi).
   const musiciens = gens.filter((g) => g.reponse === 'oui' && g.categorie === 'musicien');
   const blocMusiciens = e.besoinMusiciens || musiciens.length ? `<section class="bloc memo-musiciens"><h3 class="bloc-titre">🎶 Musiciens</h3>${musiciens.length ? `<p style="margin:0"><b>${musiciens.length} musicien${musiciens.length > 1 ? 's' : ''} vien${musiciens.length > 1 ? 'nent' : 't'} :</b> ${musiciens.map((g) => `<span class="chip-nom">🎵 ${esc(g.nom)}</span>`).join(' ')}</p>` : '<p class="muted" style="margin:0">Musiciens demandés, mais aucun n’a encore dit qu’il venait.</p>'}</section>` : '<section class="bloc memo-musiciens"><h3 class="bloc-titre">🎶 Musiciens</h3><p class="muted" style="margin:0">Pas de musiciens demandés pour ce rendez-vous : musique enregistrée.</p></section>';
   const parCat = (l, rendu) => CATS.map(([k, t]) => { const x = deCat(l, k); return x.length ? `<div class="memo-cat"><span class="memo-cat-t">${t} (${x.length})</span><span class="memo-cat-l">${x.map(rendu).join('')}</span></div>` : ''; }).join('');
   const d = toDate(e.debut);
   layout('Mémo', `
     <section class="pole-tete memo-tete">
-      <span class="surtitre">Espace entraîneur · ${esc(e.externe ? e.agenda : TYPES[e.type] || '')}</span>
+      <span class="surtitre">Espace moniteur · ${esc(e.externe ? e.agenda : TYPES[e.type] || '')}</span>
       <h2><span aria-hidden="true">${e.externe ? '📅' : TYPE_EMOJI[e.type] || '🎯'}</span> ${esc(e.titre)}</h2>
       <p>${esc(fmtDate(d))}${e.journee ? '' : ', ' + fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p>
       ${e.externe ? '' : `<a class="lien-drive" href="#evenement/${esc(id)}">Voir la fiche →</a>`}
@@ -1957,7 +1957,7 @@ async function screenMemo(id) {
     document.querySelectorAll('.fiche-print').forEach((x) => x.remove());
     const f = document.createElement('div');
     f.className = 'fiche-print';
-    f.innerHTML = `<header><img src="/logo.png" alt=""><div><small>Bergers du Seignanx · Mémo de l’entraîneur</small><h1>${TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</h1>
+    f.innerHTML = `<header><img src="/logo.png" alt=""><div><small>Bergers du Seignanx · Mémo du moniteur</small><h1>${TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</h1>
       <p>${esc(fmtDate(d))}${e.journee ? '' : ', ' + fmtHeure(d)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p></div></header>
       ${note ? `<section><h2>📝 Mémo</h2><p class="pre">${esc(note)}</p></section>` : ''}
       <section><h2>🎵 Danses (${danses.filter((x) => x.nom.trim()).length})</h2>
@@ -2875,7 +2875,7 @@ async function journaliser(quoi, id, rep, enfant) {
 // ---------- Présidence : qui utilise l'appli et ce qu'on y fait le plus (demande de Rémi) ----------
 // Gratuit : chaque personne a un document par jour (usage/<jour>__<uid>) avec ses compteurs de pages et d'actions.
 // Les compteurs sont regroupés et envoyés au plus toutes les 30 secondes (ou quand on quitte l'appli) : très peu d'écritures.
-const PAGES_NOM = { accueil: '🏠 Accueil', agenda: '🗓️ Agenda', evenement: '📄 Fiche d’un rendez-vous', evenements: '🎉 Événements', projet: '✅ Tâches d’un événement', editer: '✏️ Créer / modifier un rendez-vous', membres: '👥 Membres', roles: '✨ Rôles', bureau: '🗂️ Espace Bureau', cotisations: '💶 Cotisations', adherents: '📋 Liste des membres', tresorerie: '💰 Trésorerie', profil: '🙂 Mon profil', entraineur: '🎯 Entraîneur', memo: '🎵 Mémo des danses', convocations: '📨 Convocations', contrats: '📝 Contrats', commissions: '🧩 Commissions', analyse: '📈 Utilisation de l’appli' };
+const PAGES_NOM = { accueil: '🏠 Accueil', agenda: '🗓️ Agenda', evenement: '📄 Fiche d’un rendez-vous', evenements: '🎉 Événements', projet: '✅ Tâches d’un événement', editer: '✏️ Créer / modifier un rendez-vous', membres: '👥 Membres', roles: '✨ Rôles', bureau: '🗂️ Espace Bureau', cotisations: '💶 Cotisations', adherents: '📋 Liste des membres', tresorerie: '💰 Trésorerie', profil: '🙂 Mon profil', entraineur: '🎯 Moniteur', memo: '🎵 Mémo des danses', convocations: '📨 Convocations', contrats: '📝 Contrats', commissions: '🧩 Commissions', analyse: '📈 Utilisation de l’appli' };
 const ACTIONS_NOM = {
   repondre: '✅ Répondre à un rendez-vous', reunion: '📣 Répondre à une réunion', 'resume-evt': '👀 Ouvrir le résumé d’un rendez-vous', 'open-event': '👀 Ouvrir un rendez-vous',
   'tache-moi': '⭐ Prendre une tâche', 'tache-fait': '✔️ Finir une tâche', 'tache-retirer': '↩️ Se retirer d’une tâche', 'ajout-rapide': '➕ Ajout rapide dans l’agenda',
@@ -3210,7 +3210,7 @@ function screenProfil() {
       <button class="btn" type="submit">Enregistrer</button>
     </form>
     ${isParent() ? `<section class="card"><strong class="card-titre">👨‍👧 Mes enfants</strong>
-      <p class="muted" style="margin:0">Ajoutez vos enfants ici : vous pourrez ensuite répondre pour eux aux événements, entraînements et sorties, et l’entraîneur les verra pour ses danses.</p>
+      <p class="muted" style="margin:0">Ajoutez vos enfants ici : vous pourrez ensuite répondre pour eux aux événements, entraînements et sorties, et le moniteur les verra pour ses danses.</p>
       ${(p.enfants || []).map((en) => `<div class="enfant-ligne"><span class="grow">${en.categorie === 'echasses' ? '🦩 Échasses' : '💃 Au sol'} · <b>${esc(en.prenom)}</b></span><button class="nav-btn" data-action="enfant-suppr" data-id="${esc(en.id)}" aria-label="Retirer ${esc(en.prenom)}">✕</button></div>`).join('') || '<p class="muted" style="margin:0">Aucun enfant ajouté pour l’instant.</p>'}
       ${(p.enfants || []).length < 8 ? `<form id="form-enfant" class="vue-col"><div class="grid2"><input class="champ" name="prenom" required maxlength="40" placeholder="Prénom de l’enfant"><select class="champ" name="categorie"><option value="sol">💃 Danse au sol</option><option value="echasses">🦩 Danse sur échasses</option></select></div><button class="btn petit" type="submit">➕ Ajouter mon enfant</button></form>` : ''}
     </section>` : ''}
