@@ -245,10 +245,17 @@ service cloud.firestore {
     // Commandes de vêtements (demande de Rémi) : chaque membre commande, le bureau suit, tout va dans le fichier Google Sheets.
     // « catalogue » (vêtements, tailles, statuts) est lu par tous ; « fichier » (toutes les commandes) par le bureau.
     match /vetements/{id} {
-      allow read: if (id == 'catalogue' && isActive()) || isBureau();
-      allow write: if id == 'conf' && gereAdh()
+      allow read: if ((id == 'catalogue' || id == 'rib') && isActive()) || isBureau();
+      allow write: if (id == 'conf' && gereAdh()
         && request.resource.data.keys().hasOnly(['lien', 'par', 'le'])
-        && request.resource.data.lien is string && request.resource.data.lien.size() <= 400;
+        && request.resource.data.lien is string && request.resource.data.lien.size() <= 400)
+        // RIB de l'association pour payer par virement : collé dans l'appli par la trésorerie (jamais dans le code public).
+        || (id == 'rib' && gereAdh()
+        && request.resource.data.keys().hasOnly(['titulaire', 'iban', 'bic', 'banque', 'par', 'le'])
+        && request.resource.data.titulaire is string && request.resource.data.titulaire.size() <= 100
+        && request.resource.data.iban is string && request.resource.data.iban.size() <= 50
+        && request.resource.data.bic is string && request.resource.data.bic.size() <= 20
+        && request.resource.data.banque is string && request.resource.data.banque.size() <= 100);
     }
     match /vetementsOps/{id} {
       allow read: if isBureau() || (isActive() && resource.data.by == request.auth.uid);

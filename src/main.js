@@ -2931,7 +2931,16 @@ const demandeVet = (o) => addDoc(collection(db, 'vetementsOps'), { ...o, by: sta
 
 async function screenVetements(param) {
   if (param === 'suivi') return screenVetSuivi();
-  const [cs, ms] = await Promise.all([getDoc(doc(db, 'vetements', 'catalogue')).catch(() => null), getDocs(query(collection(db, 'vetementsOps'), where('by', '==', state.user.uid))).catch(() => null)]);
+  const [cs, ms, rs] = await Promise.all([getDoc(doc(db, 'vetements', 'catalogue')).catch(() => null), getDocs(query(collection(db, 'vetementsOps'), where('by', '==', state.user.uid))).catch(() => null), getDoc(doc(db, 'vetements', 'rib')).catch(() => null)]);
+  const rib = rs && rs.exists() ? rs.data() : null;
+  const [prenomR, ...resteR] = String((state.profil && state.profil.nom) || '').split(' ');
+  const refVir = ('Vetements ' + [prenomR, ...resteR].join(' ')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w ]/g, '').slice(0, 35);
+  const ligneRib = (lib, v, k) => v ? `<div class="rib-ligne"><span class="muted">${lib}</span><code>${esc(v)}</code><button type="button" class="btn petit secondaire" data-copier="${esc(v)}" aria-label="Copier ${lib}">📋</button></div>` : '';
+  // Payer par virement (demande de Rémi) : RIB de l'association, avec une référence pour que la trésorière retrouve le paiement.
+  const blocRib = rib && rib.iban ? `<section class="card rib-carte"><h3 class="card-titre">🏦 Payer par virement</h3>
+      <p class="muted">Faites le virement depuis votre banque avec ces coordonnées. La trésorière cochera « Payé » à réception.</p>
+      ${ligneRib('Titulaire', rib.titulaire)}${ligneRib('IBAN', rib.iban)}${ligneRib('BIC', rib.bic)}${ligneRib('Banque', rib.banque)}${ligneRib('Référence à indiquer', refVir)}
+    </section>` : '';
   const cat = cs && cs.exists() ? cs.data() : null;
   const prix = (cat && cat.prix) || {};
   const pu = (a) => (prix[a] != null ? Number(prix[a]) : null);
@@ -2963,10 +2972,12 @@ async function screenVetements(param) {
       <div class="vet-total" id="vet-total"></div>
       <button class="btn" id="vet-envoyer">🛒 Commander</button>
     </form>` : '<div class="vide">👕 Les commandes de vêtements ouvrent bientôt.</div>'}
+    ${blocRib}
     <section class="bloc"><h3 class="bloc-titre">📦 Mes commandes</h3>
       ${mes.length ? `<div class="vet-liste">${mes.map((o) => { const [e, l, k] = etat(o); const nomV = [o.prenom, o.nom].filter(Boolean).join(' '), p = pu(o.article);
         return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(nomA(o.article))} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}${p != null ? ' · ' + eur(p * (Number(o.qte) || 1)) : ''}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-actions"><span class="vet-statut">${esc(l)}</span>${peutAnnuler(o) ? `<button type="button" class="btn petit secondaire" data-vet-annuler="${esc(o.id)}" aria-label="Supprimer ma commande">🗑️ Supprimer</button>` : ''}</span>${!peutAnnuler(o) && !o.annulee && o.status === 'ok' && o.suivi !== 'retirée' ? `<span class="vet-info">🔒 ${esc(VET_PLUS_ANNULER)}</span>` : ''}${annul[o.id] && annul[o.id].status === 'erreur' && !o.annulee ? `<span class="vet-err">⚠️ ${esc(annul[o.id].error || 'Suppression impossible')}</span>` : ''}</div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
     </section>`);
+  document.querySelectorAll('[data-copier]').forEach((b) => b.addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(b.dataset.copier).then(() => toast('📋 Copié')).catch(() => {}); }));
   document.querySelectorAll('[data-vet-annuler]').forEach((b) => b.addEventListener('click', () => safe(async () => {
     const o = mes.find((x) => x.id === b.dataset.vetAnnuler);
     if (!o || !confirm(`Supprimer votre commande « ${nomA(o.article)} » ? Elle sera aussi retirée du fichier du bureau.`)) return;
@@ -3016,7 +3027,7 @@ async function screenVetSuivi() {
   const lien = conf.lien || '';
   const lu = d.at ? new Date(d.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const tete = pageHead('Bureau des Bergers', '📦', 'Commandes de vêtements', 'Les commandes passées par les membres, comme dans le fichier Google Sheets. Changer un statut ici le change dans le fichier en moins de 5 minutes, et inversement.',
-    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)} · toutes les 5 min</span>` : ''}${lien ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a>` : ''}${peut ? '<button class="btn secondaire petit" id="vet-reglage">⚙️ Lien</button>' : ''}<a class="btn secondaire petit" href="#vetements">👕 Commander</a></div>`);
+    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)} · toutes les 5 min</span>` : ''}${lien ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a>` : ''}${peut ? '<button class="btn secondaire petit" id="vet-reglage">⚙️ Lien</button><button class="btn secondaire petit" id="vet-rib">🏦 RIB</button>' : ''}<a class="btn secondaire petit" href="#vetements">👕 Commander</a></div>`);
   const reglage = () => `<section class="bloc"><h3 class="bloc-titre">🔗 Relier le fichier des commandes</h3>
     <ol class="adh-etapes"><li>S’il est en Excel (.xlsx) : <b>Fichier › Enregistrer au format Google Sheets</b>, et gardez le nouveau fichier.</li>
     <li>Bouton <b>Partager</b>, ajoutez en <b>Éditeur</b> :<br><code class="adh-sa">${COMPTE_SERVICE}</code> <button type="button" class="btn petit secondaire" id="vet-copier">📋 Copier</button></li>
@@ -3033,6 +3044,23 @@ async function screenVetSuivi() {
       fermerFenetre(); toast('🔗 Lien enregistré : les commandes arrivent dans les 5 minutes');
     }); });
     const rg = document.getElementById('vet-reglage'); if (rg) rg.addEventListener('click', () => { fenetre('Fichier des commandes', reglage()); brancherLien(); });
+    const rb = document.getElementById('vet-rib');
+    if (rb && !rb.dataset.ok) { rb.dataset.ok = '1'; rb.addEventListener('click', () => safe(async () => {
+      const x = await getDoc(doc(db, 'vetements', 'rib')).catch(() => null), r = x && x.exists() ? x.data() : {};
+      fenetre('🏦 RIB pour les virements', `<form id="vet-rib-f" class="vue-col"><p class="muted">Affiché aux membres sur la page « Je commande un vêtement », pour payer par virement. Recopiez-le depuis le RIB de l’association.</p>
+        <label class="field">Titulaire du compte<input name="titulaire" maxlength="100" value="${esc(r.titulaire || '')}"></label>
+        <label class="field">IBAN<input name="iban" maxlength="50" required value="${esc(r.iban || '')}" autocomplete="off" spellcheck="false"></label>
+        <label class="field">BIC<input name="bic" maxlength="20" value="${esc(r.bic || '')}" autocomplete="off" spellcheck="false"></label>
+        <label class="field">Banque<input name="banque" maxlength="100" value="${esc(r.banque || '')}"></label>
+        <button class="btn">Enregistrer</button></form>`);
+      document.getElementById('vet-rib-f').addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
+        const f = new FormData(ev.target), g = (k, n) => adhT(f.get(k)).slice(0, n);
+        const iban = g('iban', 50).toUpperCase().replace(/\s+/g, '').replace(/(.{4})/g, '$1 ').trim();
+        if (!/^[A-Z]{2}\d{2}[A-Z0-9 ]{10,}$/.test(iban)) { toast('IBAN incomplet : il commence par FR76…'); return; }
+        await setDoc(doc(db, 'vetements', 'rib'), { titulaire: g('titulaire', 100), iban, bic: g('bic', 20).toUpperCase(), banque: g('banque', 100), par: (state.profil && state.profil.nom) || '', le: serverTimestamp() });
+        fermerFenetre(); toast('🏦 RIB enregistré : les membres le voient sur leur page de commande');
+      }); });
+    })); }
   };
   if (!lien || !d.entetes) {
     layout('Commandes de vêtements', `${fil}${tete}${d.error && lien ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}${lien && !d.error ? '<div class="vide">⏳ Le fichier est en cours de lecture (moins de 5 minutes)…</div>' : ''}${peut ? reglage() : '<p class="muted">La présidence, le secrétariat ou la trésorerie relie le fichier des commandes.</p>'}`, { back: true });
