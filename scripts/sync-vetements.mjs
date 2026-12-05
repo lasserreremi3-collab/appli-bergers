@@ -299,7 +299,7 @@ export async function synchroniserVetements() {
       }
     }
   } else await ref.update({ at: new Date().toISOString() });
-  return { relie: true, lignes: lignes.length, faites, erreurs: ops.length - faites, change, colonnesAjoutees: aAjouter.length };
+  return { relie: true, lignes: lignes.length, faites, erreurs: ops.length - faites, change, colonnesAjoutees: aAjouter.length, grille: arts.length >= 2, articles: arts.length, payeCol: c.paye >= 0 };
 }
 if (import.meta.url === `file://${process.argv[1]}`) {
   synchroniserVetements()
