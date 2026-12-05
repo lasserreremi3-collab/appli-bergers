@@ -39,6 +39,10 @@ jobs:
           for i in $(seq 1 "$tours"); do
             t0=$(date +%s)
             echo "::group::Tour $i"
+            # Reprend les derniers scripts publiés, pour qu'une nouveauté serve dans les 5 minutes.
+            if [ "$i" != 1 ] && git fetch -q --depth=1 origin main; then
+              git checkout -q FETCH_HEAD -- scripts || true
+            fi
             for s in sync-agenda sync-agendas notifier sync-drive sync-tresorerie sync-adherents sync-echasses import-archives; do
               timeout 240 node "scripts/$s.mjs" || echo "$s : échec (on continue)"
             done
