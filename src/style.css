@@ -1098,3 +1098,17 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adju
 .an-pers .muted { font-size: 12.5px; }
 .an-quand { font-size: 12px; font-weight: 800; color: #1d5d8f; white-space: nowrap; text-align: right; }
 @media (max-width: 400px) { .an-barre { grid-template-columns: minmax(0, 1fr) auto; } .an-piste { grid-column: 1 / -1; grid-row: 2; } .an-quand { display: none; } }
+button.an-pers { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+button.an-pers:active { transform: scale(.98); }
+.an-qui select { width: 100%; }
+.an-fiche { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px; background: linear-gradient(135deg, #e8f3fc, #fff); border: 2px solid #bcd9f0; }
+.an-fiche .avatar { width: 46px; height: 46px; flex-shrink: 0; }
+.an-fiche .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.an-fiche b { font-size: 18px; }
+.an-fiche span { font-size: 13px; color: #4b5b6b; }
+.an-visite { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid #e5eef7; }
+.an-visite:last-child { border-bottom: 0; }
+.an-visite b { text-transform: capitalize; }
+.an-axe span { font-size: 11px; }
+.an-axe.mois { gap: 3px; }
+.an-axe.mois span { flex: 1; text-align: center; font-size: 10px; overflow: hidden; }

@@ -2762,13 +2762,15 @@ document.addEventListener('submit', (ev) => { const id = ev.target && ev.target.
 function carteAnalyse() {
   return `<a class="treso-carte convoc-carte" href="#analyse"><span class="pole-ico" aria-hidden="true">📈</span><span class="grow"><strong>Utilisation de l’appli</strong><span class="muted">Qui l’utilise, quand, et ce qu’on y fait le plus</span></span><span class="fleche">→</span></a>`;
 }
-let analysePeriode = 30;
+let analysePeriode = 30, analyseQui = '';
 async function screenAnalyse() {
   if (!isPresidence()) { location.hash = '#accueil'; return; }
   await envoyerSuivi();
   const depuis = jourLocal(new Date(Date.now() - (analysePeriode - 1) * 86400e3));
   const [snap, membres] = await Promise.all([getDocs(query(collection(db, 'usage'), where('jour', '>=', depuis))), loadMembres()]);
-  const docs = snap.docs.map((d) => d.data());
+  const tous = snap.docs.map((d) => d.data());
+  const docs = analyseQui ? tous.filter((d) => d.uid === analyseQui) : tous;
+  const venus = new Set(tous.map((d) => d.uid));
   const somme = (o) => Object.values(o || {}).reduce((n, x) => n + (Number(x) || 0), 0);
   const parPers = {}, pages = {}, actions = {}, parJour = {};
   let tel = 0, ordi = 0, inst = 0;
@@ -2790,33 +2792,46 @@ async function screenAnalyse() {
   const auj = jourLocal(), aujN = docs.filter((d) => d.jour === auj).length;
   const barres = (o, noms, max = 8) => { const l = Object.entries(o).filter(([k]) => noms[k]).sort((a, b) => b[1] - a[1]).slice(0, max); const m = l.length ? l[0][1] : 1;
     return l.length ? `<div class="an-barres">${l.map(([k, n]) => `<div class="an-barre"><span class="an-lib">${esc(noms[k])}</span><span class="an-piste"><span style="width:${Math.max(4, Math.round((n / m) * 100))}%"></span></span><b>${n}</b></div>`).join('')}</div>` : '<p class="muted">Pas encore de données.</p>'; };
-  const jours = Array.from({ length: Math.min(analysePeriode, 30) }, (_, i) => jourLocal(new Date(Date.now() - (Math.min(analysePeriode, 30) - 1 - i) * 86400e3)));
+  const parMois = analysePeriode > 90;
+  const nbB = parMois ? 12 : Math.min(analysePeriode, 31);
+  const jours = parMois ? Array.from({ length: 12 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 11 + i); return jourLocal(d).slice(0, 7); })
+    : Array.from({ length: nbB }, (_, i) => jourLocal(new Date(Date.now() - (nbB - 1 - i) * 86400e3)));
+  if (parMois) Object.entries({ ...parJour }).forEach(([j, n]) => { parJour[j.slice(0, 7)] = (parJour[j.slice(0, 7)] || 0) + n; });
   const mj = Math.max(1, ...jours.map((j) => parJour[j] || 0));
+  const choisi = analyseQui ? (membres.find((m) => m.id === analyseQui) || { nom: (parPers[analyseQui] || {}).nom || 'Ce membre' }) : null;
+  const visites = analyseQui ? [...docs].sort((a, b) => String(b.jour).localeCompare(String(a.jour))).slice(0, 15) : [];
   const quand = (d) => { if (!d) return ''; const j = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400e3); return j === 0 ? 'aujourd’hui ' + fmtHeure(d) : j === 1 ? 'hier' : `il y a ${j} jours`; };
   const pagePref = (p) => { const k = Object.entries(p.pages).sort((a, b) => b[1] - a[1])[0]; return k && PAGES_NOM[k[0]] ? PAGES_NOM[k[0]] : ''; };
   layout('Utilisation de l’appli', `
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a> › <a href="#bureau/p-presidence">🥇 Présidence</a> › Utilisation</nav>
     ${pageHead('Présidence', '📈', 'Utilisation de l’appli', 'Qui ouvre l’appli, quand, et ce qu’on y fait le plus. Compté depuis le 5 décembre 2026, visible seulement par la présidence.')}
-    <div class="chips">${[[7, '7 jours'], [30, '30 jours'], [90, '3 mois']].map(([n, l]) => `<button class="leg ${analysePeriode === n ? 'on' : ''}" data-an-p="${n}">${l}</button>`).join('')}</div>
-    <div class="an-chiffres">
+    <div class="chips">${[[7, '7 jours'], [30, '30 jours'], [90, '3 mois'], [365, '1 an']].map(([n, l]) => `<button class="leg ${analysePeriode === n ? 'on' : ''}" data-an-p="${n}">${l}</button>`).join('')}</div>
+    <label class="field an-qui"><span>👤 Voir un membre</span><select id="an-qui"><option value="">Tous les membres</option>${[...membres].sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr')).map((m) => `<option value="${esc(m.id)}" ${analyseQui === m.id ? 'selected' : ''}>${esc(m.nom)}${venus.has(m.id) ? '' : ' (pas venu)'}</option>`).join('')}</select></label>
+    ${choisi ? `<section class="an-fiche"><span class="avatar">${initiales(choisi.nom)}</span><div class="grow"><b>${esc(choisi.nom)}</b><span>${docs.length ? `${docs.length} jour${docs.length > 1 ? 's' : ''} de visite · dernière ${esc(quand((parPers[analyseQui] || {}).derniere))}` : 'Pas encore venu sur cette période'}</span></div><button class="btn petit secondaire" id="an-tous">✕ Tous</button></section>` : ''}
+    ${choisi ? '' : `<div class="an-chiffres">
       <div class="an-chiffre"><b>${actifs.length}</b><span>personne${actifs.length > 1 ? 's' : ''} sur ${membres.length} ${actifs.length > 1 ? 'l’ont' : 'l’a'} ouverte</span></div>
       <div class="an-chiffre"><b>${aujN}</b><span>aujourd’hui</span></div>
       <div class="an-chiffre"><b>${tel + ordi ? Math.round((tel / (tel + ordi)) * 100) : 0}%</b><span>sur téléphone</span></div>
       <div class="an-chiffre"><b>${inst}</b><span>visite${inst > 1 ? 's' : ''} depuis l’appli installée</span></div>
-    </div>
-    <section class="bloc"><h3 class="bloc-titre">📅 Personnes par jour</h3>
+    </div>`}
+    <section class="bloc"><h3 class="bloc-titre">📅 ${choisi ? (parMois ? 'Jours de visite par mois' : 'Ses jours de visite') : parMois ? 'Visites par mois' : 'Personnes par jour'}</h3>
       <div class="an-jours">${jours.map((j) => `<span class="an-jour" title="${esc(j)} : ${parJour[j] || 0}"><span style="height:${Math.round(((parJour[j] || 0) / mj) * 100)}%"></span></span>`).join('')}</div>
-      <div class="row between muted an-axe"><span>${esc(jours[0].slice(8))}/${esc(jours[0].slice(5, 7))}</span><span>aujourd’hui</span></div></section>
+      <div class="row between muted an-axe${parMois ? ' mois' : ''}">${parMois ? jours.map((m) => `<span>${['jan', 'fév', 'mar', 'avr', 'mai', 'juin', 'juil', 'août', 'sep', 'oct', 'nov', 'déc'][Number(m.slice(5, 7)) - 1]}</span>`).join('') : `<span>${esc(jours[0].slice(8))}/${esc(jours[0].slice(5, 7))}</span><span>aujourd’hui</span>`}</div></section>
     <section class="bloc"><h3 class="bloc-titre">📱 Les pages les plus ouvertes</h3>${barres(pages, PAGES_NOM)}</section>
     <section class="bloc"><h3 class="bloc-titre">👆 Ce qu’on y fait le plus</h3>${barres(actions, ACTIONS_NOM)}</section>
+    ${choisi ? `<section class="bloc"><h3 class="bloc-titre">🕒 Ses dernières visites</h3>${visites.map((d) => `<div class="an-visite"><b>${esc(new Date(d.jour + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</b><span class="muted">${esc(Object.entries(d.pages || {}).sort((a, b) => b[1] - a[1]).filter(([k]) => PAGES_NOM[k]).map(([k, n]) => PAGES_NOM[k] + (n > 1 ? ' ×' + n : '')).join(' · ') || '—')}</span>${Object.keys(d.actions || {}).some((k) => ACTIONS_NOM[k]) ? `<span class="muted">${esc(Object.entries(d.actions).filter(([k]) => ACTIONS_NOM[k]).map(([k, n]) => ACTIONS_NOM[k] + (n > 1 ? ' ×' + n : '')).join(' · '))}</span>` : ''}</div>`).join('') || '<p class="muted">Aucune visite sur cette période.</p>'}</section>` : `
     <section class="bloc"><h3 class="bloc-titre">🙋 Qui l’utilise (${actifs.length})</h3>
       <label class="field recherche"><input id="an-cherche" placeholder="🔎 Chercher une personne…" aria-label="Chercher une personne"></label>
-      <div class="an-gens">${actifs.map((p) => `<div class="an-pers" data-nom="${esc(String(p.nom || '').toLowerCase())}"><span class="avatar">${initiales(p.nom)}</span><span class="grow"><b>${esc(p.nom || 'Sans nom')}</b><span class="muted">${p.jours} jour${p.jours > 1 ? 's' : ''} · ${p.vues} page${p.vues > 1 ? 's' : ''} · ${p.actions} action${p.actions > 1 ? 's' : ''}${pagePref(p) ? ' · surtout ' + esc(pagePref(p)) : ''}</span></span><span class="an-quand">${esc(quand(p.derniere))}</span></div>`).join('') || '<p class="muted">Personne pour l’instant.</p>'}</div></section>
-    ${jamais.length ? `<section class="bloc"><h3 class="bloc-titre">😴 Pas encore venus sur cette période (${jamais.length})</h3><div class="row wrap" style="gap:6px">${jamais.map((m) => `<span class="chip-nom">${esc(m.nom)}</span>`).join('')}</div></section>` : ''}
+      <div class="an-gens">${actifs.map((p) => `<button class="an-pers" data-an-uid="${esc(p.uid)}" data-nom="${esc(String(p.nom || '').toLowerCase())}"><span class="avatar">${initiales(p.nom)}</span><span class="grow"><b>${esc(p.nom || 'Sans nom')}</b><span class="muted">${p.jours} jour${p.jours > 1 ? 's' : ''} · ${p.vues} page${p.vues > 1 ? 's' : ''} · ${p.actions} action${p.actions > 1 ? 's' : ''}${pagePref(p) ? ' · surtout ' + esc(pagePref(p)) : ''}</span></span><span class="an-quand">${esc(quand(p.derniere))}</span></button>`).join('') || '<p class="muted">Personne pour l’instant.</p>'}</div></section>
+    ${jamais.length ? `<section class="bloc"><h3 class="bloc-titre">😴 Pas encore venus sur cette période (${jamais.length})</h3><div class="row wrap" style="gap:6px">${jamais.map((m) => `<span class="chip-nom">${esc(m.nom)}</span>`).join('')}</div></section>` : ''}`}
   `, { back: true });
+  const voir = (u) => { analyseQui = u; render(); window.scrollTo(0, 0); };
+  document.getElementById('an-qui').addEventListener('change', (ev) => voir(ev.target.value));
+  const tousB = document.getElementById('an-tous'); if (tousB) tousB.addEventListener('click', () => voir(''));
+  document.querySelectorAll('[data-an-uid]').forEach((b) => b.addEventListener('click', () => voir(b.dataset.anUid)));
   document.querySelectorAll('[data-an-p]').forEach((b) => b.addEventListener('click', () => { analysePeriode = Number(b.dataset.anP); render(); }));
   const ch = document.getElementById('an-cherche');
-  ch.addEventListener('input', () => { const q = ch.value.trim().toLowerCase(); document.querySelectorAll('.an-pers').forEach((l) => { l.hidden = q && !l.dataset.nom.includes(q); }); });
+  if (ch) ch.addEventListener('input', () => { const q = ch.value.trim().toLowerCase(); document.querySelectorAll('.an-pers').forEach((l) => { l.hidden = q && !l.dataset.nom.includes(q); }); });
 }
 
 // ---------- Notifications sur téléphone (Firebase Cloud Messaging, gratuit) ----------
