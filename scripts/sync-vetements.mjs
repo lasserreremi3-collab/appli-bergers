@@ -75,6 +75,7 @@ export function manquantes(c, avecPrix = false) {
 }
 export const PRIX_TITRE = 'Prix à payer';
 export const PAYE_TITRE = 'Payé';
+export const FLOCAGE_GRILLE = 'Prénom sur le vêtement';
 // « 25 € », « 12,50 » → 25, 12.5
 export const nombre = (v) => { const m = String(v ?? '').replace(/\s/g, '').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
 export const euros = (n) => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',') + ' €';
@@ -143,6 +144,8 @@ async function appliquerGrille(op, ctx, rows, hdr, ent, opt) {
   else { const avant = estNum(r[a.i]) ? Number(t(r[a.i]).replace(',', '.')) : 0; r[a.i] = String(avant + qte); if (ct >= 0 && t(op.taille)) r[ct] = t(op.taille); }
   if (c.statut >= 0 && !t(r[c.statut])) r[c.statut] = STATUTS[0];
   if (c.paye >= 0 && !t(r[c.paye])) r[c.paye] = 'Non';
+  // Prénom choisi par le membre pour être imprimé (plusieurs prénoms différents sont mis à la suite).
+  if (c.flocage >= 0 && t(op.flocage)) { const deja = t(r[c.flocage]).split(/\s*,\s*/).filter(Boolean); if (!deja.includes(t(op.flocage))) r[c.flocage] = [...deja, t(op.flocage)].join(', '); }
   if (c.prix >= 0) r[c.prix] = euros(totalLigne(r, arts));
   const data = [];
   for (let i = 0; i < Math.max(r.length, ent.length); i++) if (t(r[i]) !== t((rows[n - 1] || [])[i])) data.push({ range: `'${ctx.onglet}'!${colonne(i)}${n}`, values: [[texte(r[i])]] });
@@ -192,7 +195,7 @@ export function ligneCommande(op, c, n0) {
   mettre('date', new Date().toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }));
   mettre('membre', op.byName || '');
   mettre('article', op.article); mettre('taille', op.taille); mettre('qte', String(Math.max(1, Math.min(99, Number(op.qte) || 1))));
-  if (c.flocage >= 0) mettre('flocage', [op.prenom, op.nom].map(t).filter(Boolean).join(' '));
+  if (c.flocage >= 0) mettre('flocage', op.flocage != null ? t(op.flocage) : [op.prenom, op.nom].map(t).filter(Boolean).join(' '));
   else { mettre('prenom', op.prenom); mettre('nom', op.nom); }
   mettre('statut', op.statutDepart || STATUTS[0]);
   mettre('ref', op.ref);
@@ -263,10 +266,10 @@ export async function synchroniserVetements() {
   }
   const cv = colonnesVet(ent);
   // « Payé » (Oui / Non) : la trésorerie note si la commande est réglée avant de commander chez le fournisseur.
-  const aAjouter = grille ? ['statut', 'prix', 'paye'].filter((k) => cv[k] < 0) : [...manquantes(cv, avecPrix), ...(cv.paye < 0 ? ['paye'] : [])];
+  const aAjouter = grille ? ['statut', 'prix', 'paye', 'flocage'].filter((k) => cv[k] < 0) : [...manquantes(cv, avecPrix), ...(cv.paye < 0 ? ['paye'] : [])];
   if (aAjouter.length) {
     let fin = ent.length; while (fin > 0 && !ent[fin - 1]) fin--;
-    const titres = aAjouter.map((k) => (k === 'prix' ? PRIX_TITRE : k === 'paye' ? PAYE_TITRE : NOUVELLES[k]));
+    const titres = aAjouter.map((k) => (k === 'prix' ? PRIX_TITRE : k === 'paye' ? PAYE_TITRE : k === 'flocage' && grille ? FLOCAGE_GRILLE : NOUVELLES[k]));
     await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data: [{ range: `'${ctx.onglet}'!${colonne(fin)}${hdr + 1}:${colonne(fin + titres.length - 1)}${hdr + 1}`, values: [titres] }] } });
   }
 

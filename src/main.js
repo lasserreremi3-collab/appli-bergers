@@ -2967,14 +2967,14 @@ async function screenVetements(param) {
       <h3 class="card-titre">🛒 Mon panier</h3>
       <div id="vet-lignes">${ligneP(0)}</div>
       <button type="button" class="btn secondaire petit" id="vet-plus">➕ Ajouter un autre vêtement</button>
-      <p class="vet-sous">✍️ À mettre sur les vêtements</p>
-      <div class="vet-2"><label class="field"><span>Prénom</span><input name="prenom" maxlength="60" value="${esc(prenom0 || '')}"></label><label class="field"><span>Nom</span><input name="nom" maxlength="60" value="${esc(reste.join(' '))}"></label></div>
+      <p class="vet-sous">✍️ Le prénom que vous voulez sur le vêtement</p>
+      <label class="field"><span>Prénom à imprimer (facultatif)</span><input name="flocage" maxlength="40" placeholder="ex. Lili, Jojo…" autocomplete="off"></label>
       <div class="vet-total" id="vet-total"></div>
       <button class="btn" id="vet-envoyer">🛒 Commander</button>
     </form>` : '<div class="vide">👕 Les commandes de vêtements ouvrent bientôt.</div>'}
     ${blocRib}
     <section class="bloc"><h3 class="bloc-titre">📦 Mes commandes</h3>
-      ${mes.length ? `<div class="vet-liste">${mes.map((o) => { const [e, l, k] = etat(o); const nomV = [o.prenom, o.nom].filter(Boolean).join(' '), p = pu(o.article);
+      ${mes.length ? `<div class="vet-liste">${mes.map((o) => { const [e, l, k] = etat(o); const nomV = o.flocage != null ? o.flocage : [o.prenom, o.nom].filter(Boolean).join(' '), p = pu(o.article);
         return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(nomA(o.article))} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}${p != null ? ' · ' + eur(p * (Number(o.qte) || 1)) : ''}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-actions"><span class="vet-statut">${esc(l)}</span>${peutAnnuler(o) ? `<button type="button" class="btn petit secondaire" data-vet-annuler="${esc(o.id)}" aria-label="Supprimer ma commande">🗑️ Supprimer</button>` : ''}</span>${!peutAnnuler(o) && !o.annulee && o.status === 'ok' && o.suivi !== 'retirée' ? `<span class="vet-info">🔒 ${esc(VET_PLUS_ANNULER)}</span>` : ''}${annul[o.id] && annul[o.id].status === 'erreur' && !o.annulee ? `<span class="vet-err">⚠️ ${esc(annul[o.id].error || 'Suppression impossible')}</span>` : ''}</div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
     </section>`);
   document.querySelectorAll('[data-copier]').forEach((b) => b.addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(b.dataset.copier).then(() => toast('📋 Copié')).catch(() => {}); }));
@@ -3008,10 +3008,11 @@ async function screenVetements(param) {
   document.getElementById('vet-plus').addEventListener('click', () => { zone.insertAdjacentHTML('beforeend', ligneP(n++)); brancher(zone.lastElementChild); });
   total();
   f.addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
-    const prenom = adhT(f.querySelector('[name=prenom]').value).slice(0, 60), nom = adhT(f.querySelector('[name=nom]').value).slice(0, 60);
+    // Prénom et nom du compte (pour retrouver la ligne du membre dans le fichier) ; le prénom à imprimer est libre.
+    const prenom = adhT(prenom0 || '').slice(0, 60), nom = adhT(reste.join(' ')).slice(0, 60), flocage = adhT(f.querySelector('[name=flocage]').value).slice(0, 40);
     const lignes = [...zone.querySelectorAll('.vet-ligne')].map((l) => ({ article: adhT(l.querySelector('[name=article]').value).slice(0, 100), taille: adhT(l.querySelector('[name=taille]').value).slice(0, 40), qte: Math.max(1, Math.min(99, parseInt(l.querySelector('[name=qte]').value, 10) || 1)) })).filter((x) => x.article);
     if (!lignes.length) { toast('Choisissez au moins un vêtement'); return; }
-    for (const x of lignes) await demandeVet({ kind: 'commande', ...x, prenom, nom });
+    for (const x of lignes) await demandeVet({ kind: 'commande', ...x, prenom, nom, flocage });
     confettis(document.getElementById('vet-envoyer'));
     toast(`🛒 Commande envoyée : ${lignes.length} ligne${lignes.length > 1 ? 's' : ''}`);
     render();
@@ -3090,7 +3091,7 @@ async function screenVetSuivi() {
   const qui = (l) => (grille ? '' : val(l, 'membre')) || [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') || '—';
   // Qui a passé la commande dans l'appli (grille : la ligne du membre peut recevoir les commandes de plusieurs comptes, ex. un parent).
   const parLigne = {}; vet.ops.filter((o) => o.kind === 'commande' && o.status === 'ok' && o.ligne).forEach((o) => { const l = (parLigne[o.ligne] = parLigne[o.ligne] || []); if (o.byName && !l.includes(o.byName)) l.push(o.byName); });
-  const surVet = (l) => grille ? ((parLigne[l.row] || []).length ? '🙋 Commandé par ' + parLigne[l.row].join(', ') : '📄 Rempli dans le fichier') : val(l, 'flocage') || (c.flocage < 0 ? [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') : '');
+  const surVet = (l) => grille ? (val(l, 'flocage') ? '✍️ « ' + val(l, 'flocage') + ' » · ' : '') + ((parLigne[l.row] || []).length ? '🙋 Commandé par ' + parLigne[l.row].join(', ') : '📄 Rempli dans le fichier') : val(l, 'flocage') || (c.flocage < 0 ? [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') : '');
   const qte = (l) => (grille ? itemsG(l).reduce((n, x) => n + x.n, 0) : parseInt(val(l, 'qte'), 10) || 1);
   const eur = (n) => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',') + ' €';
   const prixL = (l) => { const m = c.prix >= 0 ? String(val(l, 'prix')).replace(/\s/g, '').replace(',', '.').match(/\d+(\.\d+)?/) : null; if (m) return Number(m[0]); if (grille) return itemsG(l).reduce((n, x) => n + x.prix, 0); const p = (cat.prix || {})[val(l, 'article')]; return p != null ? p * qte(l) : null; };

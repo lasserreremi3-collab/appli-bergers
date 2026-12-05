@@ -30,14 +30,14 @@ test('grille : colonnes en trop retirées, commande sur la ligne du membre, prix
   await db.collection('vetements').doc('fichier').delete();
   await db.collection('vetements').doc('conf').set({ lien: 'https://docs.google.com/spreadsheets/d/AAAAAAAAAAAAAAAAAAAAAAAA/edit' });
   await V.synchroniserVetements();
-  assert.deepEqual(feuille[0], ['Prenom', 'Nom', 'Taille 2025', 'Taille 2026', 'TEE SHIRT NOIR  15€', 'SWEAT SHIRT CAPUCHE NOIR 25€', 'Statut', 'Prix à payer', 'Payé']);
+  assert.deepEqual(feuille[0], ['Prenom', 'Nom', 'Taille 2025', 'Taille 2026', 'TEE SHIRT NOIR  15€', 'SWEAT SHIRT CAPUCHE NOIR 25€', 'Statut', 'Prix à payer', 'Payé', 'Prénom sur le vêtement']);
   const cat = (await db.collection('vetements').doc('catalogue').get()).data();
   assert.equal(cat.mode, 'grille'); assert.deepEqual(cat.prix, { 'TEE SHIRT NOIR  15€': 15, 'SWEAT SHIRT CAPUCHE NOIR 25€': 25 }); assert.deepEqual(cat.tailles, ['S', 'M', 'L']);
-  const op1 = await db.collection('vetementsOps').add({ kind: 'commande', article: 'TEE SHIRT NOIR  15€', taille: 'L', qte: 2, prenom: 'Léa', nom: 'DURAND', by: 'u1', byName: 'Léa Durand', at: '1', status: 'pending' });
+  const op1 = await db.collection('vetementsOps').add({ kind: 'commande', article: 'TEE SHIRT NOIR  15€', taille: 'L', qte: 2, prenom: 'Léa', nom: 'DURAND', flocage: 'Lili', by: 'u1', byName: 'Léa Durand', at: '1', status: 'pending' });
   await db.collection('vetementsOps').add({ kind: 'commande', article: 'SWEAT SHIRT CAPUCHE NOIR 25€', taille: 'M', qte: 1, prenom: 'Paul', nom: 'Martin', by: 'u2', byName: 'Paul Martin', at: '2', status: 'pending' });
   const r = await V.synchroniserVetements();
   assert.equal(r.faites, 2);
-  assert.deepEqual(feuille[1], ['Léa', 'Durand', 'M', 'L', '2', '1', 'Demandée', '55,00 €', 'Non']);
+  assert.deepEqual(feuille[1], ['Léa', 'Durand', 'M', 'L', '2', '1', 'Demandée', '55,00 €', 'Non', 'Lili']);
   assert.deepEqual(feuille[2], ['Paul', 'Martin', '', 'M', '', '1', 'Demandée', '25,00 €', 'Non']);
   assert.equal((await op1.get()).data().suivi, 'Demandée');
   // Le membre supprime sa commande : la case est vidée et le prix recalculé ; un autre compte ne peut pas.
@@ -45,7 +45,7 @@ test('grille : colonnes en trop retirées, commande sur la ligne du membre, prix
   await db.collection('vetementsOps').add({ kind: 'annuler', ref: op1.id, by: 'u1', byName: 'Léa', at: '4', status: 'pending' });
   const r2 = await V.synchroniserVetements();
   assert.equal(r2.faites, 1); assert.equal(r2.erreurs, 1);
-  assert.deepEqual(feuille[1].slice(4, 10), ['', '1', 'Demandée', '25,00 €', 'Non']);
+  assert.deepEqual(feuille[1].slice(4, 11), ['', '1', 'Demandée', '25,00 €', 'Non', 'Lili']);
   assert.equal((await op1.get()).data().suivi, 'annulée');
   // La trésorerie vide la case du sweat de Paul dans le fichier : sa commande devient « retirée ».
   const ops = (await db.collection('vetementsOps').where('by', '==', 'u2').get()).docs.filter((d) => d.data().kind === 'commande');

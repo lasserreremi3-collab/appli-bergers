@@ -262,7 +262,8 @@ service cloud.firestore {
       allow create: if isActive() && request.resource.data.by == request.auth.uid && request.resource.data.status == 'pending'
         && request.resource.data.byName is string && request.resource.data.byName.size() <= 80
         && ((request.resource.data.kind == 'commande'
-            && request.resource.data.keys().hasOnly(['kind', 'article', 'taille', 'qte', 'nom', 'prenom', 'by', 'byName', 'at', 'status'])
+            && request.resource.data.keys().hasOnly(['kind', 'article', 'taille', 'qte', 'nom', 'prenom', 'flocage', 'by', 'byName', 'at', 'status'])
+            && (!('flocage' in request.resource.data) || (request.resource.data.flocage is string && request.resource.data.flocage.size() <= 40))
             && request.resource.data.article is string && request.resource.data.article.size() > 0 && request.resource.data.article.size() <= 100
             && request.resource.data.taille is string && request.resource.data.taille.size() <= 40
             && request.resource.data.nom is string && request.resource.data.nom.size() <= 60
