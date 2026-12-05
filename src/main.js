@@ -1839,6 +1839,8 @@ async function screenMemo(id) {
   const [pres, m, membres] = await Promise.all([loadSub(evPath(id).join('/') + '/' + presColl(id)), getDoc(memoDoc(id)), loadMembres().catch(() => [])]);
   // Échasses ou sol d'après le rôle actuel du membre (rôles Danseur échasses / Danseuse au sol), sinon d'après sa réponse.
   const rolesDe = Object.fromEntries(membres.map((x) => [x.id, x.roles || []]));
+  // Enfants inscrits : seulement leur prénom pour le moniteur (demande de Rémi), sans « enfant de … ».
+  Object.values(pres).forEach((p) => { if (p.enfant || /\(enfant de /.test(p.nom || '')) p.nom = String(p.nom || '').replace(/\s*\(enfant de [^)]*\)\s*$/, ''); });
   Object.entries(pres).forEach(([uid, p]) => { const r = rolesDe[uid]; if (r) p.categorie = r.includes('echasses') ? 'echasses' : r.includes('sol') ? 'sol' : r.includes('musicien') ? 'musicien' : 'autre'; });
   const memo = m.exists() ? m.data() : { note: '', danses: [] };
   let danses = (memo.danses || []).map((x) => ({ nom: x.nom || '', notes: x.notes || '', danseurs: [...(x.danseurs || [])], genre: x.genre || '', meneurs: Number(x.meneurs) || 0, tetes: [...(x.tetes || [])], file: { ...(x.file || {}) }, formations: JSON.parse(JSON.stringify(x.formations || {})) }));
