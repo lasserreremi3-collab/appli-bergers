@@ -323,3 +323,12 @@ test('utilisation de l’appli : chacun ses compteurs, la présidence lit', asyn
   await assertSucceeds(getDoc(doc(as('vice'), 'usage', j + '__danseur')));
   await assertSucceeds(getDocs(query(collection(as('presidente'), 'usage'), where('jour', '>=', '2026-12-01'))));
 });
+
+test('journal des inscriptions : chacun note ses réponses, la présidence lit', async () => {
+  const e = { nom: 'D', rep: 'oui', type: 'sortie', titre: 'Marché', evId: 'e1', quand: null, enfant: '', le: 1 };
+  await assertSucceeds(addDoc(collection(as('danseur'), 'journal'), { uid: 'danseur', ...e }));
+  await assertFails(addDoc(collection(as('danseur'), 'journal'), { uid: 'membre', ...e }));
+  await assertFails(addDoc(collection(as('danseur'), 'journal'), { uid: 'danseur', ...e, rep: 'peut' }));
+  await assertFails(getDocs(collection(as('danseur'), 'journal')));
+  await assertSucceeds(getDocs(collection(as('presidente'), 'journal')));
+});

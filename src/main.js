@@ -2716,6 +2716,18 @@ function brancherAdh(d, x = {}) {
   }));
 }
 
+// Journal des inscriptions (demande de Rémi) : chaque « je viens / je ne viens pas » est noté, lu seulement par la présidence.
+async function journaliser(quoi, id, rep, enfant) {
+  try {
+    let e = quoi === 'reunion' ? (resumes.reunionsParId || {})[id] : resumes.evts[id] || extParId(id);
+    if (!e && quoi !== 'reunion' && !String(id).startsWith('x~')) { const sn = await getDoc(doc(db, 'evenements', id)); if (sn.exists()) e = sn.data(); }
+    if (!e && quoi === 'reunion') { const sn = await getDoc(doc(db, 'reunions', id)); if (sn.exists()) e = sn.data(); }
+    const type = quoi === 'reunion' ? 'reunion' : e ? (e.externe ? genreExt(e) || 'autre' : e.type) : 'autre';
+    const d = e && toDate(e.debut);
+    await addDoc(collection(db, 'journal'), { uid: state.user.uid, nom: String((state.profil && state.profil.nom) || '').slice(0, 80), rep: rep ? 'oui' : 'non', type: String(type || 'autre').slice(0, 20),
+      titre: String((e && e.titre) || 'Rendez-vous').slice(0, 120), evId: String(id).slice(0, 200), quand: d ? Timestamp.fromDate(d) : null, enfant: enfant ? String(enfant).slice(0, 40) : '', le: serverTimestamp() });
+  } catch (err) { console.warn('journal', err.code || err); }
+}
 // ---------- Présidence : qui utilise l'appli et ce qu'on y fait le plus (demande de Rémi) ----------
 // Gratuit : chaque personne a un document par jour (usage/<jour>__<uid>) avec ses compteurs de pages et d'actions.
 // Les compteurs sont regroupés et envoyés au plus toutes les 30 secondes (ou quand on quitte l'appli) : très peu d'écritures.
@@ -2762,14 +2774,16 @@ document.addEventListener('submit', (ev) => { const id = ev.target && ev.target.
 function carteAnalyse() {
   return `<a class="treso-carte convoc-carte" href="#analyse"><span class="pole-ico" aria-hidden="true">📈</span><span class="grow"><strong>Utilisation de l’appli</strong><span class="muted">Qui l’utilise, quand, et ce qu’on y fait le plus</span></span><span class="fleche">→</span></a>`;
 }
-let analysePeriode = 30, analyseQui = '', analyseFiltre = 'tous';
+let analysePeriode = 30, analyseQui = '', analyseFiltre = 'tous', analyseJournal = 'tous', analyseJournalOuvert = false;
 async function screenAnalyse() {
   if (!isPresidence()) { location.hash = '#accueil'; return; }
   await envoyerSuivi();
   const P = analysePeriode, J = 86400e3;
   // On lit aussi la période d'avant, pour dire si l'appli est plus ou moins utilisée.
   const depuis = jourLocal(new Date(Date.now() - (P - 1) * J)), avant = jourLocal(new Date(Date.now() - (2 * P - 1) * J));
-  const [snap, membres] = await Promise.all([getDocs(query(collection(db, 'usage'), where('jour', '>=', avant))), loadMembres()]);
+  const [snap, membres, jsnap] = await Promise.all([getDocs(query(collection(db, 'usage'), where('jour', '>=', avant))), loadMembres(),
+    getDocs(query(collection(db, 'journal'), where('le', '>=', Timestamp.fromDate(new Date(new Date().setHours(0, 0, 0, 0) - (P - 1) * J))), orderBy('le', 'desc'), limit(400))).catch(() => ({ docs: [] }))]);
+  const journal = jsnap.docs.map((d) => d.data()).filter((x) => !analyseQui || x.uid === analyseQui);
   const lus = snap.docs.map((d) => d.data());
   const tous = lus.filter((d) => d.jour >= depuis), precedents = lus.filter((d) => d.jour < depuis);
   const docs = analyseQui ? tous.filter((d) => d.uid === analyseQui) : tous;
@@ -2837,13 +2851,26 @@ async function screenAnalyse() {
         <div class="chips">${filtres.map(([k, l]) => `<button class="leg ${f[0] === k ? 'on' : ''}" data-an-f="${k}">${l}</button>`).join('')}</div>
         <div class="an-gens">${liste.filter(f[2]).map((p) => `<button class="an-pers${p.jours ? '' : ' absent'}" data-an-uid="${esc(p.uid)}"><span class="an-point" aria-hidden="true">${p.jours ? '🟢' : '⚪'}</span><span class="grow"><b>${esc(p.nom || 'Sans nom')}</b><span class="muted">${p.jours ? `${p.jours} j · ${p.actions} action${p.actions > 1 ? 's' : ''}` : 'pas venu'}</span></span><span class="an-quand">${esc(quand(p.derniere))}</span></button>`).join('') || '<p class="muted">Personne ici.</p>'}</div></section>`;
   }
+  const JT = { evenement: ['🎉', 'Événements'], sortie: ['🚌', 'Sorties'], entrainement: ['👟', 'Entraînements'], reunion: ['📣', 'Réunions'] };
+  const jType = (x) => (JT[x.type] ? x.type : 'autre');
+  const jf = [['tous', 'Tout'], ...Object.entries(JT).map(([k, [e, l]]) => [k, `${e} ${l}`])].map(([k, l]) => [k, l, journal.filter((x) => k === 'tous' || jType(x) === k).length]);
+  const jListe = journal.filter((x) => analyseJournal === 'tous' || jType(x) === analyseJournal);
+  const jHeure = (d) => { if (!d) return ''; const j = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / J); return (j === 0 ? 'aujourd’hui' : j === 1 ? 'hier' : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })) + ' à ' + fmtHeure(d); };
+  const journalHtml = `<details class="bloc an-journal"${analyseJournalOuvert ? ' open' : ''}><summary><span class="bloc-titre">📜 Tout ce que font les gens</span><span class="an-nb">${journal.length}</span></summary>
+    <p class="muted an-astuce">Chaque inscription à un événement, une sortie, un entraînement ou une réunion, la plus récente en haut.</p>
+    <div class="chips">${jf.filter(([k, , n]) => k === 'tous' || n).map(([k, l, n]) => `<button class="leg ${analyseJournal === k ? 'on' : ''}" data-an-j="${k}">${l} (${n})</button>`).join('')}</div>
+    <div class="an-fil">${jListe.slice(0, 200).map((x) => { const t = JT[jType(x)] || ['📅', ''], q = toDate(x.quand);
+      return `<div class="an-ev ${x.rep === 'oui' ? 'oui' : 'non'}"><span class="an-ev-ico" aria-hidden="true">${x.rep === 'oui' ? '✅' : '❌'}</span><span class="grow"><span><b>${esc(x.enfant ? `${x.enfant} (enfant de ${x.nom})` : x.nom)}</b> ${x.rep === 'oui' ? 'vient' : 'ne vient pas'} ${x.type === 'reunion' ? 'à la réunion' : 'à'} ${t[0]} <b>${esc(x.titre)}</b>${q ? ` <span class="muted">du ${esc(q.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }))}</span>` : ''}</span><span class="muted an-ev-h">${esc(jHeure(toDate(x.le)))}</span></span></div>`; }).join('') || '<p class="muted">Aucune inscription sur cette période pour l’instant.</p>'}</div></details>`;
   layout('Utilisation de l’appli', `${fil}
     <section class="module-tete an-tete"><h2>Utilisation de l’appli <span class="emoji" aria-hidden="true">📈</span></h2>${periodes}${choixMembre}</section>
     ${corps}
+    ${journalHtml}
     <p class="muted an-note">Compté depuis le 5 décembre 2026 · visible seulement par la présidence.</p>
   `, { back: true });
   const voir = (u) => { analyseQui = u; render(); window.scrollTo(0, 0); };
   document.querySelectorAll('[data-an-p]').forEach((b) => b.addEventListener('click', () => { analysePeriode = Number(b.dataset.anP); render(); }));
+  document.querySelectorAll('[data-an-j]').forEach((b) => b.addEventListener('click', () => { analyseJournal = b.dataset.anJ; analyseJournalOuvert = true; render(); }));
+  const jd = document.querySelector('.an-journal'); if (jd) jd.addEventListener('toggle', () => { analyseJournalOuvert = jd.open; });
   document.querySelectorAll('[data-an-f]').forEach((b) => b.addEventListener('click', () => { analyseFiltre = b.dataset.anF; render(); }));
   document.getElementById('an-qui').addEventListener('change', (ev) => voir(ev.target.value));
   const tousB = document.getElementById('an-tous'); if (tousB) tousB.addEventListener('click', () => voir(''));
@@ -3041,10 +3068,12 @@ const actions = {
     const en = el.dataset.enfant && mesEnfants().find((x) => x.id === el.dataset.enfant);
     if (en) {
       toast(el.dataset.rep === 'oui' ? `✅ C’est noté, ${en.prenom} vient !` : `❌ Noté : ${en.prenom} ne vient pas`);
+      journaliser('presence', el.dataset.id, el.dataset.rep === 'oui', en.prenom);
       await setDoc(presDoc(el.dataset.id, cleEnfant(en)), { reponse: el.dataset.rep, categorie: en.categorie === 'echasses' ? 'echasses' : 'sol', nom: en.prenom + ' (enfant de ' + ((state.profil && state.profil.nom) || '') + ')', parent: state.user.uid, enfant: true, le: serverTimestamp() });
       render(); return;
     }
     toast(el.dataset.rep === 'oui' ? '✅ C’est noté, vous venez !' : '❌ Noté : vous ne venez pas');
+    journaliser('presence', el.dataset.id, el.dataset.rep === 'oui');
     await setDoc(presDoc(el.dataset.id, state.user.uid), {
       reponse: el.dataset.rep, categorie: dancerCat() || 'membre', nom: state.profil ? state.profil.nom : '', le: serverTimestamp()
     });
@@ -3063,6 +3092,7 @@ const actions = {
   'del-event': (el) => { if (confirm('Supprimer cet événement ? Il sera aussi retiré de l’agenda Google.')) safe(async () => { await deleteDoc(doc(db, 'evenements', el.dataset.id)); fermerFenetre(); toast('🗑️ Supprimé : retiré de l’agenda Google d’ici 5 minutes'); if (location.hash.startsWith('#evenement')) location.hash = '#agenda'; else render(); }); },
   reunion: (el) => safe(async () => {
     if (el.dataset.v === '1') confettis(el);
+    journaliser('reunion', el.dataset.id, el.dataset.v === '1');
     await setDoc(doc(db, 'reunions', el.dataset.id, 'reponses', state.user.uid), { vient: el.dataset.v === '1', nom: state.profil ? state.profil.nom : '' });
     render();
   }),

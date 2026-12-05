@@ -139,6 +139,15 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Journal des inscriptions (demande de Rémi) : chacun ajoute ses propres réponses ; la présidence le lit.
+    match /journal/{id} {
+      allow read: if isPresidence();
+      allow create: if isActive() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'nom', 'rep', 'type', 'titre', 'evId', 'quand', 'enfant', 'le'])
+        && request.resource.data.rep in ['oui', 'non'] && request.resource.data.titre is string && request.resource.data.titre.size() <= 120;
+      allow update, delete: if false;
+    }
+
     // Membres du fichier Google Sheets (demande de Rémi) : présidence, secrétariat et trésorerie.
     // « fichier » est écrit par la synchro ; « conf » garde le lien collé dans l'appli.
     function gereAdh() { return canTreso() || isSecretariat(); }
