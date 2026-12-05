@@ -3071,7 +3071,13 @@ async function screenVetSuivi() {
   const ordre = [...statuts, ...new Set(lignes.map(statutDe).filter((s) => !statuts.includes(s)))];
   const parStatut = {}; lignes.forEach((l) => { (parStatut[statutDe(l)] = parStatut[statutDe(l)] || []).push(l); });
   // À commander chez le fournisseur : total des commandes au premier statut, par vêtement et par taille.
-  const recap = {}; (parStatut[statuts[0]] || []).forEach((l) => { if (grille) itemsG(l).forEach((x) => { const k = x.nom + ' · ' + (x.taille || '?'); recap[k] = (recap[k] || 0) + x.n; }); else { const k = (val(l, 'article') || '?') + ' · ' + (val(l, 'taille') || '?'); recap[k] = (recap[k] || 0) + qte(l); } });
+  // À commander chez le fournisseur (demande de Rémi) : seulement les commandes « Demandée » déjà payées, détaillées par vêtement puis par taille.
+  const aCmd = (parStatut[statuts[0]] || []).filter((l) => c.paye < 0 || payeDe(l));
+  const nonPayees = c.paye >= 0 ? (parStatut[statuts[0]] || []).filter((l) => !payeDe(l)).length : 0;
+  const recap = {}; const ajouterR = (nom, taille, n) => { const g = (recap[nom] = recap[nom] || { n: 0, tailles: {}, qui: [] }); g.n += n; const tk = taille || 'taille ?'; g.tailles[tk] = (g.tailles[tk] || 0) + n; };
+  aCmd.forEach((l) => { if (grille) itemsG(l).forEach((x) => ajouterR(x.nom, x.taille, x.n)); else ajouterR(val(l, 'article') || '?', val(l, 'taille'), qte(l)); });
+  const ordreT = (t) => { const i = ['xxs', 'xs', 's', 'm', 'l', 'xl', 'xxl', '2xl', '3xl', '4xl'].indexOf(String(t).toLowerCase()); const a = parseInt(t, 10); return i >= 0 ? 100 + i : !isNaN(a) ? a : 999; };
+  const totalCmd = Object.values(recap).reduce((n, g) => n + g.n, 0);
   const erreurs = vet.ops.filter((o) => o.status === 'erreur' && o.by === state.user.uid && Date.now() - toDate(o.faitLe || o.at) < 86400e3);
   layout('Commandes de vêtements', `${fil}${tete}
     ${d.error ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}
@@ -3079,7 +3085,11 @@ async function screenVetSuivi() {
     <div class="vet-tuiles">${ordre.filter((s) => (parStatut[s] || []).length || statuts.includes(s)).map((s, i) => `<a class="vet-tuile" href="#vg-${i}"><b>${(parStatut[s] || []).reduce((n, l) => n + qte(l), 0)}</b><span>${VET_STATUT_EMOJI(s, statuts.indexOf(s))} ${esc(s)}</span></a>`).join('')}</div>
     ${totalEur ? `<div class="vet-total"><span>💶 Montant de toutes les commandes</span><b>${eur(totalEur)}</b></div>` : ''}
     ${c.paye >= 0 && lignes.length ? `<div class="vet-paye-resume"><span class="vet-paye oui">✅ ${nbPayes} payée${nbPayes > 1 ? 's' : ''}</span><span class="vet-paye non">⏳ ${lignes.length - nbPayes} pas payée${lignes.length - nbPayes > 1 ? 's' : ''}${aEncaisser ? ' · ' + eur(aEncaisser) + ' à encaisser' : ''}</span></div>` : ''}
-    ${Object.keys(recap).length ? `<section class="bloc vet-recap"><h3 class="bloc-titre">🧾 À commander (${esc(statuts[0])})</h3><div class="vet-recap-l">${Object.entries(recap).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([k, n]) => `<span class="pill">${esc(k)} <b>× ${n}</b></span>`).join('')}</div></section>` : ''}
+    <section class="bloc vet-recap"><h3 class="bloc-titre">🧾 À commander chez le fournisseur${c.paye >= 0 ? ' (commandes payées)' : ''}</h3>
+      ${totalCmd ? `<p class="muted">${totalCmd} vêtement${totalCmd > 1 ? 's' : ''} au statut « ${esc(statuts[0])} »${c.paye >= 0 ? ' et payés' : ''}. Une fois commandés, passez-les en « ${esc(statuts[1] || 'Commandée')} ».</p>
+      <div class="vet-recap-g">${Object.entries(recap).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([nom, g]) => `<div class="vet-recap-art"><div class="row between"><b>👕 ${esc(nom)}</b><span class="vet-recap-n">× ${g.n}</span></div><div class="vet-recap-l">${Object.entries(g.tailles).sort((a, b) => ordreT(a[0]) - ordreT(b[0]) || a[0].localeCompare(b[0], 'fr')).map(([t, n]) => `<span class="pill">${esc(t)} <b>× ${n}</b></span>`).join('')}</div></div>`).join('')}</div>` : '<p class="muted">Rien à commander pour l’instant.</p>'}
+      ${nonPayees ? `<p class="vet-info">⏳ ${nonPayees} commande${nonPayees > 1 ? 's' : ''} pas encore payée${nonPayees > 1 ? 's' : ''} (pas comptée${nonPayees > 1 ? 's' : ''} ici).</p>` : ''}
+    </section>
     <label class="field recherche"><input id="vet-cherche" placeholder="🔎 Chercher un membre, un vêtement…" value="${esc(vet.q)}" aria-label="Chercher"></label>
     ${nouvelles.length ? `<div class="vet-liste">${nouvelles.map((o) => `<div class="vet-carte attente"><span class="vet-ico">⏳</span><span class="grow"><b>${esc(o.byName || '')} · ${esc((cat.noms || {})[o.article] || o.article)} ${esc(o.taille || '')} × ${Number(o.qte) || 1}</b><span class="muted">Nouvelle commande, arrive dans le fichier en moins de 5 min</span></span></div>`).join('')}</div>` : ''}
     <div id="vet-groupes">${ordre.map((s, i) => { const ls = parStatut[s] || []; if (!ls.length) return '';

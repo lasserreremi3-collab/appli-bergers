@@ -1278,3 +1278,7 @@ button.vet-paye { cursor: pointer; }
 .vet-carte { flex-wrap: wrap; }
 .vet-err { flex-basis: 100%; color: #b3401f; font-size: .85rem; font-weight: 700; }
 .vet-info { flex-basis: 100%; color: #6b5a1f; background: #fff8df; border-radius: 10px; padding: 6px 10px; font-size: .85rem; font-weight: 600; }
+.vet-recap-g { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.vet-recap-art { background: #fff; border: 2px solid #d9e8f5; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.vet-recap-n { font-family: Fredoka, sans-serif; font-weight: 700; color: var(--bleu); font-size: 1.1rem; }
+.vet-recap .vet-info { margin-top: 8px; }
