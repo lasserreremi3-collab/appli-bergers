@@ -568,7 +568,7 @@ async function screenAccueil() {
   if (isBureau()) bureau.push(tile('or', '🗂️', 'Drive', 'documents du bureau', '#bureau'));
   const autres = [];
   if (isEntraineur()) autres.push(tile('rouge', '🎯', 'Mémo', 'danses et placements', '#entraineur'));
-  autres.push(tile('violet', '👕', 'Vêtements', 'commander une tenue', '#vetements'));
+  autres.push(tile('violet', '👕', 'Je commande un vêtement des Bergers', 'sweat, t-shirt… à votre nom', '#vetements'));
   if (voitCommissions() && !isBureau()) autres.push(tile('violet', '🧩', mesCommissions().length, 'commission' + (mesCommissions().length > 1 ? 's' : ''), '#commissions'));
   const finSemaine = new Date(debutJour(now).getTime() + 7 * 86400e3);
   const semaine = futurs.filter((e) => toDate(e.debut) < finSemaine);
