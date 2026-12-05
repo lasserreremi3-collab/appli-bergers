@@ -724,14 +724,16 @@ async function screenAgenda() {
   // Résumé du mois affiché, lisible d'un coup d'œil (pour tout le monde).
   const mRef = agendaVue === 'liste' ? auj : agendaRef;
   const m0 = new Date(mRef.getFullYear(), mRef.getMonth(), 1), m1 = new Date(mRef.getFullYear(), mRef.getMonth() + 1, 1);
-  const duMois = tous.filter((e) => { const d = toDate(e.debut); return d >= m0 && d < m1; });
+  // Les rendez-vous déjà passés du mois en cours sont retirés (demande de Rémi) ; un mois passé reste affiché en entier.
+  const depuis = m1 > debutJour(auj) && m0 < debutJour(auj) ? debutJour(auj) : m0;
+  const duMois = tous.filter((e) => { const d = toDate(e.debut); return d >= depuis && d < m1; });
   resumes.evts = { ...resumes.evts, ...Object.fromEntries(duMois.map((e) => [e.id, e])) };
   const nomMois = m0.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
   const compte = (t) => duMois.filter((e) => e.type === t || genreExt(e) === t).length;
-  const resumeMois = `<section class="bloc resume-mois"><h3 class="bloc-titre">🗒️ En ${esc(nomMois)}</h3>
+  const resumeMois = `<section class="bloc resume-mois"><h3 class="bloc-titre">🗒️ En ${esc(nomMois)}${depuis > m0 ? ' · à venir' : ''}</h3>
     <div class="rm-totaux">${[['sortie', '🚌', 'sortie'], ['entrainement', '👟', 'entraînement'], ['evenement', '🎉', 'événement']].map(([t, i, l]) => { const n = compte(t); return n ? `<span class="pill t-${t}">${i} ${n} ${l}${n > 1 ? 's' : ''}</span>` : ''; }).join('')}${duMois.length ? `<span class="pill">${duMois.length} rendez-vous en tout</span>` : ''}</div>
     ${duMois.length ? `<div class="rm-liste">${duMois.map((e) => { const d = toDate(e.debut), passe = d < debutJour(auj);
-      return `<button class="rm-ligne${passe ? ' passe' : ''}" data-action="resume-evt" data-id="${esc(e.id)}"><span class="rm-j">${esc(fmtJour(d))} <b>${d.getDate()}</b></span><span class="rm-pt t-${esc(e.type)}${brille(e)}"${extStyle(e)}></span><span class="rm-t">${e.externe ? '📅' : TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</span><span class="rm-h">${e.journee ? 'journée' : fmtHeure(d)}</span></button>`; }).join('')}</div>` : '<p class="muted">Rien de prévu ce mois-ci.</p>'}
+      return `<button class="rm-ligne${passe ? ' passe' : ''}" data-action="resume-evt" data-id="${esc(e.id)}"><span class="rm-j">${esc(fmtJour(d))} <b>${d.getDate()}</b></span><span class="rm-pt t-${esc(e.type)}${brille(e)}"${extStyle(e)}></span><span class="rm-t">${e.externe ? '📅' : TYPE_EMOJI[e.type] || ''} ${esc(e.titre)}</span><span class="rm-h">${e.journee ? 'journée' : fmtHeure(d)}</span></button>`; }).join('')}</div>` : `<p class="muted">${depuis > m0 ? 'Plus rien de prévu d’ici la fin du mois.' : 'Rien de prévu ce mois-ci.'}</p>`}
   </section>`;
   layout('Agenda', `
     <section class="module-tete">
