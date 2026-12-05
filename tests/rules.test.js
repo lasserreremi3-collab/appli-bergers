@@ -389,3 +389,14 @@ test('vêtements : chaque membre commande pour soi, le bureau suit', async () =>
   const set = (uid) => addDoc(collection(as(uid), 'vetementsOps'), { kind: 'set', row: 2, expect: 'a', cells: { 3: 'Livrée' }, by: uid, byName: uid, at: 'x', status: 'pending' });
   await assertFails(set('membre')); await assertFails(set('bureau')); await assertSucceeds(set('tresoriere'));
 });
+
+test('costumes : la commission costumes lit et demande des modifications', async () => {
+  await assertFails(getDoc(doc(as('commis'), 'costumes', 'fichier')));
+  await assertFails(setDoc(doc(as('commis'), 'costumes', 'conf'), { comm: 'c1' }));
+  await assertSucceeds(setDoc(doc(as('presidente'), 'costumes', 'conf'), { comm: 'c1' }));
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'costumes', 'fichier'), { lignes: '[]' }); });
+  await assertSucceeds(getDoc(doc(as('commis'), 'costumes', 'fichier')));
+  await assertFails(getDoc(doc(as('membre'), 'costumes', 'fichier')));
+  const op = (uid) => addDoc(collection(as(uid), 'costumesOps'), { kind: 'set', row: 2, expect: 'a', cells: { 3: 'Léa' }, by: uid, at: 'x', status: 'pending' });
+  await assertSucceeds(op('commis')); await assertFails(op('membre'));
+});

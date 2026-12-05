@@ -41,5 +41,12 @@ test('échasses : lit l’onglet du lien, attribue, ajoute, supprime', async () 
   await db.collection('echassesOps').add({ kind: 'delete', row: 3, expect: '2|80 cm|Attribuée|Paul', at: '4', status: 'pending' });
   await E.synchroniserEchasses();
   assert.equal(feuille.length, 3);
+  // Costumes : même fichier que les échasses (aucun lien collé), 2e onglet.
+  await db.collection('costumes').doc('conf').set({ comm: 'c9' });
+  r = await E.synchroniserCostumes();
+  assert.equal(r.relie, true);
+  const fc = (await db.collection('costumes').doc('fichier').get()).data();
+  assert.equal(fc.onglet, 'Feuille 1'); assert.match(fc.lienUtilise, /AAAAAAAA/);
+  assert.equal(E.choisirOngletInv([{ title: 'Échasses', sheetId: 1 }, { title: 'Costumes', sheetId: 2 }], null, E.INVENTAIRES.costumes).sheetId, 2);
   server.close();
 });

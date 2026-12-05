@@ -88,16 +88,28 @@ async function appliquer(op, { onglet, sheetId }) {
   }
   throw new Error('type de demande inconnu');
 }
-export async function synchroniserEchasses() {
-  const conf = (await db.collection('echasses').doc('conf').get()).data() || {};
-  ID = idDuLien(conf.lien);
+// Même mini-appli pour les costumes (commission Costumes) : même fichier que les échasses par défaut, onglet « costume » ou 2e onglet.
+export const INVENTAIRES = {
+  echasses: { coll: 'echasses', ops: 'echassesOps', nomOnglet: /[ée]chasse/i, rang: 0, nom: 'Échasses' },
+  costumes: { coll: 'costumes', ops: 'costumesOps', nomOnglet: /costume|tenue/i, rang: 1, nom: 'Costumes', lienDe: 'echasses' }
+};
+export function choisirOngletInv(ps, gid, cfg) {
+  return ps.find((x) => gid != null && x.sheetId === gid) || ps.find((x) => cfg.nomOnglet.test(x.title)) || ps[cfg.rang] || ps[0];
+}
+export async function synchroniserInventaire(cfg) {
+  const conf = (await db.collection(cfg.coll).doc('conf').get()).data() || {};
+  let lien = conf.lien || '';
+  if (!idDuLien(lien) && cfg.lienDe) lien = ((await db.collection(cfg.lienDe).doc('conf').get()).data() || {}).lien || '';
+  ID = idDuLien(lien);
   if (!ID) return { relie: false };
   const meta = await api('?fields=properties.title,sheets.properties(title,sheetId)');
-  const ps = (meta.sheets || []).map((s) => s.properties), gid = gidDuLien(conf.lien);
-  const p = ps.find((x) => gid != null && x.sheetId === gid) || ps.find((x) => /[ée]chasse/i.test(x.title)) || ps[0];
+  const ps = (meta.sheets || []).map((s) => s.properties);
+  // Le lien des costumes peut venir des échasses : on ne suit son onglet (#gid) que s'il a été collé pour les costumes.
+  const gid = conf.lien ? gidDuLien(conf.lien) : null;
+  const p = cfg.lienDe && !conf.lien ? (ps.find((x) => cfg.nomOnglet.test(x.title)) || ps[cfg.rang] || ps[0]) : choisirOngletInv(ps, gid, cfg);
   if (!p) throw new Error('Le fichier n’a pas d’onglet.');
   const ctx = { onglet: p.title, sheetId: p.sheetId };
-  const ops = (await db.collection('echassesOps').where('status', '==', 'pending').get()).docs.sort((a, b) => String(a.data().at).localeCompare(String(b.data().at)));
+  const ops = (await db.collection(cfg.ops).where('status', '==', 'pending').get()).docs.sort((a, b) => String(a.data().at).localeCompare(String(b.data().at)));
   let faites = 0;
   for (const d of ops) {
     try { const ligne = await appliquer(d.data(), ctx); await d.ref.update({ status: 'ok', ligne, faitLe: Timestamp.now() }); faites++; }
@@ -105,20 +117,24 @@ export async function synchroniserEchasses() {
   }
   const rows = await lireTout(ctx.onglet), hdr = ligneEntete(rows), lst = await listes(ctx.onglet, hdr);
   const lignes = []; rows.forEach((r, i) => { if (i > hdr && !vide(r)) lignes.push([i + 1, ...r.map(t)]); });
-  const data = { entetes: JSON.stringify((rows[hdr] || []).map(t)), lignes: JSON.stringify(lignes), options: JSON.stringify(lst.options), cases: lst.cases, onglet: ctx.onglet, titre: t(meta.properties && meta.properties.title) };
+  const data = { entetes: JSON.stringify((rows[hdr] || []).map(t)), lignes: JSON.stringify(lignes), options: JSON.stringify(lst.options), cases: lst.cases, onglet: ctx.onglet, titre: t(meta.properties && meta.properties.title), lienUtilise: lien };
   const empreinte = createHash('sha1').update(JSON.stringify(data)).digest('hex');
-  const ref = db.collection('echasses').doc('fichier'), avant = await ref.get();
+  const ref = db.collection(cfg.coll).doc('fichier'), avant = await ref.get();
   const change = !avant.exists || avant.data().empreinte !== empreinte || !!avant.data().error;
   if (change) await ref.set({ ...data, empreinte, at: new Date().toISOString(), majLe: Timestamp.now(), error: null });
   else await ref.update({ at: new Date().toISOString() });
   return { relie: true, lignes: lignes.length, faites, erreurs: ops.length - faites, change };
 }
+export const synchroniserEchasses = () => synchroniserInventaire(INVENTAIRES.echasses);
+export const synchroniserCostumes = () => synchroniserInventaire(INVENTAIRES.costumes);
 if (import.meta.url === `file://${process.argv[1]}`) {
-  synchroniserEchasses()
-    .then((s) => { console.log('Échasses', JSON.stringify(s)); process.exit(0); })
-    .catch(async (e) => {
-      console.error('Échasses : échec');
-      try { await db.collection('echasses').doc('fichier').set({ error: String(e.message || e).slice(0, 300), at: new Date().toISOString() }, { merge: true }); } catch {}
-      process.exit(1);
-    });
+  let code = 0;
+  for (const cfg of Object.values(INVENTAIRES)) {
+    try { console.log(cfg.nom, JSON.stringify(await synchroniserInventaire(cfg))); }
+    catch (e) {
+      code = 1; console.error(cfg.nom + ' : échec');
+      try { await db.collection(cfg.coll).doc('fichier').set({ error: String(e.message || e).slice(0, 300), at: new Date().toISOString() }, { merge: true }); } catch {}
+    }
+  }
+  process.exit(code);
 }
