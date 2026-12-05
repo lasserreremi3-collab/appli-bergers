@@ -50,3 +50,11 @@ test('échasses : lit l’onglet du lien, attribue, ajoute, supprime', async () 
   assert.equal(E.choisirOngletInv([{ title: 'Échasses', sheetId: 1 }, { title: 'Costumes', sheetId: 2 }], null, E.INVENTAIRES.costumes).sheetId, 2);
   server.close();
 });
+
+test('costumes : en-têtes sur deux lignes', () => {
+  const rows = [['N°', 'NOM', 'JUPE', '', '', 'TABLIER', '', 'COIFFE'], ['', '', 'COULEUR', 'NBRE PLIS', 'HAUTEUR', 'COULEUR', 'HAUTEUR', ''], ['A', 'Alaia', 'Beige', '5', '97', 'Noir', '88', 'Carré']];
+  const f = E.fusionEntetes(rows, 0);
+  assert.deepEqual(f.entetes, ['N°', 'NOM', 'JUPE · COULEUR', 'JUPE · NBRE PLIS', 'JUPE · HAUTEUR', 'TABLIER · COULEUR', 'TABLIER · HAUTEUR', 'COIFFE']);
+  assert.equal(f.debut, 2);
+  assert.equal(E.fusionEntetes([['N°', 'Taille', 'Statut'], ['1', '60 cm', 'Disponible']], 0).debut, 1);
+});

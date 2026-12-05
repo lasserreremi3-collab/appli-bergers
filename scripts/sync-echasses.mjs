@@ -59,7 +59,7 @@ async function listes(o, hdr) {
   return { options: opt, cases: [...cases] };
 }
 async function appliquer(op, { onglet, sheetId }) {
-  const rows = await lireTout(onglet), hdr = ligneEntete(rows), n0 = (rows[hdr] || []).length;
+  const rows = await lireTout(onglet), hdr = ligneEntete(rows), n0 = fusionEntetes(rows, hdr).entetes.length;
   const verifier = () => {
     const n = Number(op.row);
     if (!Number.isInteger(n) || n <= hdr + 1 || n > rows.length) throw new Error('ligne introuvable');
@@ -88,6 +88,19 @@ async function appliquer(op, { onglet, sheetId }) {
   }
   throw new Error('type de demande inconnu');
 }
+// En-têtes sur deux lignes (ex. costumes : « JUPE | | | TABLIER… » puis « COULEUR | NBRE PLIS | … ») : fusionnés en « JUPE · COULEUR ».
+const estNombre = (v) => /^[\d\s.,?/-]+$/.test(t(v));
+export function fusionEntetes(rows, hdr) {
+  const H = (rows[hdr] || []).map(t), S = (rows[hdr + 1] || []).map(t);
+  const n = Math.max(H.length, S.length), remplisS = S.filter(Boolean);
+  const videsH = Array.from({ length: n }, (_, i) => i).filter((i) => !H[i]);
+  const sousTitres = remplisS.length >= 3 && videsH.length >= 1 && videsH.filter((i) => S[i]).length >= Math.ceil(videsH.length / 2)
+    && remplisS.filter((v) => !estNombre(v)).length >= remplisS.length * 0.7 && remplisS.every((v) => v.length <= 30);
+  if (!sousTitres) return { entetes: H, debut: hdr + 1 };
+  let groupe = '';
+  const entetes = Array.from({ length: n }, (_, i) => { if (H[i]) groupe = H[i]; return S[i] ? (groupe && groupe !== S[i] ? groupe + ' · ' + S[i] : S[i]) : H[i]; });
+  return { entetes, debut: hdr + 2 };
+}
 // Même mini-appli pour les costumes (commission Costumes) : même fichier que les échasses par défaut, onglet « costume » ou 2e onglet.
 export const INVENTAIRES = {
   echasses: { coll: 'echasses', ops: 'echassesOps', nomOnglet: /[ée]chasse/i, rang: 0, nom: 'Échasses' },
@@ -115,9 +128,9 @@ export async function synchroniserInventaire(cfg) {
     try { const ligne = await appliquer(d.data(), ctx); await d.ref.update({ status: 'ok', ligne, faitLe: Timestamp.now() }); faites++; }
     catch (e) { await d.ref.update({ status: 'erreur', error: String(e.message || e).slice(0, 300), faitLe: Timestamp.now() }); }
   }
-  const rows = await lireTout(ctx.onglet), hdr = ligneEntete(rows), lst = await listes(ctx.onglet, hdr);
-  const lignes = []; rows.forEach((r, i) => { if (i > hdr && !vide(r)) lignes.push([i + 1, ...r.map(t)]); });
-  const data = { entetes: JSON.stringify((rows[hdr] || []).map(t)), lignes: JSON.stringify(lignes), options: JSON.stringify(lst.options), cases: lst.cases, onglet: ctx.onglet, titre: t(meta.properties && meta.properties.title), lienUtilise: lien };
+  const rows = await lireTout(ctx.onglet), hdr = ligneEntete(rows), fu = fusionEntetes(rows, hdr), lst = await listes(ctx.onglet, fu.debut - 1);
+  const lignes = []; rows.forEach((r, i) => { if (i >= fu.debut && !vide(r)) lignes.push([i + 1, ...r.map(t)]); });
+  const data = { entetes: JSON.stringify(fu.entetes), lignes: JSON.stringify(lignes), options: JSON.stringify(lst.options), cases: lst.cases, onglet: ctx.onglet, titre: t(meta.properties && meta.properties.title), lienUtilise: lien };
   const empreinte = createHash('sha1').update(JSON.stringify(data)).digest('hex');
   const ref = db.collection(cfg.coll).doc('fichier'), avant = await ref.get();
   const change = !avant.exists || avant.data().empreinte !== empreinte || !!avant.data().error;
