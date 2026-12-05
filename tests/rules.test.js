@@ -344,3 +344,27 @@ test('matériel et courses : la présidence gère, chacun s’en occupe pour soi
   await assertFails(deleteDoc(doc(as('membre'), 'besoins', 'b1')));
   await assertSucceeds(deleteDoc(doc(as('presidente'), 'besoins', 'b1')));
 });
+
+test('réparations : la présidence ajoute, la commission avance la réparation', async () => {
+  const r = { comm: 'c1', objet: 'Échasse n°4 fendue', detail: '', urgence: 'urgent', echeance: '', statut: 'afaire', qui: '', quiNom: '', notes: [], par: 'vice', parNom: 'V', le: 1 };
+  await assertFails(setDoc(doc(as('commis'), 'reparations', 'r1'), r));
+  await assertSucceeds(setDoc(doc(as('vice'), 'reparations', 'r1'), r));
+  await assertSucceeds(getDocs(query(collection(as('commis'), 'reparations'), where('comm', '==', 'c1'))));
+  await assertFails(getDocs(query(collection(as('membre'), 'reparations'), where('comm', '==', 'c1'))));
+  await assertSucceeds(updateDoc(doc(as('commis'), 'reparations', 'r1'), { statut: 'encours', qui: 'commis', quiNom: 'C', notes: [{ nom: 'C', txt: 'colle achetée' }] }));
+  await assertFails(updateDoc(doc(as('commis'), 'reparations', 'r1'), { objet: 'Autre' }));
+  await assertFails(deleteDoc(doc(as('commis'), 'reparations', 'r1')));
+  await assertSucceeds(deleteDoc(doc(as('presidente'), 'reparations', 'r1')));
+});
+
+test('échasses : la commission matériel lit et demande des modifications', async () => {
+  await assertFails(setDoc(doc(as('commis'), 'echasses', 'conf'), { lien: 'x', comm: 'c1' }));
+  await assertSucceeds(setDoc(doc(as('presidente'), 'echasses', 'conf'), { lien: 'https://docs.google.com/spreadsheets/d/x/edit', comm: 'c1' }));
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'echasses', 'fichier'), { lignes: '[]' }); });
+  await assertSucceeds(getDoc(doc(as('commis'), 'echasses', 'fichier')));
+  await assertFails(getDoc(doc(as('membre'), 'echasses', 'fichier')));
+  const op = (uid) => addDoc(collection(as(uid), 'echassesOps'), { kind: 'set', row: 2, expect: 'a', cells: { 3: 'Léa' }, by: uid, at: 'x', status: 'pending' });
+  await assertSucceeds(op('commis'));
+  await assertFails(op('membre'));
+  await assertSucceeds(op('vice'));
+});

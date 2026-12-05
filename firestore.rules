@@ -158,6 +158,36 @@ service cloud.firestore {
         && request.resource.data.takers.diff(resource.data.takers).affectedKeys().hasOnly([request.auth.uid]));
     }
 
+    // Fiche de liaison des réparations (commissions Matériel et Costumes, demande de Rémi) :
+    // la présidence ajoute les besoins de réparation ; les membres de la commission suivent et avancent la réparation.
+    match /reparations/{id} {
+      allow read: if isBureau() || (isActive() && myCommissions().hasAny([resource.data.comm]));
+      allow create: if isPresidence()
+        && request.resource.data.keys().hasOnly(['comm', 'objet', 'detail', 'urgence', 'echeance', 'statut', 'qui', 'quiNom', 'notes', 'par', 'parNom', 'le', 'majLe'])
+        && request.resource.data.objet is string && request.resource.data.objet.size() <= 140;
+      allow update: if isPresidence() || (isActive() && myCommissions().hasAny([resource.data.comm])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['statut', 'qui', 'quiNom', 'notes', 'majLe'])
+        && request.resource.data.notes.size() <= 40);
+      allow delete: if isPresidence();
+    }
+    // Échasses (commission Matériel) : copie du fichier Google Sheets écrite par la synchro ; demandes de modification en file d'attente.
+    function commEch() { return get(/databases/$(database)/documents/echasses/conf).data.get('comm', ''); }
+    function voitEch() { return isBureau() || (isActive() && myCommissions().hasAny([commEch()])); }
+    match /echasses/{id} {
+      allow read: if voitEch();
+      allow write: if id == 'conf' && isPresidence()
+        && request.resource.data.keys().hasOnly(['lien', 'comm', 'par', 'le'])
+        && request.resource.data.lien is string && request.resource.data.lien.size() <= 400;
+    }
+    match /echassesOps/{id} {
+      allow read: if voitEch();
+      allow create: if (isPresidence() || (isActive() && myCommissions().hasAny([commEch()])))
+        && request.resource.data.keys().hasOnly(['kind', 'row', 'expect', 'cells', 'vals', 'nom', 'by', 'byName', 'at', 'status'])
+        && request.resource.data.kind in ['set', 'add', 'delete']
+        && request.resource.data.status == 'pending' && request.resource.data.by == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // Membres du fichier Google Sheets (demande de Rémi) : présidence, secrétariat et trésorerie.
     // « fichier » est écrit par la synchro ; « conf » garde le lien collé dans l'appli.
     function gereAdh() { return canTreso() || isSecretariat(); }

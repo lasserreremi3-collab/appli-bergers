@@ -39,7 +39,7 @@ jobs:
           for i in $(seq 1 "$tours"); do
             t0=$(date +%s)
             echo "::group::Tour $i"
-            for s in sync-agenda sync-agendas notifier sync-drive sync-tresorerie sync-adherents import-archives; do
+            for s in sync-agenda sync-agendas notifier sync-drive sync-tresorerie sync-adherents sync-echasses import-archives; do
               timeout 240 node "scripts/$s.mjs" || echo "$s : échec (on continue)"
             done
             echo "::endgroup::"

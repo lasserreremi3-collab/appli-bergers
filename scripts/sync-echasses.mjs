@@ -1,0 +1,124 @@
+// Mini-appli « Échasses » de la commission Matériel (demande de Rémi) : lien entre l'appli et le fichier Google Sheets des échasses.
+// Le lien du fichier est collé dans l'appli (echasses/conf) : il n'est jamais écrit dans ce dépôt public.
+// Toutes les 5 minutes : applique les demandes faites dans l'appli (echassesOps : modifier des cases, ajouter, supprimer une ligne),
+// puis recopie le fichier dans echasses/fichier. Une modification faite dans le fichier arrive donc dans l'appli en 5 minutes au plus.
+// Les journaux ne montrent que des nombres (dépôt public).
+import { initializeApp, getApps } from 'firebase-admin/app';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { GoogleAuth } from 'google-auth-library';
+import { createHash } from 'node:crypto';
+import { idDuLien, colonne, ligneEntete } from './sync-adherents.mjs';
+
+const BASE = process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com/v4/spreadsheets';
+const PROJECT = process.env.FIREBASE_PROJECT || 'bergers-du-seignanx';
+if (!getApps().length) initializeApp({ projectId: PROJECT });
+const db = getFirestore();
+
+let jeton = process.env.SHEETS_FAKE_TOKEN || null, ID = '';
+async function token() {
+  if (jeton) return jeton;
+  const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/spreadsheets'] });
+  jeton = (await (await auth.getClient()).getAccessToken()).token;
+  return jeton;
+}
+async function api(chemin, { method = 'GET', body } = {}) {
+  const r = await fetch(BASE + '/' + ID + chemin, { method, headers: { Authorization: 'Bearer ' + (await token()), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const m = (j.error && j.error.message) || '';
+    if (/not supported for this document/i.test(m)) throw new Error('Le fichier est au format Excel : ouvrez-le puis Fichier › Enregistrer au format Google Sheets, et collez le lien du nouveau fichier.');
+    if (r.status === 403) throw new Error('Le fichier n’est pas partagé avec l’appli (en Éditeur).');
+    if (r.status === 404) throw new Error('Fichier introuvable : vérifiez le lien.');
+    throw new Error(`Google Sheets ${r.status} : ${m}`);
+  }
+  return j;
+}
+const t = (v) => String(v ?? '').trim();
+const vide = (r) => !r || r.every((c) => t(c) === '');
+const texte = (v) => { const s = t(v).slice(0, 300); return /^[=+\-@]/.test(s) ? "'" + s : s; };
+const plage = (o, a1) => encodeURIComponent(`'${o}'!${a1}`);
+export const cleEch = (r) => (r || []).map(t).join('|').replace(/\|+$/, '');
+const gidDuLien = (l) => { const m = String(l || '').match(/[#&?]gid=(\d+)/); return m ? Number(m[1]) : null; };
+async function lireTout(o) { return (await api(`/values/${plage(o, 'A1:AZ3000')}?valueRenderOption=FORMATTED_VALUE`)).values || []; }
+async function listes(o, hdr) {
+  const j = await api(`?ranges=${plage(o, `A${hdr + 2}:AZ${hdr + 8}`)}&fields=sheets.data.rowData.values.dataValidation`);
+  const opt = {}, cases = new Set();
+  for (const l of j.sheets?.[0]?.data?.[0]?.rowData || []) (l.values || []).forEach((v, i) => {
+    const c = v?.dataValidation?.condition;
+    if (!c || opt[i] || cases.has(i)) return;
+    if (c.type === 'BOOLEAN') cases.add(i);
+    else if (c.type === 'ONE_OF_LIST') opt[i] = (c.values || []).map((x) => t(x.userEnteredValue)).filter(Boolean);
+    else if (c.type === 'ONE_OF_RANGE') opt[i] = { ref: t(c.values?.[0]?.userEnteredValue).replace(/^=/, '') };
+  });
+  for (const [i, o2] of Object.entries(opt)) {
+    if (Array.isArray(o2)) continue;
+    const m = o2.ref.match(/^'?(.+?)'?!(.+)$/);
+    try { opt[i] = m ? (((await api(`/values/${plage(m[1], m[2])}?valueRenderOption=FORMATTED_VALUE`)).values) || []).flat().map(t).filter(Boolean) : []; } catch { opt[i] = []; }
+    if (!opt[i].length) delete opt[i];
+  }
+  return { options: opt, cases: [...cases] };
+}
+async function appliquer(op, { onglet, sheetId }) {
+  const rows = await lireTout(onglet), hdr = ligneEntete(rows), n0 = (rows[hdr] || []).length;
+  const verifier = () => {
+    const n = Number(op.row);
+    if (!Number.isInteger(n) || n <= hdr + 1 || n > rows.length) throw new Error('ligne introuvable');
+    if (cleEch(rows[n - 1]) !== t(op.expect)) throw new Error('la ligne a changé dans le fichier, rien n’a été modifié');
+    return n;
+  };
+  if (op.kind === 'set') {
+    const n = verifier(), data = Object.entries(op.cells || {}).filter(([i]) => Number(i) >= 0 && Number(i) < Math.max(n0, 52))
+      .map(([i, v]) => ({ range: `'${onglet}'!${colonne(Number(i))}${n}`, values: [[texte(v)]] }));
+    if (!data.length) throw new Error('rien à modifier');
+    await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data } });
+    return n;
+  }
+  if (op.kind === 'add') {
+    const vals = (Array.isArray(op.vals) ? op.vals : []).slice(0, Math.max(n0, 1)).map(texte);
+    if (!vals.some(Boolean)) throw new Error('ligne vide');
+    while (vals.length && vals[vals.length - 1] === '') vals.pop();
+    let n = hdr + 2; rows.forEach((r, i) => { if (i > hdr && !vide(r)) n = i + 2; });
+    await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data: [{ range: `'${onglet}'!A${n}:${colonne(vals.length - 1)}${n}`, values: [vals] }] } });
+    return n;
+  }
+  if (op.kind === 'delete') {
+    const n = verifier();
+    await api(':batchUpdate', { method: 'POST', body: { requests: [{ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: n - 1, endIndex: n } } }] } });
+    return n;
+  }
+  throw new Error('type de demande inconnu');
+}
+export async function synchroniserEchasses() {
+  const conf = (await db.collection('echasses').doc('conf').get()).data() || {};
+  ID = idDuLien(conf.lien);
+  if (!ID) return { relie: false };
+  const meta = await api('?fields=properties.title,sheets.properties(title,sheetId)');
+  const ps = (meta.sheets || []).map((s) => s.properties), gid = gidDuLien(conf.lien);
+  const p = ps.find((x) => gid != null && x.sheetId === gid) || ps.find((x) => /[ée]chasse/i.test(x.title)) || ps[0];
+  if (!p) throw new Error('Le fichier n’a pas d’onglet.');
+  const ctx = { onglet: p.title, sheetId: p.sheetId };
+  const ops = (await db.collection('echassesOps').where('status', '==', 'pending').get()).docs.sort((a, b) => String(a.data().at).localeCompare(String(b.data().at)));
+  let faites = 0;
+  for (const d of ops) {
+    try { const ligne = await appliquer(d.data(), ctx); await d.ref.update({ status: 'ok', ligne, faitLe: Timestamp.now() }); faites++; }
+    catch (e) { await d.ref.update({ status: 'erreur', error: String(e.message || e).slice(0, 300), faitLe: Timestamp.now() }); }
+  }
+  const rows = await lireTout(ctx.onglet), hdr = ligneEntete(rows), lst = await listes(ctx.onglet, hdr);
+  const lignes = []; rows.forEach((r, i) => { if (i > hdr && !vide(r)) lignes.push([i + 1, ...r.map(t)]); });
+  const data = { entetes: JSON.stringify((rows[hdr] || []).map(t)), lignes: JSON.stringify(lignes), options: JSON.stringify(lst.options), cases: lst.cases, onglet: ctx.onglet, titre: t(meta.properties && meta.properties.title) };
+  const empreinte = createHash('sha1').update(JSON.stringify(data)).digest('hex');
+  const ref = db.collection('echasses').doc('fichier'), avant = await ref.get();
+  const change = !avant.exists || avant.data().empreinte !== empreinte || !!avant.data().error;
+  if (change) await ref.set({ ...data, empreinte, at: new Date().toISOString(), majLe: Timestamp.now(), error: null });
+  else await ref.update({ at: new Date().toISOString() });
+  return { relie: true, lignes: lignes.length, faites, erreurs: ops.length - faites, change };
+}
+if (import.meta.url === `file://${process.argv[1]}`) {
+  synchroniserEchasses()
+    .then((s) => { console.log('Échasses', JSON.stringify(s)); process.exit(0); })
+    .catch(async (e) => {
+      console.error('Échasses : échec');
+      try { await db.collection('echasses').doc('fichier').set({ error: String(e.message || e).slice(0, 300), at: new Date().toISOString() }, { merge: true }); } catch {}
+      process.exit(1);
+    });
+}

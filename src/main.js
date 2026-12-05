@@ -225,7 +225,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#echasses' ? '#commissions' : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
   const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -586,7 +586,14 @@ async function screenAccueil() {
     const ligne = `<button class="rdv t-${esc(e.type)}${brille(e)}"${extStyle(e)} data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente && !peutRepondre(e) ? '<span class="rdv-a">✋ À répondre</span>' : ''}</button>`;
     return (peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, mine)}</div>` : ligne) + zoneEnfants(e);
   };
+  // Présences à confirmer (demande de Rémi) : un grand encart qui saute aux yeux, avec les boutons directement dedans.
+  const blocConfirmer = aRepondre ? `<section class="a-confirmer" aria-label="Présences à confirmer">
+      <div class="ac-tete"><span class="ac-cloche" aria-hidden="true">✋</span><div class="grow"><strong>${aRepondre} présence${aRepondre > 1 ? 's' : ''} à confirmer</strong><span>Dites vite si vous venez, l’équipe compte sur vous !</span></div></div>
+      <div class="ac-liste">${aRepondreL.slice(0, 5).map((e) => { const d = toDate(e.debut); return `<div class="ac-item"><button class="ac-evt" data-action="resume-evt" data-id="${esc(e.id)}"><span class="ac-date"><b>${d.getDate()}</b><small>${esc(fmtMois(d))}</small></span><span class="grow"><b>${TYPE_EMOJI[typeDe(e)] || '📅'} ${esc(e.titre)}</b><small>${esc(fmtDate(d))}${e.journee ? '' : ' à ' + fmtHeure(d)}</small></span></button>${boutonsPresence(e.id, null, true)}</div>`; }).join('')}</div>
+      ${aRepondre > 5 ? `<button class="ac-plus" data-action="resume" data-k="repondre">Voir les ${aRepondre} →</button>` : ''}
+    </section>` : '';
   layout('Accueil', `
+    ${blocConfirmer}
     <section class="hero${themeDuJour() === 'noel' ? ' hero-noel' : ''}">${decorSaison()}
       <div class="hero-txt">
         <p class="hero-date">${esc(now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
@@ -1667,6 +1674,68 @@ function listeCommissions(drive) {
 }
 const EMOJI_COMMISSION = [[/commu/i, '📣'], [/cout/i, '🧵'], [/dans/i, '💃'], [/even|évén/i, '🎉'], [/folk/i, '🎪'], [/mat/i, '🧰']];
 const emojiCommission = (t) => (EMOJI_COMMISSION.find(([r]) => r.test(t)) || [null, '🧩'])[1];
+// ---------- Fiche de liaison des réparations (commissions Matériel et Costumes, demande de Rémi) ----------
+// La présidence et la vice-présidence ajoutent les besoins ; les membres de la commission disent « Je m'en occupe », notent l'avancement et « Réparé ».
+const REP_ST = { afaire: ['À réparer', 'rouge'], encours: ['En cours', 'orange'], repare: ['Réparé', 'vert'] };
+const commAReparations = (titre) => /mat[ée]riel|costume|couture/i.test(titre || '');
+let repVoirFinies = false;
+async function remplirReparations(comm) {
+  const box = document.getElementById('rep-zone');
+  if (!box) return;
+  const s = await getDocs(query(collection(db, 'reparations'), where('comm', '==', comm.id))).catch(() => ({ docs: [] }));
+  const l = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const ordre = { afaire: 0, encours: 1, repare: 2 }, moi = state.user.uid;
+  l.sort((a, b) => (a.statut === 'repare') - (b.statut === 'repare') || (b.urgence === 'urgent') - (a.urgence === 'urgent') || ordre[a.statut || 'afaire'] - ordre[b.statut || 'afaire'] || String(a.echeance || '9').localeCompare(String(b.echeance || '9')));
+  const actives = l.filter((x) => x.statut !== 'repare'), finies = l.filter((x) => x.statut === 'repare');
+  const peut = isPresidence() || mesCommissions().includes(comm.id);
+  const carte = (x) => { const st = REP_ST[x.statut || 'afaire'] || REP_ST.afaire, notes = x.notes || [];
+    return `<div class="rep-carte rep-${esc(x.statut || 'afaire')}${x.urgence === 'urgent' && x.statut !== 'repare' ? ' urgent' : ''}">
+      <div class="bes-haut"><span class="bes-st ${st[1]}">${st[0]}</span>${x.urgence === 'urgent' && x.statut !== 'repare' ? '<span class="bes-st rouge">🚨 Urgent</span>' : ''}<b class="grow">${esc(x.objet)}</b>${isPresidence() ? `<button class="lien" data-rep-edit="${esc(x.id)}" aria-label="Modifier">✎</button>` : ''}</div>
+      ${x.detail ? `<div>🔧 ${esc(x.detail)}</div>` : ''}
+      <div class="muted rep-meta">${x.echeance ? `📅 Pour le ${esc(new Date(x.echeance + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }))} · ` : ''}Demandé par ${esc(x.parNom || 'la présidence')}${x.quiNom ? ` · 🙋 ${esc(x.quiNom)} s’en occupe` : ''}</div>
+      ${notes.length ? `<div class="rep-notes">${notes.map((n) => `<div><b>${esc(n.nom)}</b> : ${esc(n.txt)} <span class="muted">${esc(n.le ? new Date(n.le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '')}</span></div>`).join('')}</div>` : ''}
+      ${peut ? `<div class="bes-actions">${x.statut === 'repare' ? `<button class="lien" data-rep-st="${esc(x.id)}" data-v="encours">↺ Pas encore réparé</button>`
+        : `${x.qui !== moi ? `<button class="chip-moi" data-rep-moi="${esc(x.id)}">🙋 Je m’en occupe</button>` : ''}<button class="btn petit" data-rep-st="${esc(x.id)}" data-v="repare">✅ Réparé</button>`}<button class="lien" data-rep-note="${esc(x.id)}">💬 Ajouter un mot</button></div>` : ''}
+    </div>`; };
+  box.innerHTML = `<section class="bloc rep-bloc"><div class="row between wrap"><h3 class="bloc-titre">🛠️ Fiche de liaison : réparations</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${actives.length ? `${actives.length} à réparer` : '🎉 Rien à réparer'}</span>${isPresidence() ? '<button class="btn petit" data-rep-ajout>➕ Signaler une réparation</button>' : ''}</div></div>
+    ${actives.length ? `<div class="bes-liste">${actives.map(carte).join('')}</div>` : `<div class="vide">🛠️ Aucune réparation en attente.${isPresidence() ? ' Ajoutez-en avec « ➕ Signaler une réparation ».' : ''}</div>`}
+    ${finies.length ? `<details class="rep-finies"${repVoirFinies ? ' open' : ''}><summary>✅ Réparations terminées (${finies.length})</summary><div class="bes-liste">${finies.map(carte).join('')}</div></details>` : ''}</section>`;
+  const parId = Object.fromEntries(l.map((x) => [x.id, x])), ref = (id) => doc(db, 'reparations', id), nomMoi = () => String((state.profil && state.profil.nom) || '').slice(0, 80);
+  const encore = () => remplirReparations(comm);
+  const fin = box.querySelector('.rep-finies'); if (fin) fin.addEventListener('toggle', () => { repVoirFinies = fin.open; });
+  box.querySelectorAll('[data-rep-ajout]').forEach((b) => b.addEventListener('click', () => formReparation(comm, null, encore)));
+  box.querySelectorAll('[data-rep-edit]').forEach((b) => b.addEventListener('click', () => formReparation(comm, parId[b.dataset.repEdit], encore)));
+  box.querySelectorAll('[data-rep-moi]').forEach((b) => b.addEventListener('click', () => safe(async () => { confettis(b); await updateDoc(ref(b.dataset.repMoi), { qui: moi, quiNom: nomMoi(), statut: 'encours', majLe: serverTimestamp() }); toast('🙋 Merci, vous vous en occupez !'); encore(); })));
+  box.querySelectorAll('[data-rep-st]').forEach((b) => b.addEventListener('click', () => safe(async () => { const v = b.dataset.v; if (v === 'repare') confettis(b); await updateDoc(ref(b.dataset.repSt), { statut: v, majLe: serverTimestamp() }); toast(v === 'repare' ? '✅ Bravo, c’est réparé !' : '↺ Remis en cours'); encore(); })));
+  box.querySelectorAll('[data-rep-note]').forEach((b) => b.addEventListener('click', () => {
+    const x = parId[b.dataset.repNote];
+    fenetre('💬 Un mot sur « ' + x.objet + ' »', '<form id="form-rep-note" class="vue-col"><label class="field">Où en est la réparation ?<input name="txt" required maxlength="300" placeholder="Ex. Pièce commandée, prête samedi"></label><button class="btn" type="submit">Ajouter</button></form>');
+    document.getElementById('form-rep-note').addEventListener('submit', (ev) => { ev.preventDefault(); const txt = String(new FormData(ev.target).get('txt') || '').trim(); if (!txt) return;
+      safe(async () => { await updateDoc(ref(x.id), { notes: [...(x.notes || []), { nom: nomMoi(), txt, le: new Date().toISOString() }].slice(-40), majLe: serverTimestamp() }); fermerFenetre(); toast('💬 Mot ajouté'); encore(); }); });
+  }));
+}
+function formReparation(comm, x, apres) {
+  fenetre(x ? '✎ Modifier la réparation' : '🛠️ Signaler une réparation', `<form id="form-rep" class="vue-col">
+    <label class="field">Quoi ?<input name="objet" required maxlength="140" value="${esc(x ? x.objet : '')}" placeholder="${/costume|couture/i.test(comm.titre) ? 'Ex. Jupe rouge n°3' : 'Ex. Échasse n°4'}"></label>
+    <label class="field">Le problème<input name="detail" maxlength="300" value="${esc(x ? x.detail || '' : '')}" placeholder="${/costume|couture/i.test(comm.titre) ? 'Ex. Ourlet décousu' : 'Ex. Sangle cassée'}"></label>
+    <label class="field">Pour quand ? (facultatif)<input type="date" name="echeance" value="${esc(x ? x.echeance || '' : '')}"></label>
+    <label class="adh-case"><input type="checkbox" name="urgent" ${x && x.urgence === 'urgent' ? 'checked' : ''}> 🚨 Urgent</label>
+    <div class="row wrap"><button class="btn" type="submit">${x ? 'Enregistrer' : 'Ajouter'}</button>${x ? '<button class="btn danger" type="button" id="rep-suppr">🗑️ Supprimer</button>' : ''}</div></form>`);
+  document.getElementById('form-rep').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const v = Object.fromEntries(new FormData(ev.target).entries());
+    const d = { objet: String(v.objet || '').trim(), detail: String(v.detail || '').trim(), echeance: v.echeance || '', urgence: v.urgent ? 'urgent' : 'normale', majLe: serverTimestamp() };
+    if (!d.objet) return;
+    safe(async () => {
+      if (x) await updateDoc(doc(db, 'reparations', x.id), d);
+      else await addDoc(collection(db, 'reparations'), { ...d, comm: comm.id, statut: 'afaire', qui: '', quiNom: '', notes: [], par: state.user.uid, parNom: String((state.profil && state.profil.nom) || '').slice(0, 80), le: serverTimestamp() });
+      fermerFenetre(); toast(x ? '✔ Modifié' : '🛠️ Réparation signalée'); apres();
+    });
+  });
+  const s = document.getElementById('rep-suppr');
+  if (s) s.addEventListener('click', () => { if (confirm('Supprimer cette réparation ?')) safe(async () => { await deleteDoc(doc(db, 'reparations', x.id)); fermerFenetre(); toast('🗑️ Supprimé'); apres(); }); });
+}
+
 async function screenCommissions(param) {
   if (!voitCommissions()) { location.hash = '#accueil'; return; }
   baseDrive = '#commissions/';
@@ -1700,11 +1769,14 @@ async function screenCommissions(param) {
       <div class="row wrap">${enTeteMaj(drive)}<a class="lien-drive" href="https://drive.google.com/drive/folders/${esc(param)}" target="_blank" rel="noopener noreferrer">Ouvrir dans Google Drive ↗</a></div>
     </section>
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#commissions">🧩 Commissions</a> › <a href="#commissions/${esc(comm.id)}">${esc(comm.titre)}</a>${fil.map((f) => ` › <a href="#commissions/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
+    ${comm.id === param && /mat[ée]riel/i.test(comm.titre) ? `<a class="treso-carte ech-carte" href="#echasses/${esc(comm.id)}"><span class="pole-ico" aria-hidden="true">🦩</span><span class="grow"><strong>Les échasses</strong><span class="muted">disponibles ou attribuées, et à qui</span></span><span class="fleche">→</span></a>` : ''}
+    ${comm.id === param && commAReparations(comm.titre) ? '<div id="rep-zone"><p class="muted">Chargement des réparations…</p></div>' : ''}
     <section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher dans la commission…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau" class="vue-col">${contenuDossier(drive, param, false)}</div>
   `, { back: true });
   brancherRecherche(drive, sousArbre(drive, param));
+  if (comm.id === param && commAReparations(comm.titre)) remplirReparations(comm);
 }
 
 // ---------- Entraîneur : mémo des danses et placement des présents ----------
@@ -2954,6 +3026,137 @@ async function screenAnalyse() {
   document.querySelectorAll('[data-an-uid]').forEach((b) => b.addEventListener('click', () => voir(b.dataset.anUid)));
 }
 
+// ---------- Échasses de la commission Matériel (demande de Rémi) ----------
+// Copie du fichier Google Sheets (echasses/fichier) ; les changements faits ici partent dans echassesOps et sont écrits dans le fichier en 5 minutes au plus.
+const ech = { conf: null, data: null, ops: [], unsub: [], cle: '', filtre: 'tous', q: '' };
+function abonnerEch() {
+  if (ech.unsub.length) return;
+  const maj = () => {
+    const cle = [!!ech.conf, !!ech.data, ech.data && ech.data.empreinte, ech.data && ech.data.error, ech.conf && ech.conf.lien, ech.ops.map((x) => x.id + x.status).join(',')].join('|');
+    if (cle === ech.cle) return; ech.cle = cle;
+    if (/^#echasses/.test(location.hash) && !document.querySelector('.fenetre-fond')) render();
+  };
+  ech.unsub.push(onSnapshot(doc(db, 'echasses', 'conf'), (d) => { ech.conf = d.exists() ? d.data() : {}; maj(); }, () => { ech.conf = {}; maj(); }));
+  ech.unsub.push(onSnapshot(doc(db, 'echasses', 'fichier'), (d) => { ech.data = d.exists() ? adhParse(d.data()) : { vide: true }; maj(); }, () => { ech.data = { vide: true }; maj(); }));
+  ech.unsub.push(onSnapshot(query(collection(db, 'echassesOps'), orderBy('at', 'desc'), limit(60)), (s) => { ech.ops = s.docs.map((d) => ({ id: d.id, ...d.data() })); maj(); }, () => {}));
+}
+window.addEventListener('hashchange', () => { if (!/^#echasses/.test(location.hash) && ech.unsub.length) { ech.unsub.forEach((u) => u()); ech.unsub = []; ech.cle = ''; ech.data = null; ech.conf = null; } });
+const echCols = (ent) => {
+  const f = (re, sauf = []) => ent.findIndex((e, i) => !sauf.includes(i) && re.test(adhT(e)));
+  let id = f(/^n°|^no\b|num[ée]ro|^num|r[ée]f|code|^id$/i); if (id < 0) id = 0;
+  const st = f(/statut|dispo|[ée]tat/i, [id]);
+  const att = f(/attribu|danseu|porteu|pr[êe]t[ée]e? [àa]|^qui|membre|nom/i, [id, st]);
+  return { id, st, att };
+};
+const echCleLigne = (v) => (v || []).map(adhT).join('|').replace(/\|+$/, '');
+function echEtat(v, c) {
+  const s = c.st >= 0 ? adhT(v[c.st]).toLowerCase() : '', a = c.att >= 0 ? adhT(v[c.att]) : '';
+  if (/r[ée]par|cass|ab[îi]m|hs\b|hors/.test(s)) return 'autre';
+  if (/attrib|pr[êe]t|sortie/.test(s) || (a && !/dispo|libre/.test(s))) return 'attribuee';
+  if (!s || /dispo|libre|stock|rang/.test(s)) return 'dispo';
+  return 'autre';
+}
+async function screenEchasses(commId) {
+  if (!(isBureau() || mesCommissions().includes(commId))) { location.hash = '#commissions'; return; }
+  abonnerEch();
+  const conf = ech.conf, d = ech.data, peut = isPresidence() || mesCommissions().includes(commId);
+  const fil = `<nav class="fil" aria-label="Fil d’Ariane"><a href="#commissions">🧩 Commissions</a> › <a href="#commissions/${esc(commId)}">Matériel</a> › Échasses</nav>`;
+  if (!conf || !d) { layout('Échasses', `${fil}<div class="vide">⏳ Chargement…</div>`, { back: true }); return; }
+  const lien = conf.lien || '';
+  const lu = d.at ? new Date(d.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const tete = pageHead('Commission Matériel', '🦩', 'Les échasses', 'Disponibles ou attribuées, et à qui. Le fichier Google Sheets et l’appli se mettent à jour l’un l’autre en 5 minutes au plus.',
+    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)}</span>` : ''}${lien && isPresidence() ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a><button class="btn secondaire petit" id="ech-reglage">⚙️ Lien</button>` : ''}</div>`);
+  const reglage = () => `<section class="bloc adh-reglage"><h3 class="bloc-titre">🔗 Relier le fichier des échasses</h3><ol class="adh-etapes">
+      <li>Dans le fichier Google Sheets, bouton <b>Partager</b>, ajoutez en <b>Éditeur</b> :<br><code class="adh-sa">${COMPTE_SERVICE}</code> <button type="button" class="btn petit secondaire" data-action="adh-copier">📋 Copier</button></li>
+      <li>Collez ici le lien du fichier (avec le bon onglet ouvert) :</li></ol>
+    <form id="ech-lien" class="row wrap"><label class="field grow"><input name="lien" type="url" required placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(lien)}"></label><button class="btn">Enregistrer</button></form>
+    <p class="muted">La liste arrive dans les 5 minutes.</p></section>`;
+  const brancherLien = () => {
+    const fl = document.getElementById('ech-lien');
+    if (fl) fl.addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
+      const l = adhT(new FormData(fl).get('lien'));
+      if (!/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]{20,}/.test(l)) { toast('Collez le lien d’un fichier Google Sheets'); return; }
+      await setDoc(doc(db, 'echasses', 'conf'), { lien: l, comm: commId, par: (state.profil && state.profil.nom) || '', le: serverTimestamp() });
+      fermerFenetre(); toast('🔗 Lien enregistré : la liste arrive dans les 5 minutes');
+    }); });
+    document.querySelectorAll('[data-action="adh-copier"]').forEach((b) => b.addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(COMPTE_SERVICE).then(() => toast('📋 Adresse copiée')).catch(() => {}); }));
+    const rg = document.getElementById('ech-reglage'); if (rg) rg.addEventListener('click', () => { fenetre('Fichier des échasses', reglage()); brancherLien(); });
+  };
+  if (!lien || !d.entetes) {
+    layout('Échasses', `${fil}${tete}${d.error && lien ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}${lien && !d.error ? '<div class="vide">⏳ Le fichier est en cours de lecture (moins de 5 minutes)…</div>' : ''}${isPresidence() ? reglage() : '<div class="vide">🦩 La présidence n’a pas encore relié le fichier des échasses.</div>'}`, { back: true });
+    brancherLien(); return;
+  }
+  const c = echCols(d.entetes), opts = d.options || {};
+  // Les demandes pas encore écrites dans le fichier s'affichent déjà.
+  const attente = {}, ajouts = [];
+  [...ech.ops].filter((o) => o.status === 'pending').sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach((o) => { if (o.kind === 'add') ajouts.push(o); else (attente[o.row] = attente[o.row] || []).push(o); });
+  const lignes = d.lignes.map((l) => { const v = [...l.v]; let sup = false; (attente[l.row] || []).forEach((o) => { if (o.kind === 'delete') sup = true; else Object.entries(o.cells || {}).forEach(([i, x]) => { v[i] = x; }); }); return { row: l.row, v, orig: l.v, sup, enCours: !!attente[l.row] }; });
+  const nb = { dispo: 0, attribuee: 0, autre: 0 }; lignes.forEach((l) => { if (!l.sup) nb[echEtat(l.v, c)]++; });
+  const filtres = [['tous', `Toutes (${lignes.length})`], ['dispo', `🟢 Dispo (${nb.dispo})`], ['attribuee', `🔵 Attribuées (${nb.attribuee})`], ...(nb.autre ? [['autre', `🛠️ Autres (${nb.autre})`]] : [])];
+  if (!filtres.some((f) => f[0] === ech.filtre)) ech.filtre = 'tous';
+  const tri = (a, b) => String(a.v[c.id]).localeCompare(String(b.v[c.id]), 'fr', { numeric: true });
+  const vis = lignes.filter((l) => ech.filtre === 'tous' || echEtat(l.v, c) === ech.filtre).sort(tri);
+  const ET = { dispo: ['🟢 Disponible', 'vert'], attribuee: ['🔵 Attribuée', 'bleu'], autre: ['🛠️', 'orange'] };
+  const erreurs = ech.ops.filter((o) => o.status === 'erreur' && o.by === state.user.uid && Date.now() - toDate(o.faitLe || o.at) < 86400e3);
+  layout('Échasses', `${fil}${tete}
+    ${d.error ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}${erreurs.map((o) => `<div class="alerte">⚠️ ${esc(o.nom || 'Modification')} pas faite : ${esc(o.error || '')}</div>`).join('')}
+    <div class="ech-tuiles"><button class="ech-tuile vert" data-ech-f="dispo"><b>${nb.dispo}</b><span>disponible${nb.dispo > 1 ? 's' : ''}</span></button><button class="ech-tuile bleu" data-ech-f="attribuee"><b>${nb.attribuee}</b><span>attribuée${nb.attribuee > 1 ? 's' : ''}</span></button>${nb.autre ? `<button class="ech-tuile orange" data-ech-f="autre"><b>${nb.autre}</b><span>autre${nb.autre > 1 ? 's' : ''}</span></button>` : ''}</div>
+    ${peut ? '<div class="row wrap"><button class="btn" id="ech-ajout">➕ Ajouter une échasse</button></div>' : ''}
+    <div class="chips">${filtres.map(([k, l]) => `<button class="leg ${ech.filtre === k ? 'on' : ''}" data-ech-f="${k}">${l}</button>`).join('')}</div>
+    <label class="field recherche"><input id="ech-cherche" placeholder="🔎 Chercher un numéro, une personne…" value="${esc(ech.q)}" aria-label="Chercher"></label>
+    ${ajouts.map((o) => `<div class="ech-carte attente"><span class="ech-num">➕</span><span class="grow"><b>${esc(o.nom || 'Nouvelle échasse')}</b><span class="muted">⏳ Ajout dans le fichier (moins de 5 min)</span></span></div>`).join('')}
+    <div class="ech-liste">${vis.map((l) => { const et = echEtat(l.v, c), [lib, coul] = ET[et], att = c.att >= 0 ? adhT(l.v[c.att]) : '';
+      const autres = d.entetes.map((e, i) => [e, adhT(l.v[i]), i]).filter(([e, v, i]) => v && ![c.id, c.att, c.st].includes(i));
+      return `<div class="ech-carte ${et}${l.sup ? ' sup' : ''}" data-q="${esc(l.v.join(' ').toLowerCase())}">
+        <span class="ech-num">${esc(adhT(l.v[c.id]) || '?')}</span>
+        <span class="grow"><span class="row wrap" style="gap:6px"><span class="bes-st ${coul}">${et === 'autre' ? lib + ' ' + esc(adhT(l.v[c.st])) : lib}</span>${l.enCours ? '<span class="muted">⏳ envoi au fichier…</span>' : ''}</span>
+          ${att ? `<b class="ech-qui">👤 ${esc(att)}</b>` : ''}${autres.length ? `<span class="muted">${autres.map(([e, v]) => `${esc(e)} : ${esc(v)}`).join(' · ')}</span>` : ''}</span>
+        ${peut && !l.sup ? `<span class="ech-actions">${c.att >= 0 ? (et === 'attribuee' ? `<button class="btn petit secondaire" data-ech-rendre="${l.row}">↩️ Rendre</button>` : et === 'dispo' ? `<button class="btn petit" data-ech-attr="${l.row}">👤 Attribuer</button>` : '') : ''}<button class="lien" data-ech-edit="${l.row}" aria-label="Modifier">✎</button></span>` : ''}
+      </div>`; }).join('') || '<div class="vide">Aucune échasse ici.</div>'}</div>`, { back: true });
+  brancherLien();
+  const parRow = Object.fromEntries(lignes.map((l) => [l.row, l]));
+  const demander = (o) => addDoc(collection(db, 'echassesOps'), { ...o, by: state.user.uid, byName: (state.profil && state.profil.nom) || '', at: new Date().toISOString(), status: 'pending' });
+  const optVal = (re, def) => ((opts[c.st] || []).find((x) => re.test(x)) || def);
+  const nomL = (l) => 'Échasse ' + (adhT(l.v[c.id]) || l.row);
+  document.querySelectorAll('[data-ech-f]').forEach((b) => b.addEventListener('click', () => { ech.filtre = b.dataset.echF; render(); }));
+  const ch = document.getElementById('ech-cherche');
+  const filtrer = () => { const q = ch.value.trim().toLowerCase(); ech.q = ch.value; document.querySelectorAll('.ech-liste .ech-carte').forEach((x) => { x.hidden = q && !x.dataset.q.includes(q); }); };
+  ch.addEventListener('input', filtrer); if (ech.q) filtrer();
+  document.querySelectorAll('[data-ech-rendre]').forEach((b) => b.addEventListener('click', () => safe(async () => {
+    const l = parRow[b.dataset.echRendre], cells = { [c.att]: '' }; if (c.st >= 0) cells[c.st] = optVal(/dispo|libre/i, 'Disponible');
+    await demander({ kind: 'set', row: l.row, expect: echCleLigne(l.orig), cells, nom: nomL(l) }); toast(`↩️ ${nomL(l)} rendue : de nouveau disponible`);
+  })));
+  document.querySelectorAll('[data-ech-attr]').forEach((b) => b.addEventListener('click', async () => {
+    const l = parRow[b.dataset.echAttr], membres = (await loadMembres().catch(() => [])).sort((x, y) => (x.roles || []).includes('echasses') === (y.roles || []).includes('echasses') ? String(x.nom).localeCompare(String(y.nom), 'fr') : (y.roles || []).includes('echasses') - (x.roles || []).includes('echasses'));
+    fenetre(`👤 Attribuer : ${nomL(l)}`, `<form id="form-ech-attr" class="vue-col"><label class="field">À qui ?<input name="qui" list="ech-gens" required maxlength="80" placeholder="Choisissez ou tapez un nom"><datalist id="ech-gens">${membres.map((m) => `<option value="${esc(m.nom)}">${(m.roles || []).includes('echasses') ? '🦩 danseur échasses' : ''}</option>`).join('')}</datalist></label><button class="btn" type="submit">👤 Attribuer</button></form>`);
+    document.getElementById('form-ech-attr').addEventListener('submit', (ev) => { ev.preventDefault(); const qui = adhT(new FormData(ev.target).get('qui')); if (!qui) return;
+      safe(async () => { const cells = { [c.att]: qui }; if (c.st >= 0) cells[c.st] = optVal(/attrib|pr[êe]t/i, 'Attribuée');
+        await demander({ kind: 'set', row: l.row, expect: echCleLigne(l.orig), cells, nom: nomL(l) }); fermerFenetre(); confettis(document.body); toast(`👤 ${nomL(l)} attribuée à ${qui}`); }); });
+  }));
+  const champ = (i, val) => { const e = d.entetes[i] || `Colonne ${i + 1}`, o = opts[i];
+    return o && o.length ? `<label class="field">${esc(e)}<select name="c${i}"><option value="">—</option>${[...new Set([...(val ? [val] : []), ...o])].map((x) => `<option ${x === val ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`
+      : `<label class="field">${esc(e)}<input name="c${i}" maxlength="300" value="${esc(val || '')}"${i === c.att ? ' list="ech-gens2"' : ''}></label>`; };
+  const formEch = async (l) => {
+    const n = d.entetes.length, membres = c.att >= 0 ? await loadMembres().catch(() => []) : [];
+    fenetre(l ? `✎ ${nomL(l)}` : '➕ Nouvelle échasse', `<form id="form-ech" class="vue-col">${Array.from({ length: n }, (_, i) => i).filter((i) => adhT(d.entetes[i])).map((i) => champ(i, l ? adhT(l.v[i]) : '')).join('')}
+      <datalist id="ech-gens2">${membres.map((m) => `<option value="${esc(m.nom)}">`).join('')}</datalist>
+      <div class="row wrap"><button class="btn" type="submit">${l ? 'Enregistrer' : '➕ Ajouter au fichier'}</button>${l ? '<button class="btn danger" type="button" id="ech-suppr">🗑️ Supprimer</button>' : ''}</div><p class="muted">Écrit dans le fichier en moins de 5 minutes.</p></form>`);
+    document.getElementById('form-ech').addEventListener('submit', (ev) => { ev.preventDefault(); const fd = new FormData(ev.target);
+      safe(async () => {
+        if (l) { const cells = {}; for (let i = 0; i < n; i++) { if (!fd.has('c' + i)) continue; const v = adhT(fd.get('c' + i)); if (v !== adhT(l.v[i])) cells[i] = v; }
+          if (!Object.keys(cells).length) { fermerFenetre(); return; }
+          await demander({ kind: 'set', row: l.row, expect: echCleLigne(l.orig), cells, nom: nomL(l) }); toast('✔ Modification envoyée au fichier');
+        } else { const vals = Array.from({ length: n }, (_, i) => adhT(fd.get('c' + i))); if (!vals.some(Boolean)) { toast('Remplissez au moins une case'); return; }
+          await demander({ kind: 'add', vals, nom: 'Échasse ' + (vals[c.id] || '') }); toast('➕ Ajoutée au fichier dans moins de 5 minutes'); }
+        fermerFenetre();
+      }); });
+    const s = document.getElementById('ech-suppr');
+    if (s) s.addEventListener('click', () => { if (confirm(`Supprimer ${nomL(l)} de la liste ET du fichier ?`)) safe(async () => { await demander({ kind: 'delete', row: l.row, expect: echCleLigne(l.orig), nom: nomL(l) }); fermerFenetre(); toast('🗑️ Suppression envoyée au fichier'); }); });
+  };
+  document.querySelectorAll('[data-ech-edit]').forEach((b) => b.addEventListener('click', () => formEch(parRow[b.dataset.echEdit])));
+  const aj = document.getElementById('ech-ajout'); if (aj) aj.addEventListener('click', () => formEch(null));
+}
+
 // ---------- Notifications sur téléphone (Firebase Cloud Messaging, gratuit) ----------
 // Le téléphone s'inscrit ici ; la synchro (scripts/notifier.mjs) envoie une notification à chaque nouveau rendez-vous.
 const notifPossible = () => 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
@@ -3276,7 +3479,7 @@ async function render() {
   try {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), evenements: screenEvenements, projet: () => screenProjet(param), editer: () => screenEditer(param),
-      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, analyse: screenAnalyse, tresorerie: screenTresorerie, profil: screenProfil,
+      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, echasses: () => screenEchasses(param), analyse: screenAnalyse, tresorerie: screenTresorerie, profil: screenProfil,
       entraineur: screenEntraineur, convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };
     if (seq !== renderSeq) return;
