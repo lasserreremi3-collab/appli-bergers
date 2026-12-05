@@ -1112,3 +1112,30 @@ button.an-pers:active { transform: scale(.98); }
 .an-axe span { font-size: 11px; }
 .an-axe.mois { gap: 3px; }
 .an-axe.mois span { flex: 1; text-align: center; font-size: 10px; overflow: hidden; }
+/* Utilisation : version coup d'œil */
+.an-tete { display: flex; flex-direction: column; gap: 10px; }
+.an-tete .chips { margin: 0; }
+.an-tete .an-qui { margin: 0; }
+.an-heros { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 22px; background: linear-gradient(135deg, #e3f4ea, #fff); border: 2px solid #b9e4cb; }
+.an-heros.moyen { background: linear-gradient(135deg, #fff4d6, #fff); border-color: #f1d98c; }
+.an-heros.froid { background: linear-gradient(135deg, #eef1f5, #fff); border-color: #d5dde6; }
+.an-heros .grow { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.an-heros > .grow > b { font-family: Fredoka, Nunito, sans-serif; font-size: 20px; line-height: 1.2; }
+.an-heros > .grow > span { font-size: 14px; line-height: 1.45; color: #3c4a58; }
+.an-heros .avatar { width: 54px; height: 54px; flex-shrink: 0; font-size: 18px; }
+.an-heros .cotis-anneau { flex-shrink: 0; }
+.an-tuiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.an-tuile { background: #fff; border: 2px solid #d9e8f5; border-radius: 16px; padding: 10px; text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.an-tuile b { font-family: Fredoka, Nunito, sans-serif; font-size: 26px; line-height: 1.05; color: #1d5d8f; }
+.an-tuile span { font-size: 12px; font-weight: 700; color: #4b5b6b; line-height: 1.25; }
+.an-deux { display: grid; gap: 12px; }
+@media (min-width: 760px) { .an-deux { grid-template-columns: 1fr 1fr; } }
+.an-rang { width: 22px; height: 22px; border-radius: 50%; background: #1d5d8f; color: #fff; font-size: 12px; font-weight: 900; display: grid; place-items: center; }
+.an-barre { grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr) auto; }
+.an-jour.auj { outline: 2px solid #f2c14e; outline-offset: 1px; }
+.an-pers { padding: 8px 12px; }
+.an-pers.absent { opacity: .7; }
+.an-point { font-size: 14px; }
+.an-astuce { font-size: 13px; margin: -4px 0 8px; }
+.an-note { text-align: center; font-size: 12px; }
+@media (max-width: 400px) { .an-barre { grid-template-columns: auto minmax(0, 1fr) auto; } .an-barre .an-piste { grid-column: 2 / -1; grid-row: 2; } .an-quand { display: inline; } .an-heros { padding: 12px; gap: 10px; } .an-heros > .grow > b { font-size: 17px; } }
