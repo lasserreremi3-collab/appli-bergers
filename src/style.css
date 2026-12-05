@@ -1075,3 +1075,26 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adju
 .adh-etapes { margin: 0 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
 .adh-sa { display: inline-block; word-break: break-all; background: #eef4fb; padding: 3px 6px; border-radius: 8px; font-size: 12px; margin: 4px 0; }
 @media (max-width: 380px) { .adh-ligne .avatar { display: none; } .adh-cotis { padding: 8px 9px; font-size: 12px; } }
+
+/* Présidence : utilisation de l'appli */
+.an-chiffres { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.an-chiffre { background: #fff; border: 2px solid #d9e8f5; border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.an-chiffre b { font-family: Fredoka, Nunito, sans-serif; font-size: 30px; line-height: 1.05; color: #1d5d8f; }
+.an-chiffre span { font-size: 13px; font-weight: 700; color: #4b5b6b; line-height: 1.3; }
+.an-jours { display: flex; align-items: flex-end; gap: 3px; height: 90px; margin-top: 6px; }
+.an-jour { flex: 1; height: 100%; display: flex; align-items: flex-end; background: #eef4fb; border-radius: 4px; }
+.an-jour span { display: block; width: 100%; background: linear-gradient(#4fa3e0, #1d5d8f); border-radius: 4px; min-height: 0; }
+.an-axe { font-size: 12px; margin-top: 4px; }
+.an-barres { display: flex; flex-direction: column; gap: 8px; }
+.an-barre { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 14px; }
+.an-lib { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.an-piste { height: 12px; background: #eef4fb; border-radius: 999px; overflow: hidden; }
+.an-piste span { display: block; height: 100%; background: linear-gradient(90deg, #4fa3e0, #1d5d8f); border-radius: 999px; }
+.an-barre b { min-width: 2ch; text-align: right; }
+.an-gens { display: flex; flex-direction: column; gap: 8px; }
+.an-pers { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 2px solid #e5eef7; border-radius: 16px; background: #fff; }
+.an-pers .avatar { width: 38px; height: 38px; flex-shrink: 0; }
+.an-pers .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.an-pers .muted { font-size: 12.5px; }
+.an-quand { font-size: 12px; font-weight: 800; color: #1d5d8f; white-space: nowrap; text-align: right; }
+@media (max-width: 400px) { .an-barre { grid-template-columns: minmax(0, 1fr) auto; } .an-piste { grid-column: 1 / -1; grid-row: 2; } .an-quand { display: none; } }

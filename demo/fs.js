@@ -51,12 +51,15 @@ function lister(q) {
 }
 export async function getDoc(r) { return snapDoc(r.path); }
 export async function getDocs(q) { return lister(q.type === 'coll' ? { path: q.path, cons: [] } : q); }
-const fusion = (a, b) => { const o = { ...(a || {}) }; for (const [k, v] of Object.entries(b)) { if (k.includes('.')) { const ks = k.split('.'); let t = o; ks.slice(0, -1).forEach((x) => { t[x] = { ...(t[x] || {}) }; t = t[x]; }); t[ks[ks.length - 1]] = v; } else o[k] = v; } return o; };
+const fusion = (a, b) => { const o = { ...(a || {}) }; for (let [k, v] of Object.entries(b)) {
+  if (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Timestamp) && !('__inc' in v)) { if (Object.values(v).some((x) => x && x.__inc != null)) v = fusion(o[k], v); }
+  if (v && v.__inc != null) v = (Number(o[k]) || 0) + v.__inc; if (k.includes('.')) { const ks = k.split('.'); let t = o; ks.slice(0, -1).forEach((x) => { t[x] = { ...(t[x] || {}) }; t = t[x]; }); t[ks[ks.length - 1]] = v; } else o[k] = v; } return o; };
 export async function setDoc(r, data, opts) { store[r.path] = copie(opts && opts.merge ? fusion(store[r.path], data) : data); prevenir(); }
 export async function updateDoc(r, data) { if (!(r.path in store)) throw Object.assign(new Error('not-found'), { code: 'not-found' }); store[r.path] = copie(fusion(store[r.path], data)); prevenir(); }
 export async function deleteDoc(r) { delete store[r.path]; prevenir(); }
 export async function addDoc(c, data) { const r = doc(c); await setDoc(r, data); return r; }
 export const serverTimestamp = () => Timestamp.now();
+export const increment = (n) => ({ __inc: n });
 export function onSnapshot(r, ok) {
   const f = () => { try { ok(r.type === 'doc' ? snapDoc(r.path) : lister(r.type === 'coll' ? { path: r.path, cons: [] } : r)); } catch (e) { console.error(e); } };
   setTimeout(f, 0); ecoutes.add(f);

@@ -5,7 +5,7 @@ import {
 } from 'firebase/auth';
 import {
   getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc,
-  collection, getDocs, query, where, orderBy, limit, onSnapshot, Timestamp, serverTimestamp
+  collection, getDocs, query, where, orderBy, limit, onSnapshot, Timestamp, serverTimestamp, increment
 } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported as messagingPossible } from 'firebase/messaging';
 import { firebaseConfig, OWNER_EMAIL } from './config.js';
@@ -225,7 +225,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
   const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -1264,7 +1264,7 @@ async function screenDossier(param) {
       ${choixDossier}
     </section>
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a>${poleDe ? ` › <a href="#bureau/p-${poleDe.id}">${poleDe.emoji} ${esc(poleDe.titre)}</a>` : ''}${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
-    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}${pole && pole.id === 'presidence' && isPresidence() ? carteContrats() + carteParticipation() : ''}
+    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}${pole && pole.id === 'presidence' && isPresidence() ? carteContrats() + carteAnalyse() + carteParticipation() : ''}
     ${id ? `<section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau" class="vue-col">${contenuDossier(drive, id, !!pole)}</div>` : `<div class="vide">📂 Aucun dossier Drive n’est encore relié à ce pôle.${isPresidente() ? ' Choisissez-le juste au-dessus.' : ' La présidente peut le choisir.'}</div>`}
@@ -2716,6 +2716,109 @@ function brancherAdh(d, x = {}) {
   }));
 }
 
+// ---------- Présidence : qui utilise l'appli et ce qu'on y fait le plus (demande de Rémi) ----------
+// Gratuit : chaque personne a un document par jour (usage/<jour>__<uid>) avec ses compteurs de pages et d'actions.
+// Les compteurs sont regroupés et envoyés au plus toutes les 30 secondes (ou quand on quitte l'appli) : très peu d'écritures.
+const PAGES_NOM = { accueil: '🏠 Accueil', agenda: '🗓️ Agenda', evenement: '📄 Fiche d’un rendez-vous', evenements: '🎉 Événements', projet: '✅ Tâches d’un événement', editer: '✏️ Créer / modifier un rendez-vous', membres: '👥 Membres', roles: '✨ Rôles', bureau: '🗂️ Espace Bureau', cotisations: '💶 Cotisations', adherents: '📋 Liste des membres', tresorerie: '💰 Trésorerie', profil: '🙂 Mon profil', entraineur: '🎯 Entraîneur', memo: '🎵 Mémo des danses', convocations: '📨 Convocations', contrats: '📝 Contrats', commissions: '🧩 Commissions', analyse: '📈 Utilisation de l’appli' };
+const ACTIONS_NOM = {
+  repondre: '✅ Répondre à un rendez-vous', reunion: '📣 Répondre à une réunion', 'resume-evt': '👀 Ouvrir le résumé d’un rendez-vous', 'open-event': '👀 Ouvrir un rendez-vous',
+  'tache-moi': '⭐ Prendre une tâche', 'tache-fait': '✔️ Finir une tâche', 'tache-retirer': '↩️ Se retirer d’une tâche', 'ajout-rapide': '➕ Ajout rapide dans l’agenda',
+  'del-event': '🗑️ Supprimer un rendez-vous', 'notifs-on': '🔔 Activer les notifications', 'voir-lettre': '📄 Lire une convocation', 'tache-export': '⬇️ Exporter les tâches',
+  'part-extraire': '📤 Extraire la participation', 'part-csv': '⬇️ Fichier de participation', musiciens: '🎶 Demander des musiciens', 'treso-form': '💰 Saisir une opération',
+  'form-memo': '💾 Enregistrer un mémo', 'form-tache': '✅ Créer une tâche', 'form-cv': '📨 Faire une convocation', 'form-ct': '📝 Enregistrer un contrat', 'form-treso': '💰 Enregistrer une opération',
+  'form-enfant': '👧 Ajouter un enfant', 'form-ext': '✏️ Modifier un rendez-vous d’agenda', 'adh-form': '📋 Ajouter un membre au fichier', 'adh-cotis': '💶 Cocher une cotisation (fichier)', cotis: '💶 Cocher une cotisation'
+};
+const suivi = { pages: {}, actions: {}, n: 0, minuteur: null, page: '' };
+const jourLocal = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const cleSuivi = (k) => String(k).replace(/[^a-z0-9-]/gi, '').slice(0, 30);
+function compter(type, k) {
+  if (!state.user || !isActive() || useEmulators && !window.__suiviTest) return;
+  k = cleSuivi(k); if (!k) return;
+  suivi[type][k] = (suivi[type][k] || 0) + 1; suivi.n++;
+  if (!suivi.minuteur) suivi.minuteur = setTimeout(envoyerSuivi, 30000);
+}
+async function envoyerSuivi() {
+  clearTimeout(suivi.minuteur); suivi.minuteur = null;
+  if (!suivi.n || !state.user) return;
+  const p = suivi.pages, a = suivi.actions;
+  suivi.pages = {}; suivi.actions = {}; suivi.n = 0;
+  const data = { uid: state.user.uid, nom: String((state.profil && state.profil.nom) || '').slice(0, 80), jour: jourLocal(), derniere: serverTimestamp(),
+    appareil: matchMedia('(pointer: coarse)').matches ? 'tel' : 'ordi', installee: estInstallee() };
+  const ajout = (o) => Object.fromEntries(Object.entries(o).map(([k, n]) => [k, increment(n)]));
+  if (Object.keys(p).length) data.pages = ajout(p);
+  if (Object.keys(a).length) data.actions = ajout(a);
+  try { await setDoc(doc(db, 'usage', `${data.jour}__${state.user.uid}`), data, { merge: true }); } catch (e) { console.warn('suivi', e.code || e); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') envoyerSuivi(); });
+window.addEventListener('hashchange', () => { const r = (location.hash || '#accueil').slice(1).split('/')[0] || 'accueil'; if (PAGES_NOM[r]) compter('pages', r); });
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-action],[data-adh-cotis],[data-cotis]');
+  if (!el) return;
+  const k = el.dataset.action || (el.dataset.adhCotis ? 'adh-cotis' : 'cotis');
+  if (ACTIONS_NOM[k]) compter('actions', k);
+}, true);
+document.addEventListener('submit', (ev) => { const id = ev.target && ev.target.id; if (ACTIONS_NOM[id]) compter('actions', id); }, true);
+
+function carteAnalyse() {
+  return `<a class="treso-carte convoc-carte" href="#analyse"><span class="pole-ico" aria-hidden="true">📈</span><span class="grow"><strong>Utilisation de l’appli</strong><span class="muted">Qui l’utilise, quand, et ce qu’on y fait le plus</span></span><span class="fleche">→</span></a>`;
+}
+let analysePeriode = 30;
+async function screenAnalyse() {
+  if (!isPresidence()) { location.hash = '#accueil'; return; }
+  await envoyerSuivi();
+  const depuis = jourLocal(new Date(Date.now() - (analysePeriode - 1) * 86400e3));
+  const [snap, membres] = await Promise.all([getDocs(query(collection(db, 'usage'), where('jour', '>=', depuis))), loadMembres()]);
+  const docs = snap.docs.map((d) => d.data());
+  const somme = (o) => Object.values(o || {}).reduce((n, x) => n + (Number(x) || 0), 0);
+  const parPers = {}, pages = {}, actions = {}, parJour = {};
+  let tel = 0, ordi = 0, inst = 0;
+  for (const d of docs) {
+    const p = parPers[d.uid] || (parPers[d.uid] = { uid: d.uid, nom: d.nom, jours: 0, vues: 0, actions: 0, derniere: null, pages: {} });
+    p.jours++; p.vues += somme(d.pages); p.actions += somme(d.actions);
+    const der = toDate(d.derniere); if (der && (!p.derniere || der > p.derniere)) p.derniere = der;
+    if (d.nom) p.nom = d.nom;
+    Object.entries(d.pages || {}).forEach(([k, n]) => { pages[k] = (pages[k] || 0) + n; p.pages[k] = (p.pages[k] || 0) + n; });
+    Object.entries(d.actions || {}).forEach(([k, n]) => { actions[k] = (actions[k] || 0) + n; });
+    parJour[d.jour] = (parJour[d.jour] || 0) + 1;
+    if (d.appareil === 'tel') tel++; else ordi++;
+    if (d.installee) inst++;
+  }
+  const actifs = Object.values(parPers).sort((a, b) => (b.derniere || 0) - (a.derniere || 0));
+  const nomDe = Object.fromEntries(membres.map((m) => [m.id, m.nom]));
+  actifs.forEach((p) => { if (nomDe[p.uid]) p.nom = nomDe[p.uid]; });
+  const jamais = membres.filter((m) => !parPers[m.id]).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
+  const auj = jourLocal(), aujN = docs.filter((d) => d.jour === auj).length;
+  const barres = (o, noms, max = 8) => { const l = Object.entries(o).filter(([k]) => noms[k]).sort((a, b) => b[1] - a[1]).slice(0, max); const m = l.length ? l[0][1] : 1;
+    return l.length ? `<div class="an-barres">${l.map(([k, n]) => `<div class="an-barre"><span class="an-lib">${esc(noms[k])}</span><span class="an-piste"><span style="width:${Math.max(4, Math.round((n / m) * 100))}%"></span></span><b>${n}</b></div>`).join('')}</div>` : '<p class="muted">Pas encore de données.</p>'; };
+  const jours = Array.from({ length: Math.min(analysePeriode, 30) }, (_, i) => jourLocal(new Date(Date.now() - (Math.min(analysePeriode, 30) - 1 - i) * 86400e3)));
+  const mj = Math.max(1, ...jours.map((j) => parJour[j] || 0));
+  const quand = (d) => { if (!d) return ''; const j = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400e3); return j === 0 ? 'aujourd’hui ' + fmtHeure(d) : j === 1 ? 'hier' : `il y a ${j} jours`; };
+  const pagePref = (p) => { const k = Object.entries(p.pages).sort((a, b) => b[1] - a[1])[0]; return k && PAGES_NOM[k[0]] ? PAGES_NOM[k[0]] : ''; };
+  layout('Utilisation de l’appli', `
+    <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a> › <a href="#bureau/p-presidence">🥇 Présidence</a> › Utilisation</nav>
+    ${pageHead('Présidence', '📈', 'Utilisation de l’appli', 'Qui ouvre l’appli, quand, et ce qu’on y fait le plus. Compté depuis le 5 décembre 2026, visible seulement par la présidence.')}
+    <div class="chips">${[[7, '7 jours'], [30, '30 jours'], [90, '3 mois']].map(([n, l]) => `<button class="leg ${analysePeriode === n ? 'on' : ''}" data-an-p="${n}">${l}</button>`).join('')}</div>
+    <div class="an-chiffres">
+      <div class="an-chiffre"><b>${actifs.length}</b><span>personne${actifs.length > 1 ? 's' : ''} sur ${membres.length} ${actifs.length > 1 ? 'l’ont' : 'l’a'} ouverte</span></div>
+      <div class="an-chiffre"><b>${aujN}</b><span>aujourd’hui</span></div>
+      <div class="an-chiffre"><b>${tel + ordi ? Math.round((tel / (tel + ordi)) * 100) : 0}%</b><span>sur téléphone</span></div>
+      <div class="an-chiffre"><b>${inst}</b><span>visite${inst > 1 ? 's' : ''} depuis l’appli installée</span></div>
+    </div>
+    <section class="bloc"><h3 class="bloc-titre">📅 Personnes par jour</h3>
+      <div class="an-jours">${jours.map((j) => `<span class="an-jour" title="${esc(j)} : ${parJour[j] || 0}"><span style="height:${Math.round(((parJour[j] || 0) / mj) * 100)}%"></span></span>`).join('')}</div>
+      <div class="row between muted an-axe"><span>${esc(jours[0].slice(8))}/${esc(jours[0].slice(5, 7))}</span><span>aujourd’hui</span></div></section>
+    <section class="bloc"><h3 class="bloc-titre">📱 Les pages les plus ouvertes</h3>${barres(pages, PAGES_NOM)}</section>
+    <section class="bloc"><h3 class="bloc-titre">👆 Ce qu’on y fait le plus</h3>${barres(actions, ACTIONS_NOM)}</section>
+    <section class="bloc"><h3 class="bloc-titre">🙋 Qui l’utilise (${actifs.length})</h3>
+      <label class="field recherche"><input id="an-cherche" placeholder="🔎 Chercher une personne…" aria-label="Chercher une personne"></label>
+      <div class="an-gens">${actifs.map((p) => `<div class="an-pers" data-nom="${esc(String(p.nom || '').toLowerCase())}"><span class="avatar">${initiales(p.nom)}</span><span class="grow"><b>${esc(p.nom || 'Sans nom')}</b><span class="muted">${p.jours} jour${p.jours > 1 ? 's' : ''} · ${p.vues} page${p.vues > 1 ? 's' : ''} · ${p.actions} action${p.actions > 1 ? 's' : ''}${pagePref(p) ? ' · surtout ' + esc(pagePref(p)) : ''}</span></span><span class="an-quand">${esc(quand(p.derniere))}</span></div>`).join('') || '<p class="muted">Personne pour l’instant.</p>'}</div></section>
+    ${jamais.length ? `<section class="bloc"><h3 class="bloc-titre">😴 Pas encore venus sur cette période (${jamais.length})</h3><div class="row wrap" style="gap:6px">${jamais.map((m) => `<span class="chip-nom">${esc(m.nom)}</span>`).join('')}</div></section>` : ''}
+  `, { back: true });
+  document.querySelectorAll('[data-an-p]').forEach((b) => b.addEventListener('click', () => { analysePeriode = Number(b.dataset.anP); render(); }));
+  const ch = document.getElementById('an-cherche');
+  ch.addEventListener('input', () => { const q = ch.value.trim().toLowerCase(); document.querySelectorAll('.an-pers').forEach((l) => { l.hidden = q && !l.dataset.nom.includes(q); }); });
+}
+
 // ---------- Notifications sur téléphone (Firebase Cloud Messaging, gratuit) ----------
 // Le téléphone s'inscrit ici ; la synchro (scripts/notifier.mjs) envoie une notification à chaque nouveau rendez-vous.
 const notifPossible = () => 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
@@ -3035,7 +3138,7 @@ async function render() {
   try {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), evenements: screenEvenements, projet: () => screenProjet(param), editer: () => screenEditer(param),
-      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, tresorerie: screenTresorerie, profil: screenProfil,
+      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, analyse: screenAnalyse, tresorerie: screenTresorerie, profil: screenProfil,
       entraineur: screenEntraineur, convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };
     if (seq !== renderSeq) return;
@@ -3070,4 +3173,5 @@ onAuthStateChanged(auth, async (user) => {
   }
   state.loading = false;
   render();
+  if (user) setTimeout(() => { const r = (location.hash || '#accueil').slice(1).split('/')[0] || 'accueil'; compter('pages', PAGES_NOM[r] ? r : 'accueil'); }, 1500);
 });

@@ -127,6 +127,18 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Utilisation de l'appli (demande de Rémi) : chacun écrit seulement ses propres compteurs du jour ; la présidence les lit.
+    match /usage/{id} {
+      allow read: if isPresidence();
+      allow create, update: if isActive()
+        && request.resource.data.uid == request.auth.uid
+        && id == request.resource.data.jour + '__' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'nom', 'jour', 'derniere', 'appareil', 'installee', 'pages', 'actions'])
+        && (!('pages' in request.resource.data) || request.resource.data.pages.size() <= 40)
+        && (!('actions' in request.resource.data) || request.resource.data.actions.size() <= 60);
+      allow delete: if false;
+    }
+
     // Membres du fichier Google Sheets (demande de Rémi) : présidence, secrétariat et trésorerie.
     // « fichier » est écrit par la synchro ; « conf » garde le lien collé dans l'appli.
     function gereAdh() { return canTreso() || isSecretariat(); }

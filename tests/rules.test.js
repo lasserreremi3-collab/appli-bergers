@@ -313,3 +313,13 @@ test('membres du fichier : présidence, secrétariat et trésorerie seulement', 
   await assertFails(op('secretaire', { by: 'autre' }));
   await assertFails(op('secretaire', { kind: 'vider' }));
 });
+
+test('utilisation de l’appli : chacun ses compteurs, la présidence lit', async () => {
+  const j = '2026-12-05';
+  await assertSucceeds(setDoc(doc(as('danseur'), 'usage', j + '__danseur'), { uid: 'danseur', nom: 'D', jour: j, pages: { accueil: 2 } }, { merge: true }));
+  await assertFails(setDoc(doc(as('danseur'), 'usage', j + '__membre'), { uid: 'membre', jour: j }));
+  await assertFails(setDoc(doc(as('danseur'), 'usage', j + '__danseur'), { uid: 'danseur', jour: j, autre: 1 }));
+  await assertFails(getDoc(doc(as('danseur'), 'usage', j + '__danseur')));
+  await assertSucceeds(getDoc(doc(as('vice'), 'usage', j + '__danseur')));
+  await assertSucceeds(getDocs(query(collection(as('presidente'), 'usage'), where('jour', '>=', '2026-12-01'))));
+});
