@@ -67,6 +67,35 @@ function choisirOnglet(meta) {
   const s = (meta.sheets || []).map((x) => x.properties);
   return s.find((p) => /membre|adh[ée]rent|inscri/i.test(p.title)) || s[0];
 }
+// Un onglet par saison (demande de Rémi) : « Membres 2027-2028 » est créé au 1er septembre, en copiant l'onglet
+// de la saison d'avant (mêmes colonnes, mêmes listes déroulantes, mise en forme) puis en vidant les lignes des membres.
+const RE_SAISON = /(\d{4})\s*([-/])\s*(\d{4})/;
+const formesSaison = (s) => { const an = s.slice(0, 4), an2 = s.slice(5); return [an + '-' + an2, an + '/' + an2, an + ' - ' + an2, an + ' / ' + an2]; };
+export function ongletSaison(sheets, s, memo, lienId) {
+  const props = (sheets || []).map((x) => x.properties || x);
+  const deCetteSaison = props.filter((p) => formesSaison(s).some((f) => p.title.includes(f)));
+  if (deCetteSaison.length) return { onglet: deCetteSaison.find((p) => /membre|adh[ée]rent|inscri/i.test(p.title)) || deCetteSaison[0] };
+  const nom = 'Membres ' + s;
+  const m = memo && memo.lienId === lienId ? props.find((p) => p.sheetId === memo.sheetId) : null;
+  if (m) return memo.saison === s ? { onglet: m } : { creer: { source: m, nom } };
+  // Onglets nommés avec une saison passée : on part du plus récent.
+  const anciens = props.map((p) => [p, p.title.match(RE_SAISON)]).filter(([, x]) => x && Number(x[1]) + 1 === Number(x[3]) && x[1] < s.slice(0, 4))
+    .sort((a, b) => Number(b[1][1]) - Number(a[1][1]));
+  if (anciens.length) return { creer: { source: anciens[0][0], nom } };
+  return { onglet: choisirOnglet({ sheets }) };
+}
+async function creerOngletSaison(source, nom, s) {
+  const j = await api(':batchUpdate', { method: 'POST', body: { requests: [{ duplicateSheet: { sourceSheetId: source.sheetId, insertSheetIndex: 0, newSheetName: nom } }] } });
+  const p = j.replies?.[0]?.duplicateSheet?.properties || { title: nom };
+  const rows = await lireTout(p.title);
+  const hdr = ligneEntete(rows), [a, b] = [s.slice(0, 4), s.slice(5)];
+  const entetes = (rows[hdr] || []).map((e) => t(e).replace(RE_SAISON, (_, x, sep, y) => a + sep + b));
+  const data = [];
+  if (entetes.some((e, i) => e !== t((rows[hdr] || [])[i]))) data.push({ range: `'${p.title}'!A${hdr + 1}:${colonne(entetes.length - 1)}${hdr + 1}`, values: [entetes] });
+  if (data.length) await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data } });
+  await api(`/values/${plage(p.title, `A${hdr + 2}:AZ3000`)}:clear`, { method: 'POST', body: {} });
+  return p;
+}
 async function lireTout(onglet) {
   const j = await api(`/values/${plage(onglet, 'A1:AZ3000')}?valueRenderOption=FORMATTED_VALUE`);
   return j.values || [];
@@ -152,7 +181,11 @@ export async function synchroniserAdherents() {
   const ref = db.collection('adherents').doc('fichier');
   if (!ID) return { relie: false };
   const meta = await api('?fields=properties.title,sheets.properties(title,sheetId)');
-  const p = choisirOnglet(meta);
+  const avantDoc = await ref.get();
+  const memo = avantDoc.exists ? avantDoc.data().saisonOnglet : null;
+  const choix = ongletSaison(meta.sheets, saison(), memo, ID);
+  let p = choix.onglet, cree = false;
+  if (choix.creer) { p = await creerOngletSaison(choix.creer.source, choix.creer.nom, saison()); cree = true; }
   if (!p) throw new Error('Le fichier n’a pas d’onglet.');
   const ctx = { onglet: p.title, sheetId: p.sheetId };
   const enAttente = (await db.collection('adherentsOps').where('status', '==', 'pending').get()).docs
@@ -174,14 +207,15 @@ export async function synchroniserAdherents() {
   rows.forEach((r, i) => { if (i > hdr && !vide(r)) lignes.push([i + 1, ...r.map(t)]); });
   const data = {
     entetes: JSON.stringify(entetes), lignes: JSON.stringify(lignes), options: JSON.stringify(lst.options), cases: lst.cases,
-    colCotis: colonneCotis(entetes), saison: saison(), onglet: ctx.onglet, titre: t(meta.properties && meta.properties.title), lienId: ID
+    colCotis: colonneCotis(entetes), saison: saison(), onglet: ctx.onglet, titre: t(meta.properties && meta.properties.title), lienId: ID,
+    saisonOnglet: { lienId: ID, saison: saison(), sheetId: p.sheetId ?? null }
   };
   const empreinte = createHash('sha1').update(JSON.stringify(data)).digest('hex');
   const avant = await ref.get();
-  const change = !avant.exists || avant.data().empreinte !== empreinte || !!avant.data().error;
+  const change = cree || !avant.exists || avant.data().empreinte !== empreinte || !!avant.data().error;
   if (change) await ref.set({ ...data, empreinte, at: new Date().toISOString(), majLe: Timestamp.now(), error: null });
   else await ref.update({ at: new Date().toISOString() });
-  return { relie: true, lignes: lignes.length, faites, erreurs: enAttente.length - faites, change };
+  return { relie: true, lignes: lignes.length, faites, erreurs: enAttente.length - faites, change, ...(cree ? { ongletCree: true } : {}) };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

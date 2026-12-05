@@ -1211,3 +1211,19 @@ button.an-pers:active { transform: scale(.98); }
 .tile.tout-confirme { background: linear-gradient(135deg, #16a34a, #22c55e) !important; border-color: #16a34a !important; color: #fff; box-shadow: 0 8px 22px rgba(22,163,74,.3); }
 .tile.tout-confirme .tile-txt strong, .tile.tout-confirme .tile-txt span { color: #fff !important; }
 .tile.tout-confirme .ico { background: #fff !important; }
+/* Encart cotisations + liste du fichier, menus déroulants et lien avec les comptes de l'appli */
+.cotis-carte.adh-tout { flex-wrap: wrap; }
+.cotis-carte.adh-tout > a { text-decoration: none; color: inherit; }
+.cotis-carte.adh-tout .cotis-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+@media (max-width: 400px) { .cotis-carte.adh-tout .btn { display: inline-flex; } .cotis-carte.adh-tout .cotis-actions { width: 100%; } .cotis-carte.adh-tout .cotis-actions .btn { flex: 1; justify-content: center; } }
+.adh-groupe { background: #fff; border: 2px solid #d9e8f5; border-radius: 16px; margin: 8px 0; overflow: hidden; }
+.adh-groupe > summary { display: flex; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; list-style: none; flex-wrap: wrap; }
+.adh-groupe > summary::-webkit-details-marker { display: none; }
+.adh-groupe > summary::before { content: '▸'; color: var(--bleu); font-weight: 900; transition: transform .2s; }
+.adh-groupe[open] > summary::before { transform: rotate(90deg); }
+.adh-groupe > summary b { font-family: Fredoka, sans-serif; font-size: 17px; color: var(--bleu); }
+.adh-g-n { background: var(--bleu); color: #fff; border-radius: 999px; padding: 1px 9px; font-weight: 800; font-size: 13px; }
+.adh-groupe > summary .muted { margin-left: auto; font-size: 13px; }
+.adh-groupe .adh-liste { padding: 0 10px 10px; }
+.adh-app { display: inline-block; margin-top: 3px; font-size: 12px; font-weight: 700; color: #8a5a00; background: #fff4d6; border-radius: 999px; padding: 1px 8px; width: fit-content; }
+.adh-app.oui { color: #1f6b3a; background: var(--vert-clair); }

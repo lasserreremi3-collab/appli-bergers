@@ -2708,17 +2708,16 @@ function abonnerAdh() {
   adh.unsub.push(onSnapshot(query(collection(db, 'adherentsOps'), orderBy('at', 'desc'), limit(40)), (s) => { adh.ops = s.docs.map((d) => ({ id: d.id, ...d.data() })); rafraichir(); }, () => {}));
 }
 window.addEventListener('hashchange', () => {
-  if (!/^#adherents/.test(location.hash) && adh.unsub.length) { adh.unsub.forEach((u) => u()); adh.unsub = []; adh.cle = ''; adh.data = null; adh.conf = null; }
+  if (!/^#adherents/.test(location.hash) && adh.unsub.length) { adh.unsub.forEach((u) => u()); adh.unsub = []; adh.cle = ''; adh.data = null; adh.conf = null; adh.membres = null; }
 });
 // Un seul encart quand le fichier des membres est relié : cotisations + liste (Rémi ne voulait pas de doublon).
 function carteCotisAdh(saison, info) {
-  const { n, p } = info;
-  if (p == null) return carteAdh(`${n} membre${n > 1 ? 's' : ''}`);
+  const n = info.n, p = info.p ?? 0;
   const pct = n ? Math.round((p / n) * 100) : 0, reste = n - p;
-  return `<a class="cotis-carte${reste ? '' : ' complet'}" href="#adherents"><span class="cotis-anneau" style="--p:${pct}"><b>${pct}%</b></span>
-    <span class="grow"><span class="surtitre">💶 Cotisations ${esc(saison)} · 📋 ${n} membre${n > 1 ? 's' : ''} dans le fichier</span><strong>${p} / ${n} payées</strong>
-    <span class="muted">${reste ? `${reste} membre${reste > 1 ? 's' : ''} à relancer` : '🎉 Tout le monde est à jour !'} · ajouter, supprimer, cocher</span></span>
-    <span class="btn petit">✅ Gérer →</span></a>`;
+  return `<div class="cotis-carte adh-tout${n && !reste ? ' complet' : ''}"><a class="cotis-anneau" href="#adherents" style="--p:${pct}" aria-label="Ouvrir la liste"><b>${pct}%</b></a>
+    <a class="grow" href="#adherents"><span class="surtitre">💶 Cotisations ${esc(saison)} · 📋 ${n} membre${n > 1 ? 's' : ''}</span><strong>${p} / ${n} payées</strong>
+    <span class="muted">${reste ? `${reste} membre${reste > 1 ? 's' : ''} à relancer` : '🎉 Tout le monde est à jour !'}</span></a>
+    <span class="cotis-actions"><a class="btn petit secondaire" href="#adherents/ajouter">➕ Ajouter</a><a class="btn petit" href="#adherents">✅ Gérer →</a></span></div>`;
 }
 const blocCotis = (saison, payees, total, info) => (info && info.n != null ? carteCotisAdh(saison, info) : carteCotis(saison, payees, total) + (gereAdh() ? carteAdh('') : ''));
 function carteAdh(info) {
@@ -2745,13 +2744,23 @@ function adhReglage(conf) {
     <p class="muted">La liste arrive dans les 5 minutes.</p>
   </section>`;
 }
-function adhCarteLigne(d, l, cols, attente) {
+// Relie les noms du fichier aux comptes de l'appli (demande de Rémi) : mêmes mots du nom (accents et ordre ignorés), ou même e-mail.
+const adhMots = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter((m) => m.length > 1);
+function adhCompte(d, l, cols, membres) {
+  const mc = d.entetes.findIndex((e) => /mail/i.test(adhT(e)));
+  const mail = mc >= 0 ? adhT(l.v[mc]).toLowerCase() : '';
+  if (mail) { const u = membres.find((m) => String(m.email || '').toLowerCase() === mail); if (u) return u; }
+  const f = adhMots(cols.map((i) => l.v[i]).join(' '));
+  if (f.length < 2) return null;
+  return membres.find((m) => { const u = adhMots(m.nom); return u.length >= 2 && (f.every((x) => u.includes(x)) || u.every((x) => f.includes(x))); }) || null;
+}
+function adhCarteLigne(d, l, cols, attente, compte) {
   const cc = d.colCotis, op = attente[l.row];
   const sup = op && op.kind === 'delete';
   const paye = op && op.kind === 'cotis' ? !!op.payee : cc >= 0 && adhPaye(l.v[cc]);
   const autres = d.entetes.map((e, i) => [e, adhT(l.v[i]), i]).filter(([e, v, i]) => v && !cols.includes(i) && i !== cc).slice(0, 3);
   return `<div class="adh-ligne${paye ? ' ok' : ''}${sup ? ' sup' : ''}" data-nom="${esc(adhNom(l, cols).toLowerCase() + ' ' + l.v.join(' ').toLowerCase())}">
-    <button class="adh-qui" data-adh-voir="${l.row}"><span class="avatar">${initiales(adhNom(l, cols))}</span><span class="grow"><b>${esc(adhNom(l, cols))}</b><span class="muted">${esc(autres.map(([, v]) => v).join(' · '))}</span></span></button>
+    <button class="adh-qui" data-adh-voir="${l.row}"><span class="avatar">${initiales(adhNom(l, cols))}</span><span class="grow"><b>${esc(adhNom(l, cols))}</b><span class="muted">${esc(autres.map(([, v]) => v).join(' · '))}</span>${compte === undefined ? '' : compte ? '<span class="adh-app oui">📱 Dans l’appli</span>' : '<span class="adh-app">📵 Pas encore dans l’appli</span>'}</span></button>
     ${sup ? '<span class="adh-etat attente">⏳ Suppression…</span>' : `<button class="adh-cotis${paye ? ' on' : ''}" data-adh-cotis="${l.row}" aria-pressed="${paye}">${paye ? '✅ Payée' : '⏳ À payer'}${op && op.kind === 'cotis' ? ' <small>⏳</small>' : ''}</button>`}
   </div>`;
 }
@@ -2771,7 +2780,10 @@ async function screenAdherents() {
     brancherAdh(d);
     return;
   }
+  if (!adh.membres) adh.membres = await loadMembres().catch(() => []);
   const cols = adhNomCols(d.entetes), cc = d.colCotis;
+  const compteDe = {};
+  d.lignes.forEach((l) => { compteDe[l.row] = adhCompte(d, l, cols, adh.membres); });
   const attente = {};
   adh.ops.filter((o) => o.status === 'pending' && o.row).sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach((o) => { attente[o.row] = o; });
   const ajouts = adh.ops.filter((o) => o.status === 'pending' && o.kind === 'add');
@@ -2779,21 +2791,39 @@ async function screenAdherents() {
   const tri = (l) => [...cols].reverse().map((i) => adhT(l.v[i])).join(' ');
   const lignes = [...d.lignes].sort((a, b) => tri(a).localeCompare(tri(b), 'fr'));
   const nb = lignes.filter(payeL).length, tot = lignes.length, pct = tot ? Math.round((nb / tot) * 100) : 0;
-  const filtres = [['tous', `👥 Tous (${tot})`, () => true], ['apayer', `⏳ À payer (${tot - nb})`, (l) => !payeL(l)], ['payees', `✅ Payées (${nb})`, payeL]];
+  const nApp = lignes.filter((l) => compteDe[l.row]).length;
+  const filtres = [['tous', `👥 Tous (${tot})`, () => true], ['apayer', `⏳ À payer (${tot - nb})`, (l) => !payeL(l)], ['payees', `✅ Payées (${nb})`, payeL], ['sansapp', `📵 Pas dans l’appli (${tot - nApp})`, (l) => !compteDe[l.row]]];
   const f = filtres.find((x) => x[0] === adh.filtre) || filtres[0];
+  // Menus déroulants (demande de Rémi) : par catégorie du fichier s'il y en a une, sinon par lettre du nom.
+  const gc = (() => {
+    const cand = d.entetes.map((e, i) => i).filter((i) => i !== cc && !cols.includes(i));
+    const parNom = cand.find((i) => /cat[ée]gor|section|groupe|discipline|activit|type/i.test(adhT(d.entetes[i])));
+    if (parNom != null) return parNom;
+    return cand.find((i) => { const v = new Set(d.lignes.map((l) => adhT(l.v[i])).filter(Boolean)); return d.options[i] && v.size >= 2 && v.size <= 10; }) ?? -1;
+  })();
+  const cleG = (l) => (gc >= 0 ? adhT(l.v[gc]) || 'Sans ' + adhT(d.entetes[gc]).toLowerCase() : (adhMots(tri(l))[0] || '#')[0].toUpperCase());
+  const visibles = lignes.filter(f[2]), groupes = {};
+  visibles.forEach((l) => { (groupes[cleG(l)] = groupes[cleG(l)] || []).push(l); });
+  const nomsG = Object.keys(groupes).sort((a, b) => a.localeCompare(b, 'fr'));
+  const blocG = nomsG.map((g) => { const ls = groupes[g], p = ls.filter(payeL).length;
+    return `<details class="adh-groupe"${nomsG.length === 1 ? ' open' : ''}><summary><b>${esc(g)}</b><span class="adh-g-n">${ls.length}</span><span class="muted">✅ ${p} payée${p > 1 ? 's' : ''} · 📱 ${ls.filter((l) => compteDe[l.row]).length} dans l’appli</span></summary>
+      <div class="adh-liste">${ls.map((l) => adhCarteLigne(d, l, cols, attente, compteDe[l.row])).join('')}</div></details>`; }).join('');
   layout('Liste des membres', `${fil}${tete}
     ${d.error ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}
     ${erreursOps.map((o) => `<div class="alerte">⚠️ ${o.kind === 'add' ? 'Ajout' : o.kind === 'delete' ? 'Suppression' : 'Cotisation'}${o.nom ? ' de ' + esc(o.nom) : ''} pas faite : ${esc(o.error || '')}</div>`).join('')}
     <section class="cotis-tete${tot && nb === tot ? ' complet' : ''}"><span class="cotis-anneau grand" style="--p:${pct}"><b>${pct}%</b></span>
       <div class="grow"><strong>${tot} membre${tot > 1 ? 's' : ''} dans le fichier · ${nb} cotisation${nb > 1 ? 's' : ''} payée${nb > 1 ? 's' : ''}</strong>
+      <span>📱 ${nApp} sur ${tot} ont un compte dans l’appli · onglet « ${esc(d.onglet || '')} »</span>
       <span>${cc >= 0 ? `Colonne « ${esc(d.entetes[cc])} »` : `Pas encore de colonne cotisation : « Cotisation ${esc(d.saison || '')} » sera créée au premier coche.`}</span></div></section>
     <div class="row wrap"><button class="btn" data-action="adh-ajout">➕ Ajouter un membre</button></div>
     <div class="chips">${filtres.map(([k, l]) => `<button class="leg ${f[0] === k ? 'on' : ''}" data-adh-f="${k}">${l}</button>`).join('')}</div>
     <label class="field recherche"><input id="adh-cherche" placeholder="🔎 Chercher un membre…" aria-label="Chercher un membre" value="${esc(adh.q)}"></label>
     ${ajouts.length ? `<div class="adh-liste">${ajouts.map((o) => `<div class="adh-ligne attente"><span class="avatar">➕</span><span class="grow"><b>${esc(o.nom || 'Nouveau membre')}</b><span class="muted">⏳ Ajout dans le fichier (moins de 5 min)</span></span></div>`).join('')}</div>` : ''}
-    <div class="adh-liste" id="adh-liste">${lignes.filter(f[2]).map((l) => adhCarteLigne(d, l, cols, attente)).join('') || '<div class="vide">Personne ici.</div>'}</div>
+    <div id="adh-liste">${blocG || '<div class="vide">Personne ici.</div>'}</div>
+    <p class="muted">Un nouvel onglet « Membres ${esc(d.saison || 'AAAA-AAAA')} » est créé dans le fichier à chaque rentrée (1er septembre), avec les mêmes colonnes.</p>
   `, { back: true });
   brancherAdh(d, { cols, attente, payeL });
+  if (location.hash === '#adherents/ajouter') { history.replaceState(null, '', '#adherents'); const b = document.querySelector('[data-action="adh-ajout"]'); if (b) b.click(); }
 }
 function adhChamp(d, i, valeurs) {
   const e = d.entetes[i] || `Colonne ${i + 1}`, id = 'adh-c' + i;
@@ -2824,7 +2854,8 @@ function brancherAdh(d, x = {}) {
   const demander = (o) => addDoc(collection(db, 'adherentsOps'), { ...o, by: state.user.uid, byName: (state.profil && state.profil.nom) || '', at: new Date().toISOString(), status: 'pending' });
   document.querySelectorAll('[data-adh-f]').forEach((b) => b.addEventListener('click', () => { adh.filtre = b.dataset.adhF; render(); }));
   const ch = document.getElementById('adh-cherche');
-  const filtrer = () => { const q = ch.value.trim().toLowerCase(); adh.q = ch.value; document.querySelectorAll('#adh-liste .adh-ligne').forEach((l) => { l.hidden = q && !l.dataset.nom.includes(q); }); };
+  const filtrer = () => { const q = ch.value.trim().toLowerCase(); adh.q = ch.value; document.querySelectorAll('#adh-liste .adh-ligne').forEach((l) => { l.hidden = q && !l.dataset.nom.includes(q); });
+    document.querySelectorAll('#adh-liste .adh-groupe').forEach((g) => { const n = [...g.querySelectorAll('.adh-ligne')].filter((l) => !l.hidden).length; g.hidden = q && !n; if (q) g.open = !!n; }); };
   ch.addEventListener('input', filtrer); if (adh.q) filtrer();
   document.querySelectorAll('[data-adh-cotis]').forEach((b) => b.addEventListener('click', () => safe(async () => {
     const l = parRow[b.dataset.adhCotis], ok = !payeL(l);

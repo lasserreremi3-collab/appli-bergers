@@ -10,6 +10,7 @@ let feuille = [
   ['Martin', 'Paul', 'Sol', '0602']
 ];
 let excel = false;
+const dupliques = [];
 const lettre = (s) => [...s].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 function ecrire(range, values) {
   const m = range.match(/!([A-Z]+)(\d+)/);
@@ -24,8 +25,10 @@ const server = http.createServer(async (req, res) => {
   let out = {};
   const p = decodeURIComponent(u.pathname);
   if (excel) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'This operation is not supported for this document' } })); return; }
-  if (p.includes('/values/')) out.values = p.includes('Listes') ? [['Échasses'], ['Sol'], ['Les deux']] : feuille;
+  if (p.endsWith(':clear')) feuille = feuille.slice(0, 2);
+  else if (p.includes('/values/')) out.values = p.includes('Listes') ? [['Échasses'], ['Sol'], ['Les deux']] : feuille;
   else if (p.endsWith('values:batchUpdate')) json.data.forEach((d) => ecrire(d.range, d.values));
+  else if (p.endsWith(':batchUpdate') && json.requests[0].duplicateSheet) { dupliques.push(json.requests[0].duplicateSheet); out = { replies: [{ duplicateSheet: { properties: { title: json.requests[0].duplicateSheet.newSheetName, sheetId: 77 } } }] }; }
   else if (p.endsWith(':batchUpdate')) { const r = json.requests[0].deleteDimension.range; feuille.splice(r.startIndex, 1); }
   else if (u.searchParams.get('ranges')) out = { sheets: [{ data: [{ rowData: [{ values: [{}, {}, { dataValidation: { condition: { type: 'ONE_OF_RANGE', values: [{ userEnteredValue: "='Listes'!A1:A3" }] } } }] }] }] }] };
   else out = { properties: { title: 'Membres' }, sheets: [{ properties: { title: 'Listes', sheetId: 1 } }, { properties: { title: 'Adhérents', sheetId: 9 } }] };
@@ -48,6 +51,22 @@ test('outils : lien, colonnes, cotisation', () => {
   assert.equal(A.valeurCotis(true, ['20', '', '20', '15'], false), '20');
   assert.equal(A.valeurCotis(true, [], true), 'TRUE');
   assert.equal(A.valeurCotis(false, ['Oui', 'Non'], false), 'Non');
+});
+
+test('un onglet par saison', () => {
+  const sh = [{ properties: { title: 'Listes', sheetId: 1 } }, { properties: { title: 'Adhérents', sheetId: 9 } }];
+  // Première fois : l'onglet habituel, retenu pour la saison.
+  assert.equal(A.ongletSaison(sh, '2026-2027', null, 'L').onglet.sheetId, 9);
+  assert.equal(A.ongletSaison(sh, '2026-2027', { lienId: 'L', saison: '2026-2027', sheetId: 9 }, 'L').onglet.sheetId, 9);
+  // Nouvelle saison : copie de l'onglet de la saison d'avant.
+  assert.deepEqual(A.ongletSaison(sh, '2027-2028', { lienId: 'L', saison: '2026-2027', sheetId: 9 }, 'L').creer, { source: sh[1].properties, nom: 'Membres 2027-2028' });
+  const sh2 = [...sh, { properties: { title: 'Membres 2027-2028', sheetId: 12 } }];
+  assert.equal(A.ongletSaison(sh2, '2027-2028', { lienId: 'L', saison: '2026-2027', sheetId: 9 }, 'L').onglet.sheetId, 12);
+  // Onglets déjà nommés par saison, sans mémoire : on part du plus récent.
+  const sh3 = [{ properties: { title: 'Adhérents 2024-2025', sheetId: 3 } }, { properties: { title: 'Adhérents 2025-2026', sheetId: 4 } }];
+  assert.equal(A.ongletSaison(sh3, '2026-2027', null, 'L').creer.source.sheetId, 4);
+  // Autre fichier collé : la mémoire ne compte plus.
+  assert.equal(A.ongletSaison(sh, '2027-2028', { lienId: 'X', saison: '2026-2027', sheetId: 9 }, 'L').onglet.sheetId, 9);
 });
 
 test('lit le fichier, ajoute, coche la cotisation (colonne créée) et supprime', async () => {
@@ -90,5 +109,13 @@ test('lit le fichier, ajoute, coche la cotisation (colonne créée) et supprime'
   assert.equal(feuille.length, 4);
   assert.equal(feuille[3][0], "'=Durand");
   assert.equal(feuille[2][4], '');
+
+  // Changement de saison : nouvel onglet copié de l'ancien, lignes des membres vidées.
+  await db.collection('adherents').doc('fichier').update({ saisonOnglet: { lienId: 'AAAAAAAAAAAAAAAAAAAAAAAA', saison: '2000-2001', sheetId: 9 } });
+  r = await A.synchroniserAdherents();
+  assert.equal(r.ongletCree, true); assert.equal(r.lignes, 0);
+  assert.equal(dupliques[0].sourceSheetId, 9); assert.match(dupliques[0].newSheetName, /^Membres \d{4}-\d{4}$/);
+  f = (await db.collection('adherents').doc('fichier').get()).data();
+  assert.equal(f.onglet, dupliques[0].newSheetName); assert.equal(f.saisonOnglet.sheetId, 77);
   server.close();
 });
