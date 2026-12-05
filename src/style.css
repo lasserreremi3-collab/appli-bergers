@@ -1208,3 +1208,6 @@ button.an-pers:active { transform: scale(.98); }
 @keyframes ac-reflet { 0%, 35% { transform: translateX(-100%); } 75%, 100% { transform: translateX(100%); } }
 @keyframes ac-pouls { 0%, 100% { box-shadow: 0 8px 22px rgba(225,29,72,.35), 0 0 0 0 rgba(249,115,22,.5); } 50% { box-shadow: 0 8px 22px rgba(225,29,72,.35), 0 0 0 8px rgba(249,115,22,0); } }
 @media (prefers-reduced-motion: reduce) { .tile.brillant-confirmer, .tile.brillant-confirmer::after { animation: none; } }
+.tile.tout-confirme { background: linear-gradient(135deg, #16a34a, #22c55e) !important; border-color: #16a34a !important; color: #fff; box-shadow: 0 8px 22px rgba(22,163,74,.3); }
+.tile.tout-confirme .tile-txt strong, .tile.tout-confirme .tile-txt span { color: #fff !important; }
+.tile.tout-confirme .ico { background: #fff !important; }

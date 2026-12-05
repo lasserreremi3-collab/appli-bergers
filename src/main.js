@@ -554,7 +554,8 @@ async function screenAccueil() {
   const quand = (e) => { const d = toDate(e.debut); return compteRebours(d).replace(/<[^>]+>/g, '') || fmtDate(d); };
   const tuile = (cls, couleur, emoji, n, label, k, e) => `<button class="tile ${cls}${k === kProche ? ' proche' : ''}" data-action="resume" data-k="${k}">${k === kProche ? '<span class="tile-proche">⏰ Le plus proche</span>' : ''}<span class="ico c-${couleur}" aria-hidden="true">${emoji}</span><span class="tile-txt"><strong>${esc(n)}</strong><span>${esc(label)}</span>${e ? `<em class="tile-next">${esc(e.titre)} · ${esc(quand(e))}</em>` : ''}</span></button>`;
   // Présences à confirmer en grand et brillant, à la place des événements (demande de Rémi).
-  groupe.push(tuile('grand' + (aRepondre ? ' brillant-confirmer' : ''), 'rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', 'repondre', aRepondreL[0]));
+  groupe.push(aRepondre ? tuile('grand brillant-confirmer', 'rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', 'repondre', aRepondreL[0])
+    : tuile('grand tout-confirme', 'vert', '✅', '0', 'présence à confirmer : vous avez répondu à tout 👍', 'repondre'));
   groupe.push(tuile('mini', 'or', '🎉', nbEvt, 'événement' + (nbEvt > 1 ? 's' : '') + ' à venir', 'evenement', kProche === 'evenement' ? proch.evenement : null));
   if (voitDanse) {
     groupe.push(tuile('mini', 'bleu', '🚌', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', 'sortie', kProche === 'sortie' ? proch.sortie : null));
