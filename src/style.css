@@ -1282,3 +1282,7 @@ button.vet-paye { cursor: pointer; }
 .vet-recap-art { background: #fff; border: 2px solid #d9e8f5; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .vet-recap-n { font-family: Fredoka, sans-serif; font-weight: 700; color: var(--bleu); font-size: 1.1rem; }
 .vet-recap .vet-info { margin-top: 8px; }
+.famille-ligne { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; margin: 4px 0 8px; border-radius: 14px; background: #eef6ff; border: 2px dashed #b9d6f2; }
+.famille-ligne .pr { width: auto; padding: 0 12px; font-weight: 800; white-space: nowrap; }
+@media (max-width: 420px) { .famille-ligne .pres-rapide { width: 100%; } .famille-ligne .pr { flex: 1; } }
+.famille-ligne .pr { filter: none; }

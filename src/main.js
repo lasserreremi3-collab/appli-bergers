@@ -88,14 +88,17 @@ const isParent = () => hasRole('parent');
 const mesEnfants = () => (isParent() && state.profil && Array.isArray(state.profil.enfants) ? state.profil.enfants : []);
 const cleEnfant = (en) => state.user.uid + '__' + en.id;
 // Zone remplie après l'affichage : une ligne Je viens / Je ne viens pas par enfant.
-const zoneEnfants = (e) => (mesEnfants().length && e && e.id ? `<div class="enfants-zone" data-ev="${esc(e.id)}"></div>` : '');
+const zoneEnfants = (e) => (mesEnfants().length && e && e.id ? `<div class="enfants-zone" data-ev="${esc(e.id)}" data-moi="${peutRepondre(e) ? 1 : 0}"></div>` : '');
 async function remplirEnfants() {
   const zones = [...document.querySelectorAll('.enfants-zone:not([data-ok])')];
   for (const z of zones) {
     z.dataset.ok = '1';
     const id = z.dataset.ev, l = mesEnfants();
     const reps = await Promise.all(l.map((en) => getDoc(presDoc(id, cleEnfant(en))).then((x) => (x.exists() ? x.data() : null)).catch(() => null)));
-    z.innerHTML = `<div class="enfants-titre">👨‍👧 Mes enfants</div>${l.map((en, i) => `<div class="enfant-ligne"><span class="grow">${en.categorie === 'echasses' ? '🦩' : '💃'} ${esc(en.prenom)}</span>${boutonsPresence(id, reps[i], false, en.id)}</div>`).join('')}`;
+    // Répondre pour toute la famille en un clic (demande de Rémi) : le parent (s'il est concerné) et tous ses enfants.
+    const moi = z.dataset.moi === '1', nb = l.length + (moi ? 1 : 0);
+    const tous = nb > 1 ? `<div class="famille-ligne"><span class="grow"><b>👨‍👩‍👧 ${moi ? 'Moi et mes enfants' : 'Tous mes enfants'}</b></span><div class="pres-rapide" role="group" aria-label="Répondre pour tout le monde"><button class="pr pr-oui" data-action="repondre-famille" data-id="${esc(id)}" data-rep="oui" data-moi="${moi ? 1 : 0}">✅ On vient tous</button><button class="pr pr-non" data-action="repondre-famille" data-id="${esc(id)}" data-rep="non" data-moi="${moi ? 1 : 0}">❌ Aucun</button></div></div>` : '';
+    z.innerHTML = `<div class="enfants-titre">👨‍👧 Mes enfants</div>${tous}${l.map((en, i) => `<div class="enfant-ligne"><span class="grow">${en.categorie === 'echasses' ? '🦩' : '💃'} ${esc(en.prenom)}</span>${boutonsPresence(id, reps[i], false, en.id)}</div>`).join('')}`;
   }
 }
 // Musiciens (demande de Rémi) : ils voient et répondent aux rendez-vous où la présidence a coché « J'ai besoin de musiciens ».
@@ -3641,6 +3644,16 @@ const actions = {
     await setDoc(presDoc(el.dataset.id, state.user.uid), {
       reponse: el.dataset.rep, categorie: dancerCat() || 'membre', nom: state.profil ? state.profil.nom : '', le: serverTimestamp()
     });
+    render();
+  }),
+  'repondre-famille': (el) => safe(async () => {
+    const id = el.dataset.id, oui = el.dataset.rep === 'oui', l = mesEnfants();
+    if (oui) confettis(el);
+    fermerFenetre();
+    const ecr = l.map((en) => { journaliser('presence', id, oui, en.prenom); return setDoc(presDoc(id, cleEnfant(en)), { reponse: el.dataset.rep, categorie: en.categorie === 'echasses' ? 'echasses' : 'sol', nom: en.prenom + ' (enfant de ' + ((state.profil && state.profil.nom) || '') + ')', parent: state.user.uid, enfant: true, le: serverTimestamp() }); });
+    if (el.dataset.moi === '1') { journaliser('presence', id, oui); ecr.push(setDoc(presDoc(id, state.user.uid), { reponse: el.dataset.rep, categorie: dancerCat() || 'membre', nom: state.profil ? state.profil.nom : '', le: serverTimestamp() })); }
+    await Promise.all(ecr);
+    toast(oui ? `✅ C’est noté pour tout le monde (${ecr.length}) !` : `❌ Noté : personne ne vient (${ecr.length})`);
     render();
   }),
   tache: (el) => safe(async () => {
