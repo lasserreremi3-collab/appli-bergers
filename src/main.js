@@ -2937,13 +2937,13 @@ async function screenVetements(param) {
   const articles = (cat && cat.articles) || [];
   // Panier (demande de Rémi) : plusieurs vêtements à la fois, chacun choisi dans un menu, avec le total à payer d'après les prix du fichier.
   const ligneP = (i) => `<div class="vet-ligne" data-i="${i}">
-      <label class="field vet-art"><span>Vêtement</span><select name="article" required><option value="">— Choisir —</option>${articles.map((a) => `<option value="${esc(a)}">${esc(a)}${pu(a) != null ? ' · ' + eur(pu(a)) : ''}</option>`).join('')}</select></label>
+      <label class="field vet-art"><span>Vêtement</span>${articles.length ? `<select name="article" required><option value="">— Choisir —</option>${articles.map((a) => `<option value="${esc(a)}">${esc(a)}${pu(a) != null ? ' · ' + eur(pu(a)) : ''}</option>`).join('')}</select>` : '<input name="article" required maxlength="100" placeholder="ex. Sweat, T-shirt…">'}</label>
       <label class="field"><span>Taille</span><select name="taille" required><option value="">—</option>${((cat && cat.tailles) || []).map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
       <label class="field"><span>Quantité</span><span class="vet-qte"><button type="button" class="btn petit secondaire" data-vq="-1" aria-label="Moins">−</button><input name="qte" type="number" min="1" max="99" value="1" inputmode="numeric"><button type="button" class="btn petit secondaire" data-vq="1" aria-label="Plus">+</button></span></label>
       <span class="vet-st"></span>${i ? '<button type="button" class="lien vet-retirer" aria-label="Retirer">✕</button>' : ''}</div>`;
   layout('Vêtements', `
     ${pageHead('Les Bergers', '👕', 'Je commande un vêtement des Bergers', 'Choisissez un ou plusieurs vêtements, la taille et la quantité, puis le prénom et nom à mettre dessus. Le bureau reçoit la commande et vous suivez où elle en est ici.')}
-    ${cat && cat.pret && articles.length ? `<form id="vet-form" class="card vet-form">
+    ${cat && cat.pret ? `<form id="vet-form" class="card vet-form">
       <h3 class="card-titre">🛒 Mon panier</h3>
       <div id="vet-lignes">${ligneP(0)}</div>
       <button type="button" class="btn secondaire petit" id="vet-plus">➕ Ajouter un autre vêtement</button>
