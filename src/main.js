@@ -848,23 +848,97 @@ async function trouverProjet(id) {
 }
 
 async function screenEvenements() {
-  const [events, taches] = await Promise.all([loadEvents(), loadTaches()]);
+  const [events, taches, besoins] = await Promise.all([loadEvents(), loadTaches(), loadBesoins()]);
   const now = new Date();
   const l = events.filter(estProjet).filter((e) => (toDate(e.fin) || toDate(e.debut)) >= new Date(now.getTime() - 6 * 3600e3));
   resumes.evts = { ...(resumes.evts || {}), ...Object.fromEntries(l.map((e) => [e.id, e])) };
   const cartes = l.map((e) => {
     const st = etatProjet(e), ts = taches.filter((t) => t.evId === e.id), reste = ts.filter((t) => t.statut !== 'fait').length;
     const type = typeDe(e);
+    const bm = besoins.filter((b) => b.evId === e.id && (b.kind || 'materiel') === 'materiel' && besoinEtat(b) !== 'trouve').length, bc = besoins.filter((b) => b.evId === e.id && b.kind === 'courses' && besoinEtat(b) !== 'trouve').length;
     return `<a class="projet-carte t-${type}" href="#projet/${encodeURIComponent(e.id)}">
       <div class="pc-haut"><span class="pc-emoji" aria-hidden="true">${TYPE_EMOJI[type] || '🎉'}</span><span class="pc-jx ${st.cls}">${st.txt}</span></div>
       <strong class="pc-titre">${esc(e.titre)}</strong>
       <span class="muted">${esc(datesProjet(e))}${e.lieu ? ' · ' + esc(e.lieu) : ''}</span>
-      <span class="pc-bas"><span class="pc-taches${reste ? '' : ' ok'}">📋 ${ts.length ? (reste ? reste + ' tâche' + (reste > 1 ? 's' : '') + ' à faire' : 'Tout est fait 🎉') : 'Aucune tâche'}</span><span class="fleche" aria-hidden="true">→</span></span></a>`;
+      <span class="pc-bas"><span class="pc-taches${reste ? '' : ' ok'}">📋 ${ts.length ? (reste ? reste + ' tâche' + (reste > 1 ? 's' : '') + ' à faire' : 'Tout est fait 🎉') : 'Aucune tâche'}</span>${bm ? `<span class="pc-taches">🚚 ${bm}</span>` : ''}${bc ? `<span class="pc-taches">🛒 ${bc}</span>` : ''}<span class="fleche" aria-hidden="true">→</span></span></a>`;
   }).join('');
   layout('Événements', `
-    ${pageHead('Bergers du Seignanx', '🎉', 'Événements Bergers', 'Touchez un événement pour voir ses informations et ses tâches. Chacun peut prendre une tâche avec « C’est moi ! ».',
+    ${pageHead('Bergers du Seignanx', '🎉', 'Événements Bergers', 'Touchez un événement pour voir ses tâches, le matériel à trouver et la liste de courses. Chacun peut dire « C’est moi ! » ou « Je m’en occupe ».',
       canAgenda('evenement') ? '<div class="row wrap"><a class="btn" href="#editer/nouveau-evenement">➕ Nouvel événement</a></div>' : '')}
+    ${(() => { const ids = new Set(l.map((e) => e.id)), act = besoins.filter((b) => ids.has(b.evId) && besoinEtat(b) !== 'trouve'); const nm = act.filter((b) => (b.kind || 'materiel') === 'materiel').length, nc = act.filter((b) => b.kind === 'courses').length;
+      return nm + nc || isPresidence() ? `<div class="bes-tuiles"><div class="bes-tuile${nm ? '' : ' zero'}"><span>🚚</span><b>${nm || '✓'}</b><small>Matériel à trouver</small></div><div class="bes-tuile${nc ? '' : ' zero'}"><span>🛒</span><b>${nc || '✓'}</b><small>Liste de courses</small></div></div>` : ''; })()}
     ${cartes ? `<div class="projets-grille">${cartes}</div>` : '<div class="vide">🌿 Aucun événement à venir pour le moment.</div>'}`);
+}
+
+// ---------- Matériel et liste de courses des événements (comme Folk'ondres, demande de Rémi) ----------
+// Collection besoins {evId, kind:'materiel'|'courses', nom, qte, magasin, note, takers{uid:{nom, at, statut:'encours'|'trouve', ou}}}.
+// La présidence et la vice-présidence ajoutent, modifient et suppriment ; tout le monde peut dire « Je m'en occupe » puis « Trouvé / Acheté ».
+const BES = {
+  materiel: { titre: '🚚 Besoins en matériel', ico: '🚚', mot: 'Matériel', ajout: '+ Ajouter un besoin', st: { afaire: ['À trouver', 'rouge'], encours: ['En cours', 'orange'], trouve: ['Trouvé', 'vert'] }, ex: 'Ex. Tables pliantes, sono, barnum…', fini: 'trouvé' },
+  courses: { titre: '🛒 Liste de courses', ico: '🛒', mot: 'Article', ajout: '+ Ajouter un article', st: { afaire: ['À acheter', 'rouge'], encours: ['En cours', 'orange'], trouve: ['Acheté', 'vert'] }, ex: 'Ex. Gobelets, farine, sacs poubelle…', fini: 'acheté' }
+};
+const besoinEtat = (x) => { const tk = Object.values(x.takers || {}); return tk.some((t) => t.statut === 'trouve') ? 'trouve' : tk.length ? 'encours' : 'afaire'; };
+async function loadBesoins(evId) {
+  const s = await getDocs(evId ? query(collection(db, 'besoins'), where('evId', '==', evId)) : collection(db, 'besoins')).catch(() => ({ docs: [] }));
+  return s.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+function blocBesoins(kind, liste) {
+  const K = BES[kind], moi = state.user.uid, ordre = { afaire: 0, encours: 1, trouve: 2 };
+  const l = liste.filter((x) => (x.kind || 'materiel') === kind).sort((a, b) => ordre[besoinEtat(a)] - ordre[besoinEtat(b)] || String(a.nom).localeCompare(String(b.nom), 'fr'));
+  const reste = l.filter((x) => besoinEtat(x) !== 'trouve').length;
+  const ligne = (x) => {
+    const et = besoinEtat(x), [lib, coul] = K.st[et], tk = Object.entries(x.takers || {}), mien = (x.takers || {})[moi];
+    return `<div class="bes-ligne bes-${et}">
+      <div class="bes-haut"><span class="bes-st ${coul}">${lib}</span><b class="grow">${esc(x.nom)}${x.qte ? ` <span class="bes-qte">× ${esc(x.qte)}</span>` : ''}</b>${isPresidence() ? `<button class="lien" data-bes-edit="${esc(x.id)}" aria-label="Modifier">✎</button>` : ''}</div>
+      ${x.magasin ? `<div class="muted">🏪 ${esc(x.magasin)}</div>` : ''}${x.note ? `<div class="muted">📝 ${esc(x.note)}</div>` : ''}
+      ${tk.length ? `<div class="tc-chips">${tk.map(([u, t]) => `<span class="chip-pers${u === moi ? ' moi' : ''}">${t.statut === 'trouve' ? '✅' : '🙋'} ${esc(t.nom || '?')}${t.ou ? ` · 📍 ${esc(t.ou)}` : ''}</span>`).join('')}</div>` : ''}
+      <div class="bes-actions">${!mien ? (et === 'trouve' ? '' : `<button class="chip-moi" data-bes-moi="${esc(x.id)}">🙋 Je m’en occupe</button>`)
+        : `${mien.statut !== 'trouve' ? `<button class="btn petit" data-bes-ok="${esc(x.id)}">✅ ${K.st.trouve[0]}</button>` : `<button class="lien" data-bes-moi="${esc(x.id)}">↺ Pas encore ${K.fini}</button>`}<button class="lien" data-bes-retirer="${esc(x.id)}">Me retirer</button>`}</div>
+    </div>`;
+  };
+  return `<section class="bloc bes-bloc bes-${kind}"><div class="row between wrap"><h3 class="bloc-titre">${K.titre}</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${l.length ? (reste ? `${reste} ${kind === 'courses' ? 'à acheter' : 'à trouver'}` : '🎉 Tout est ' + K.fini) : 'Vide'}</span>${isPresidence() ? `<button class="btn petit" data-bes-ajout="${kind}">${K.ajout}</button>` : ''}</div></div>
+    ${l.length ? `<div class="bes-liste">${l.map(ligne).join('')}</div>` : `<div class="vide">${kind === 'courses' ? '🛒 Rien sur la liste pour l’instant.' : '🚚 Aucun besoin en matériel pour l’instant.'}${isPresidence() ? ` Ajoutez-en avec « ${K.ajout} ».` : ''}</div>`}</section>`;
+}
+function formBesoin(kind, evId, x) {
+  const K = BES[kind];
+  fenetre(x ? `✎ Modifier : ${x.nom}` : K.ajout.replace('+ ', '➕ '), `<form id="form-besoin" class="vue-col">
+    <label class="field">${K.mot}<input name="nom" required maxlength="120" value="${esc(x ? x.nom : '')}" placeholder="${K.ex}"></label>
+    <label class="field">Quantité (facultatif)<input name="qte" maxlength="30" value="${esc(x ? x.qte || '' : '')}" placeholder="Ex. 10"></label>
+    ${kind === 'courses' ? `<label class="field">Où l’acheter (facultatif)<input name="magasin" maxlength="120" value="${esc(x ? x.magasin || '' : '')}" placeholder="Ex. Leclerc, Metro…"></label>` : ''}
+    <label class="field">Remarque (facultatif)<input name="note" maxlength="300" value="${esc(x ? x.note || '' : '')}"></label>
+    <div class="row wrap"><button class="btn" type="submit">${x ? 'Enregistrer' : 'Ajouter'}</button>${x ? '<button class="btn danger" type="button" id="bes-suppr">🗑️ Supprimer</button>' : ''}</div></form>`);
+  document.getElementById('form-besoin').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const v = Object.fromEntries(new FormData(ev.target).entries());
+    const d = { nom: String(v.nom || '').trim(), qte: String(v.qte || '').trim(), note: String(v.note || '').trim(), magasin: String(v.magasin || '').trim(), majLe: serverTimestamp() };
+    if (!d.nom) return;
+    safe(async () => {
+      if (x) await updateDoc(doc(db, 'besoins', x.id), d);
+      else await addDoc(collection(db, 'besoins'), { ...d, evId, kind, takers: {}, par: state.user.uid, le: serverTimestamp() });
+      fermerFenetre(); toast(x ? '✔ Modifié' : kind === 'courses' ? '🛒 Ajouté à la liste de courses' : '🚚 Besoin ajouté'); render();
+    });
+  });
+  const s = document.getElementById('bes-suppr');
+  if (s) s.addEventListener('click', () => { if (confirm(`Supprimer « ${x.nom} » ?`)) safe(async () => { await deleteDoc(doc(db, 'besoins', x.id)); fermerFenetre(); toast('🗑️ Supprimé'); render(); }); });
+}
+function brancherBesoins(liste, evId) {
+  const moi = state.user.uid, parId = Object.fromEntries(liste.map((x) => [x.id, x]));
+  const ecrire = (x, val, msg) => safe(async () => {
+    const takers = { ...(x.takers || {}) };
+    if (val) takers[moi] = { nom: String((state.profil && state.profil.nom) || '').slice(0, 80), at: new Date().toISOString(), statut: val.statut, ou: String(val.ou || '').slice(0, 120) };
+    else delete takers[moi];
+    await updateDoc(doc(db, 'besoins', x.id), { takers });
+    toast(msg); render();
+  });
+  document.querySelectorAll('[data-bes-ajout]').forEach((b) => b.addEventListener('click', () => formBesoin(b.dataset.besAjout, evId)));
+  document.querySelectorAll('[data-bes-edit]').forEach((b) => b.addEventListener('click', () => { const x = parId[b.dataset.besEdit]; formBesoin(x.kind || 'materiel', x.evId, x); }));
+  document.querySelectorAll('[data-bes-moi]').forEach((b) => b.addEventListener('click', () => { const x = parId[b.dataset.besMoi]; confettis(b); ecrire(x, { statut: 'encours' }, `🙋 Merci ! Vous vous occupez de « ${x.nom} »`); }));
+  document.querySelectorAll('[data-bes-retirer]').forEach((b) => b.addEventListener('click', () => { const x = parId[b.dataset.besRetirer]; ecrire(x, null, `Vous êtes retiré(e) de « ${x.nom} »`); }));
+  document.querySelectorAll('[data-bes-ok]').forEach((b) => b.addEventListener('click', () => {
+    const x = parId[b.dataset.besOk], K = BES[x.kind || 'materiel'];
+    fenetre(`✅ ${x.nom} : ${K.fini} !`, `<form id="form-bes-ok" class="vue-col"><label class="field">${x.kind === 'courses' ? 'Où l’avez-vous acheté ?' : 'Où l’avez-vous trouvé (ou quelle asso) ?'} (facultatif)<input name="ou" maxlength="120" placeholder="${x.kind === 'courses' ? 'Ex. Leclerc' : 'Ex. Mairie, Comité des fêtes…'}"></label><button class="btn" type="submit">✅ C’est ${K.fini}</button></form>`);
+    document.getElementById('form-bes-ok').addEventListener('submit', (ev) => { ev.preventDefault(); const ou = new FormData(ev.target).get('ou'); fermerFenetre(); confettis(document.body); ecrire(x, { statut: 'trouve', ou }, `✅ Merci ! « ${x.nom} » est ${K.fini}`); });
+  }));
 }
 
 let projetFiltre = 'toutes';
@@ -872,7 +946,7 @@ async function screenProjet(id) {
   id = decodeURIComponent(id || '');
   const e = await trouverProjet(id);
   if (!e) { layout('Introuvable', '<p>Cet événement n’existe plus.</p><a class="btn" href="#evenements">← Événements</a>', { back: true }); return; }
-  const taches = await loadTaches(id);
+  const [taches, besoins] = await Promise.all([loadTaches(id), loadBesoins(id)]);
   const membres = isSecretariat() ? (await loadMembres().catch(() => [])).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr')) : [];
   const moi = state.user.uid, st = etatProjet(e), type = typeDe(e) || 'evenement';
   const faites = taches.filter((t) => t.statut === 'fait').length;
@@ -910,7 +984,10 @@ async function screenProjet(id) {
       ${taches.length ? `<div class="bar"><div style="width:${pct}%"></div></div>
       <div class="chips">${filtres.map(([k, lib, f]) => `<button class="leg ${projetFiltre === k ? 'on' : ''}" data-action="tache-filtre" data-k="${k}">${lib} (${taches.filter(f).length})</button>`).join('')}</div>` : ''}
       ${groupes.map((g) => banniere(g) + `<div class="taches-groupe">${g.l.map(carteTache).join('')}</div>`).join('') || `<div class="vide">${taches.length ? 'Aucune tâche dans ce filtre.' : '🌱 Aucune tâche pour l’instant.' + (isSecretariat() ? ' Ajoutez-en avec « ➕ Ajouter une tâche ».' : '')}</div>`}
-    </section>`, { back: true });
+    </section>
+    ${blocBesoins('materiel', besoins)}
+    ${blocBesoins('courses', besoins)}`, { back: true });
+  brancherBesoins(besoins, id);
 }
 // Petit résumé sur la fiche d'un rendez-vous, avec le lien vers la page des tâches.
 async function remplirOrga(e) {

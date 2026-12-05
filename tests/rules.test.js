@@ -332,3 +332,15 @@ test('journal des inscriptions : chacun note ses réponses, la présidence lit',
   await assertFails(getDocs(collection(as('danseur'), 'journal')));
   await assertSucceeds(getDocs(collection(as('presidente'), 'journal')));
 });
+
+test('matériel et courses : la présidence gère, chacun s’en occupe pour soi', async () => {
+  await assertFails(setDoc(doc(as('secretaire'), 'besoins', 'b1'), { evId: 'e1', kind: 'materiel', nom: 'Sono', takers: {} }));
+  await assertSucceeds(setDoc(doc(as('vice'), 'besoins', 'b1'), { evId: 'e1', kind: 'materiel', nom: 'Sono', takers: {} }));
+  await assertSucceeds(getDoc(doc(as('membre'), 'besoins', 'b1')));
+  await assertSucceeds(updateDoc(doc(as('membre'), 'besoins', 'b1'), { takers: { membre: { nom: 'M', statut: 'encours' } } }));
+  await assertFails(updateDoc(doc(as('danseur'), 'besoins', 'b1'), { takers: { danseur: { statut: 'encours' } }, nom: 'Autre' }));
+  await assertFails(updateDoc(doc(as('danseur'), 'besoins', 'b1'), { takers: { danseur: { statut: 'encours' } } }));
+  await assertSucceeds(updateDoc(doc(as('danseur'), 'besoins', 'b1'), { takers: { membre: { nom: 'M', statut: 'encours' }, danseur: { statut: 'trouve' } } }));
+  await assertFails(deleteDoc(doc(as('membre'), 'besoins', 'b1')));
+  await assertSucceeds(deleteDoc(doc(as('presidente'), 'besoins', 'b1')));
+});

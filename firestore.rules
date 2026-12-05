@@ -148,6 +148,16 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Matériel et liste de courses des événements (demande de Rémi) : la présidence gère, chacun peut s'en occuper.
+    match /besoins/{id} {
+      allow read: if isActive();
+      allow create: if isPresidence() && request.resource.data.kind in ['materiel', 'courses'] && request.resource.data.nom is string && request.resource.data.nom.size() <= 120;
+      allow delete: if isPresidence();
+      allow update: if isPresidence() || (isActive()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['takers'])
+        && request.resource.data.takers.diff(resource.data.takers).affectedKeys().hasOnly([request.auth.uid]));
+    }
+
     // Membres du fichier Google Sheets (demande de Rémi) : présidence, secrétariat et trésorerie.
     // « fichier » est écrit par la synchro ; « conf » garde le lien collé dans l'appli.
     function gereAdh() { return canTreso() || isSecretariat(); }

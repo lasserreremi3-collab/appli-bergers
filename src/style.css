@@ -1151,3 +1151,23 @@ button.an-pers:active { transform: scale(.98); }
 .an-ev.non { background: #fff6f4; border-color: #f6d4cc; }
 .an-ev .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .an-ev-h { font-size: 12px; }
+
+/* Matériel et liste de courses des événements */
+.bes-liste { display: flex; flex-direction: column; gap: 8px; }
+.bes-ligne { border: 2px solid #f3d3cc; background: #fff; border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.bes-ligne.bes-encours { border-color: #f1d98c; background: #fffcf2; }
+.bes-ligne.bes-trouve { border-color: #b9e4cb; background: #f6fcf8; opacity: .85; }
+.bes-haut { display: flex; align-items: center; gap: 8px; }
+.bes-haut b { min-width: 0; overflow-wrap: anywhere; }
+.bes-qte { font-weight: 700; color: #6b7785; }
+.bes-st { font-size: 11.5px; font-weight: 900; padding: 3px 9px; border-radius: 999px; white-space: nowrap; color: #fff; }
+.bes-st.rouge { background: #dc2626; } .bes-st.orange { background: #d97706; } .bes-st.vert { background: #16a34a; }
+.bes-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bes-actions:empty { display: none; }
+.bes-tuiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bes-tuile { background: #fff; border: 2px solid #f1d98c; border-radius: 18px; padding: 10px 12px; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; }
+.bes-tuile span { grid-row: span 2; font-size: 28px; }
+.bes-tuile b { font-family: Fredoka, Nunito, sans-serif; font-size: 26px; line-height: 1; color: #a16207; }
+.bes-tuile small { font-weight: 800; color: #4b5b6b; font-size: 12.5px; }
+.bes-tuile.zero { border-color: #b9e4cb; } .bes-tuile.zero b { color: #16a34a; }
+.bes-actions .chip-moi { border: 0; border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 900; font-size: 14px; min-height: 40px; box-shadow: 0 2px 0 rgba(0,0,0,.12); }
