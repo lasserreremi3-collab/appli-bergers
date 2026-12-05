@@ -1252,3 +1252,12 @@ button.an-pers:active { transform: scale(.98); }
 .vet-recap-l { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 420px) { .vet-carte { flex-wrap: wrap; } .vet-actions { width: 100%; justify-content: flex-end; } }
 .vet-2 > .field { min-width: 0; } .vet-2 input, .vet-2 select { width: 100%; min-width: 0; }
+.vet-ligne { display: grid; grid-template-columns: 2fr 1fr auto; gap: 8px; align-items: end; padding: 10px; border: 2px dashed #d9e8f5; border-radius: 14px; position: relative; }
+.vet-ligne > .field { min-width: 0; } .vet-ligne select { width: 100%; min-width: 0; }
+.vet-st { grid-column: 1 / -1; text-align: right; font-weight: 800; color: var(--bleu); font-size: 13px; }
+.vet-st:empty { display: none; }
+.vet-retirer { position: absolute; top: 4px; right: 8px; font-size: 16px; }
+#vet-lignes { display: flex; flex-direction: column; gap: 8px; }
+.vet-total { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: #fff8df; border: 2px solid var(--or); font-family: Fredoka, sans-serif; font-size: 18px; color: var(--bleu); }
+.vet-total:empty { display: none; }
+@media (max-width: 480px) { .vet-ligne { grid-template-columns: 1fr 1fr; } .vet-ligne .vet-art { grid-column: 1 / -1; } }

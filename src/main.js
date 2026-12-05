@@ -2927,39 +2927,63 @@ async function screenVetements(param) {
   if (param === 'suivi') return screenVetSuivi();
   const [cs, ms] = await Promise.all([getDoc(doc(db, 'vetements', 'catalogue')).catch(() => null), getDocs(query(collection(db, 'vetementsOps'), where('by', '==', state.user.uid))).catch(() => null)]);
   const cat = cs && cs.exists() ? cs.data() : null;
+  const prix = (cat && cat.prix) || {};
+  const pu = (a) => (prix[a] != null ? Number(prix[a]) : null);
+  const eur = (n) => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',') + ' €';
   const mes = ms ? ms.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => o.kind === 'commande').sort((a, b) => String(b.at).localeCompare(String(a.at))) : [];
   const [prenom0, ...reste] = String((state.profil && state.profil.nom) || '').split(' ');
   const statuts = (cat && cat.statuts) || [];
   const etat = (o) => (o.status === 'pending' ? ['⏳', 'Envoi au bureau (moins de 5 min)', 'attente'] : o.status === 'erreur' ? ['⚠️', 'Pas enregistrée : ' + (o.error || ''), 'erreur'] : [VET_STATUT_EMOJI(o.suivi || '', statuts.indexOf(o.suivi)), o.suivi || statuts[0] || 'Demandée', /livr|remis/i.test(o.suivi || '') ? 'ok' : o.suivi === 'retirée' ? 'erreur' : '']);
+  const articles = (cat && cat.articles) || [];
+  // Panier (demande de Rémi) : plusieurs vêtements à la fois, chacun choisi dans un menu, avec le total à payer d'après les prix du fichier.
+  const ligneP = (i) => `<div class="vet-ligne" data-i="${i}">
+      <label class="field vet-art"><span>Vêtement</span><select name="article" required><option value="">— Choisir —</option>${articles.map((a) => `<option value="${esc(a)}">${esc(a)}${pu(a) != null ? ' · ' + eur(pu(a)) : ''}</option>`).join('')}</select></label>
+      <label class="field"><span>Taille</span><select name="taille" required><option value="">—</option>${((cat && cat.tailles) || []).map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
+      <label class="field"><span>Quantité</span><span class="vet-qte"><button type="button" class="btn petit secondaire" data-vq="-1" aria-label="Moins">−</button><input name="qte" type="number" min="1" max="99" value="1" inputmode="numeric"><button type="button" class="btn petit secondaire" data-vq="1" aria-label="Plus">+</button></span></label>
+      <span class="vet-st"></span>${i ? '<button type="button" class="lien vet-retirer" aria-label="Retirer">✕</button>' : ''}</div>`;
   layout('Vêtements', `
-    ${pageHead('Les Bergers', '👕', 'Commander des vêtements', 'Choisissez le vêtement, la taille, la quantité et le prénom et nom à mettre dessus. Le bureau reçoit la commande et vous suivez où elle en est ici.',
-      '')}
-    ${cat && cat.pret ? `<form id="vet-form" class="card vet-form">
-      <h3 class="card-titre">🛒 Nouvelle commande</h3>
-      <label class="field"><span>Vêtement</span>${(cat.articles || []).length ? `<select name="article" required><option value="">— Choisir —</option>${cat.articles.map((a) => `<option>${esc(a)}</option>`).join('')}${cat.listeArticles ? '' : '<option value="__autre">Autre…</option>'}</select>` : '<input name="article" required maxlength="100" placeholder="ex. Sweat, T-shirt, Polo…">'}</label>
-      <label class="field" id="vet-autre" style="display:none"><span>Lequel ?</span><input name="autre" maxlength="100"></label>
-      <div class="vet-2"><label class="field"><span>Taille</span><select name="taille" required><option value="">—</option>${(cat.tailles || []).map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
-      <label class="field"><span>Quantité</span><span class="vet-qte"><button type="button" class="btn petit secondaire" data-vq="-1" aria-label="Moins">−</button><input name="qte" type="number" min="1" max="99" value="1" inputmode="numeric"><button type="button" class="btn petit secondaire" data-vq="1" aria-label="Plus">+</button></span></label></div>
-      <p class="vet-sous">✍️ À mettre sur le vêtement</p>
+    ${pageHead('Les Bergers', '👕', 'Je commande un vêtement des Bergers', 'Choisissez un ou plusieurs vêtements, la taille et la quantité, puis le prénom et nom à mettre dessus. Le bureau reçoit la commande et vous suivez où elle en est ici.')}
+    ${cat && cat.pret && articles.length ? `<form id="vet-form" class="card vet-form">
+      <h3 class="card-titre">🛒 Mon panier</h3>
+      <div id="vet-lignes">${ligneP(0)}</div>
+      <button type="button" class="btn secondaire petit" id="vet-plus">➕ Ajouter un autre vêtement</button>
+      <p class="vet-sous">✍️ À mettre sur les vêtements</p>
       <div class="vet-2"><label class="field"><span>Prénom</span><input name="prenom" maxlength="60" value="${esc(prenom0 || '')}"></label><label class="field"><span>Nom</span><input name="nom" maxlength="60" value="${esc(reste.join(' '))}"></label></div>
-      <button class="btn">🛒 Commander</button>
-    </form>` : `<div class="vide">👕 Les commandes de vêtements ouvrent bientôt.</div>`}
+      <div class="vet-total" id="vet-total"></div>
+      <button class="btn" id="vet-envoyer">🛒 Commander</button>
+    </form>` : '<div class="vide">👕 Les commandes de vêtements ouvrent bientôt.</div>'}
     <section class="bloc"><h3 class="bloc-titre">📦 Mes commandes</h3>
-      ${mes.length ? `<div class="vet-liste">${mes.map((o) => { const [e, l, k] = etat(o); const nomV = [o.prenom, o.nom].filter(Boolean).join(' ');
-        return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(o.article)} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-statut">${esc(l)}</span></div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
+      ${mes.length ? `<div class="vet-liste">${mes.map((o) => { const [e, l, k] = etat(o); const nomV = [o.prenom, o.nom].filter(Boolean).join(' '), p = pu(o.article);
+        return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(o.article)} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}${p != null ? ' · ' + eur(p * (Number(o.qte) || 1)) : ''}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-statut">${esc(l)}</span></div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
     </section>`);
   const f = document.getElementById('vet-form');
   if (!f) return;
-  const sel = f.querySelector('select[name=article]');
-  if (sel) sel.addEventListener('change', () => { document.getElementById('vet-autre').style.display = sel.value === '__autre' ? '' : 'none'; });
-  f.querySelectorAll('[data-vq]').forEach((b) => b.addEventListener('click', () => { const i = f.querySelector('[name=qte]'); i.value = Math.max(1, Math.min(99, (Number(i.value) || 1) + Number(b.dataset.vq))); }));
+  const zone = document.getElementById('vet-lignes');
+  let n = 1;
+  const total = () => {
+    let somme = 0, nb = 0, inconnu = false;
+    zone.querySelectorAll('.vet-ligne').forEach((l) => {
+      const a = l.querySelector('[name=article]').value, q = Math.max(1, Math.min(99, parseInt(l.querySelector('[name=qte]').value, 10) || 1)), p = pu(a);
+      l.querySelector('.vet-st').textContent = a && p != null ? eur(p * q) : '';
+      if (!a) return; nb += q; if (p == null) inconnu = true; else somme += p * q;
+    });
+    document.getElementById('vet-total').innerHTML = nb ? `<span>${nb} vêtement${nb > 1 ? 's' : ''}</span><b>${Object.keys(prix).length ? '💶 À payer : ' + eur(somme) + (inconnu ? ' + prix à confirmer' : '') : ''}</b>` : '';
+  };
+  const brancher = (l) => {
+    l.querySelectorAll('select, input').forEach((x) => x.addEventListener('input', total));
+    l.querySelectorAll('[data-vq]').forEach((b) => b.addEventListener('click', () => { const i = l.querySelector('[name=qte]'); i.value = Math.max(1, Math.min(99, (Number(i.value) || 1) + Number(b.dataset.vq))); total(); }));
+    const r = l.querySelector('.vet-retirer'); if (r) r.addEventListener('click', () => { l.remove(); total(); });
+  };
+  zone.querySelectorAll('.vet-ligne').forEach(brancher);
+  document.getElementById('vet-plus').addEventListener('click', () => { zone.insertAdjacentHTML('beforeend', ligneP(n++)); brancher(zone.lastElementChild); });
+  total();
   f.addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
-    const fd = new FormData(f);
-    let article = adhT(fd.get('article')); if (article === '__autre') article = adhT(fd.get('autre'));
-    if (!article) { toast('Choisissez un vêtement'); return; }
-    const o = { kind: 'commande', article: article.slice(0, 100), taille: adhT(fd.get('taille')).slice(0, 40), qte: Math.max(1, Math.min(99, parseInt(fd.get('qte'), 10) || 1)), prenom: adhT(fd.get('prenom')).slice(0, 60), nom: adhT(fd.get('nom')).slice(0, 60) };
-    await demandeVet(o);
-    confettis(f.querySelector('button:not([type=button])')); toast(`🛒 Commande envoyée : ${o.article} ${o.taille} × ${o.qte}`);
+    const prenom = adhT(f.querySelector('[name=prenom]').value).slice(0, 60), nom = adhT(f.querySelector('[name=nom]').value).slice(0, 60);
+    const lignes = [...zone.querySelectorAll('.vet-ligne')].map((l) => ({ article: adhT(l.querySelector('[name=article]').value).slice(0, 100), taille: adhT(l.querySelector('[name=taille]').value).slice(0, 40), qte: Math.max(1, Math.min(99, parseInt(l.querySelector('[name=qte]').value, 10) || 1)) })).filter((x) => x.article);
+    if (!lignes.length) { toast('Choisissez au moins un vêtement'); return; }
+    for (const x of lignes) await demandeVet({ kind: 'commande', ...x, prenom, nom });
+    confettis(document.getElementById('vet-envoyer'));
+    toast(`🛒 Commande envoyée : ${lignes.length} ligne${lignes.length > 1 ? 's' : ''}`);
     render();
   }); });
 }
@@ -3004,7 +3028,10 @@ async function screenVetSuivi() {
   const qui = (l) => val(l, 'membre') || [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') || '—';
   const surVet = (l) => val(l, 'flocage') || (c.flocage < 0 ? [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') : '');
   const qte = (l) => parseInt(val(l, 'qte'), 10) || 1;
+  const eur = (n) => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',') + ' €';
+  const prixL = (l) => { const m = c.prix >= 0 ? String(val(l, 'prix')).replace(/\s/g, '').replace(',', '.').match(/\d+(\.\d+)?/) : null; if (m) return Number(m[0]); const p = (cat.prix || {})[val(l, 'article')]; return p != null ? p * qte(l) : null; };
   const lignes = [...d.lignes].sort((a, b) => b.row - a.row);
+  const totalEur = lignes.reduce((n, l) => n + (prixL(l) || 0), 0);
   const ordre = [...statuts, ...new Set(lignes.map(statutDe).filter((s) => !statuts.includes(s)))];
   const parStatut = {}; lignes.forEach((l) => { (parStatut[statutDe(l)] = parStatut[statutDe(l)] || []).push(l); });
   // À commander chez le fournisseur : total des commandes au premier statut, par vêtement et par taille.
@@ -3014,13 +3041,14 @@ async function screenVetSuivi() {
     ${d.error ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}
     ${erreurs.map((o) => `<div class="alerte">⚠️ ${o.kind === 'delete' ? 'Suppression' : 'Modification'} pas faite : ${esc(o.error || '')}</div>`).join('')}
     <div class="vet-tuiles">${ordre.filter((s) => (parStatut[s] || []).length || statuts.includes(s)).map((s, i) => `<a class="vet-tuile" href="#vg-${i}"><b>${(parStatut[s] || []).reduce((n, l) => n + qte(l), 0)}</b><span>${VET_STATUT_EMOJI(s, statuts.indexOf(s))} ${esc(s)}</span></a>`).join('')}</div>
+    ${totalEur ? `<div class="vet-total"><span>💶 Montant de toutes les commandes</span><b>${eur(totalEur)}</b></div>` : ''}
     ${Object.keys(recap).length ? `<section class="bloc vet-recap"><h3 class="bloc-titre">🧾 À commander (${esc(statuts[0])})</h3><div class="vet-recap-l">${Object.entries(recap).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([k, n]) => `<span class="pill">${esc(k)} <b>× ${n}</b></span>`).join('')}</div></section>` : ''}
     <label class="field recherche"><input id="vet-cherche" placeholder="🔎 Chercher un membre, un vêtement…" value="${esc(vet.q)}" aria-label="Chercher"></label>
     ${nouvelles.length ? `<div class="vet-liste">${nouvelles.map((o) => `<div class="vet-carte attente"><span class="vet-ico">⏳</span><span class="grow"><b>${esc(o.byName || '')} · ${esc(o.article)} ${esc(o.taille || '')} × ${Number(o.qte) || 1}</b><span class="muted">Nouvelle commande, arrive dans le fichier en moins de 5 min</span></span></div>`).join('')}</div>` : ''}
     <div id="vet-groupes">${ordre.map((s, i) => { const ls = parStatut[s] || []; if (!ls.length) return '';
       return `<details class="adh-groupe" id="vg-${i}"${i === 0 || ordre.length === 1 ? ' open' : ''}><summary><b>${VET_STATUT_EMOJI(s, statuts.indexOf(s))} ${esc(s)}</b><span class="adh-g-n">${ls.length}</span><span class="muted">${(() => { const n = ls.reduce((a, l) => a + qte(l), 0); return n + ' article' + (n > 1 ? 's' : ''); })()}</span></summary>
       <div class="vet-liste">${ls.map((l) => { const o = attente[l.row], sup = o && o.kind === 'delete', fl = surVet(l), dt = val(l, 'date');
-        return `<div class="vet-carte${sup ? ' sup' : ''}" data-q="${esc(l.v.join(' ').toLowerCase())}"><span class="vet-ico">👕</span><span class="grow"><b>${esc(qui(l))}</b><span>${esc(val(l, 'article') || '?')} · ${esc(val(l, 'taille') || '?')} × ${qte(l)}</span><span class="muted">${fl ? '✍️ ' + esc(fl) : ''}${fl && dt ? ' · ' : ''}${esc(dt)}</span></span>
+        return `<div class="vet-carte${sup ? ' sup' : ''}" data-q="${esc(l.v.join(' ').toLowerCase())}"><span class="vet-ico">👕</span><span class="grow"><b>${esc(qui(l))}</b><span>${esc(val(l, 'article') || '?')} · ${esc(val(l, 'taille') || '?')} × ${qte(l)}${prixL(l) != null ? ' · <b>' + eur(prixL(l)) + '</b>' : ''}</span><span class="muted">${fl ? '✍️ ' + esc(fl) : ''}${fl && dt ? ' · ' : ''}${esc(dt)}</span></span>
           ${sup ? '<span class="muted">⏳ Suppression…</span>' : peut && c.statut >= 0 ? `<span class="vet-actions"><select data-vet-statut="${l.row}" aria-label="Statut">${[...new Set([...statuts, statutDe(l)])].map((x) => `<option${x === statutDe(l) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>${o ? '<small>⏳</small>' : ''}<button class="btn petit danger" data-vet-suppr="${l.row}" aria-label="Supprimer">🗑️</button></span>` : `<span class="vet-statut">${esc(statutDe(l))}</span>`}</div>`; }).join('')}</div></details>`; }).join('') || '<div class="vide">Aucune commande pour l’instant.</div>'}</div>
   `, { back: true });
   brancherLien();

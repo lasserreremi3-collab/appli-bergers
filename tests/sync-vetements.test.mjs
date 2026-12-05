@@ -28,6 +28,13 @@ test('colonnes reconnues', () => {
   assert.deepEqual(V.manquantes(V.colonnesVet([])), Object.keys(V.NOUVELLES));
 });
 
+test('grille des prix', () => {
+  assert.deepEqual(V.grillePrix([['Tarifs 2026'], ['Vêtement', 'Prix'], ['Sweat', '35 €'], ['T-shirt', '12,50'], ['', '']]), { Sweat: 35, 'T-shirt': 12.5 });
+  assert.deepEqual(V.grillePrix([['Nom', 'Tel']]), {});
+  assert.equal(V.euros(25), '25,00 €');
+  assert.deepEqual(V.manquantes(V.colonnesVet(['Vêtement', 'Taille', 'Quantité', 'Nom sur le vêtement', 'Statut', 'Date', 'Commandé par', 'Réf']), true), ['prix']);
+});
+
 test('commande d’un membre, colonnes ajoutées, statut suivi', async () => {
   const db = getFirestore();
   for (const d of (await db.collection('vetementsOps').get()).docs) await d.ref.delete();
