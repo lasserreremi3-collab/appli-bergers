@@ -208,6 +208,32 @@ service cloud.firestore {
         && (!('expect' in request.resource.data) || (request.resource.data.expect is string && request.resource.data.expect.size() <= 3000));
       allow update, delete: if false;
     }
+    // Commandes de vêtements (demande de Rémi) : chaque membre commande, le bureau suit, tout va dans le fichier Google Sheets.
+    // « catalogue » (vêtements, tailles, statuts) est lu par tous ; « fichier » (toutes les commandes) par le bureau.
+    match /vetements/{id} {
+      allow read: if (id == 'catalogue' && isActive()) || isBureau();
+      allow write: if id == 'conf' && gereAdh()
+        && request.resource.data.keys().hasOnly(['lien', 'par', 'le'])
+        && request.resource.data.lien is string && request.resource.data.lien.size() <= 400;
+    }
+    match /vetementsOps/{id} {
+      allow read: if isBureau() || (isActive() && resource.data.by == request.auth.uid);
+      allow create: if isActive() && request.resource.data.by == request.auth.uid && request.resource.data.status == 'pending'
+        && request.resource.data.byName is string && request.resource.data.byName.size() <= 80
+        && ((request.resource.data.kind == 'commande'
+            && request.resource.data.keys().hasOnly(['kind', 'article', 'taille', 'qte', 'nom', 'prenom', 'by', 'byName', 'at', 'status'])
+            && request.resource.data.article is string && request.resource.data.article.size() > 0 && request.resource.data.article.size() <= 100
+            && request.resource.data.taille is string && request.resource.data.taille.size() <= 40
+            && request.resource.data.nom is string && request.resource.data.nom.size() <= 60
+            && request.resource.data.prenom is string && request.resource.data.prenom.size() <= 60
+            && request.resource.data.qte is int && request.resource.data.qte >= 1 && request.resource.data.qte <= 99)
+          || (gereAdh() && request.resource.data.kind in ['set', 'delete']
+            && request.resource.data.keys().hasOnly(['kind', 'row', 'expect', 'cells', 'nom', 'by', 'byName', 'at', 'status'])
+            && request.resource.data.row is int
+            && (!('cells' in request.resource.data) || (request.resource.data.cells is map && request.resource.data.cells.size() <= 10))
+            && request.resource.data.expect is string && request.resource.data.expect.size() <= 3000));
+      allow update, delete: if false;
+    }
 
     // Autres agendas Google : copiés par le script de synchro ; chacun lisible par les rôles choisis par la présidente.
     function voitAgenda(roles) {

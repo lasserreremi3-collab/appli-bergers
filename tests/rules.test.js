@@ -368,3 +368,24 @@ test('échasses : la commission matériel lit et demande des modifications', asy
   await assertFails(op('membre'));
   await assertSucceeds(op('vice'));
 });
+
+test('vêtements : chaque membre commande pour soi, le bureau suit', async () => {
+  await assertFails(setDoc(doc(as('membre'), 'vetements', 'conf'), { lien: 'x' }));
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'vetements', 'conf'), { lien: 'https://docs.google.com/spreadsheets/d/x/edit' }));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'vetements', 'fichier'), { lignes: '[]' });
+    await setDoc(doc(ctx.firestore(), 'vetements', 'catalogue'), { articles: ['Polo'] });
+  });
+  await assertSucceeds(getDoc(doc(as('membre'), 'vetements', 'catalogue')));
+  await assertFails(getDoc(doc(as('membre'), 'vetements', 'fichier')));
+  await assertSucceeds(getDoc(doc(as('bureau'), 'vetements', 'fichier')));
+  const cmd = (uid, plus = {}) => addDoc(collection(as(uid), 'vetementsOps'), { kind: 'commande', article: 'Polo', taille: 'M', qte: 1, nom: 'M', prenom: 'P', by: uid, byName: uid, at: 'x', status: 'pending', ...plus });
+  const ref = await assertSucceeds(cmd('membre'));
+  await assertFails(cmd('membre', { by: 'autre' }));
+  await assertFails(cmd('membre', { qte: 500 }));
+  await assertSucceeds(getDoc(doc(as('membre'), 'vetementsOps', ref.id)));
+  await assertFails(getDoc(doc(as('musico'), 'vetementsOps', ref.id)));
+  await assertSucceeds(getDocs(query(collection(as('membre'), 'vetementsOps'), where('by', '==', 'membre'))));
+  const set = (uid) => addDoc(collection(as(uid), 'vetementsOps'), { kind: 'set', row: 2, expect: 'a', cells: { 3: 'Livrée' }, by: uid, byName: uid, at: 'x', status: 'pending' });
+  await assertFails(set('membre')); await assertFails(set('bureau')); await assertSucceeds(set('tresoriere'));
+});

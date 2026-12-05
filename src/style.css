@@ -1227,3 +1227,28 @@ button.an-pers:active { transform: scale(.98); }
 .adh-groupe .adh-liste { padding: 0 10px 10px; }
 .adh-app { display: inline-block; margin-top: 3px; font-size: 12px; font-weight: 700; color: #8a5a00; background: #fff4d6; border-radius: 999px; padding: 1px 8px; width: fit-content; }
 .adh-app.oui { color: #1f6b3a; background: var(--vert-clair); }
+/* Commandes de vêtements */
+.vet-form { display: flex; flex-direction: column; gap: 10px; }
+.vet-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vet-qte { display: flex; align-items: center; gap: 6px; }
+.vet-qte input { width: 64px; text-align: center; }
+.vet-sous { margin: 4px 0 -4px; font-weight: 800; color: var(--bleu); }
+.vet-liste { display: flex; flex-direction: column; gap: 8px; }
+.adh-groupe .vet-liste { padding: 0 10px 10px; }
+.vet-carte { display: flex; align-items: center; gap: 10px; background: #fff; border: 2px solid #d9e8f5; border-radius: 14px; padding: 10px 12px; }
+.vet-carte .grow { display: flex; flex-direction: column; min-width: 0; }
+.vet-carte.ok { border-color: var(--vert); background: var(--vert-clair); }
+.vet-carte.attente { border-style: dashed; }
+.vet-carte.erreur { border-color: #f0a99b; background: #fff4f1; }
+.vet-carte.sup { opacity: .5; }
+.vet-ico { font-size: 22px; }
+.vet-statut { font-weight: 800; font-size: 13px; color: var(--bleu); background: #eef4fb; border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.vet-actions { display: flex; align-items: center; gap: 6px; }
+.vet-actions select { border-radius: 10px; padding: 6px 8px; border: 2px solid #d9e8f5; font: inherit; font-weight: 700; max-width: 130px; }
+.vet-tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 10px 0; }
+.vet-tuile { display: flex; flex-direction: column; align-items: center; padding: 12px 8px; border-radius: 16px; background: #fff; border: 2px solid #d9e8f5; text-decoration: none; color: var(--encre); box-shadow: var(--ombre); }
+.vet-tuile b { font-family: Fredoka, sans-serif; font-size: 28px; color: var(--bleu); }
+.vet-tuile span { font-size: 13px; font-weight: 700; text-align: center; }
+.vet-recap-l { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 420px) { .vet-carte { flex-wrap: wrap; } .vet-actions { width: 100%; justify-content: flex-end; } }
+.vet-2 > .field { min-width: 0; } .vet-2 input, .vet-2 select { width: 100%; min-width: 0; }

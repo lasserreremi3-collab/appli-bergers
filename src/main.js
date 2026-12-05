@@ -200,7 +200,8 @@ const NAV = [
   { id: 'evenements', label: 'Événements', emoji: '🎉', couleur: 'or' },
   { id: 'entraineur', label: 'Moniteur', emoji: '🎯', couleur: 'rouge', voir: () => isEntraineur() },
   { id: 'commissions', label: 'Commissions', emoji: '🧩', couleur: 'violet', voir: () => voitCommissions() },
-  { id: 'bureau', label: 'Espace Bureau', emoji: '🗂️', couleur: 'or', voir: () => isBureau() }
+  { id: 'bureau', label: 'Espace Bureau', emoji: '🗂️', couleur: 'or', voir: () => isBureau() },
+  { id: 'vetements', label: 'Vêtements', emoji: '👕', couleur: 'violet' }
 ];
 
 // Confettis aux couleurs du groupe, pour fêter une réponse positive.
@@ -225,7 +226,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#echasses' ? '#commissions' : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#echasses' ? '#commissions' : route === '#vetements' && location.hash.includes('suivi') ? '#bureau' : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
   const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -567,6 +568,7 @@ async function screenAccueil() {
   if (isBureau()) bureau.push(tile('or', '🗂️', 'Drive', 'documents du bureau', '#bureau'));
   const autres = [];
   if (isEntraineur()) autres.push(tile('rouge', '🎯', 'Mémo', 'danses et placements', '#entraineur'));
+  autres.push(tile('violet', '👕', 'Vêtements', 'commander une tenue', '#vetements'));
   if (voitCommissions() && !isBureau()) autres.push(tile('violet', '🧩', mesCommissions().length, 'commission' + (mesCommissions().length > 1 ? 's' : ''), '#commissions'));
   const finSemaine = new Date(debutJour(now).getTime() + 7 * 86400e3);
   const semaine = futurs.filter((e) => toDate(e.debut) < finSemaine);
@@ -1345,7 +1347,7 @@ async function screenDossier(param) {
       ${choixDossier}
     </section>
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a>${poleDe ? ` › <a href="#bureau/p-${poleDe.id}">${poleDe.emoji} ${esc(poleDe.titre)}</a>` : ''}${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
-    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}${pole && pole.id === 'presidence' && isPresidence() ? carteContrats() + carteAnalyse() + carteParticipation() : ''}
+    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) + '<a class="treso-carte vet-carte" href="#vetements/suivi"><span class="pole-ico" aria-hidden="true">📦</span><span class="grow"><strong>Commandes de vêtements</strong><span class="muted">suivi des commandes des membres</span></span><span class="fleche">→</span></a>' : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}${pole && pole.id === 'presidence' && isPresidence() ? carteContrats() + carteAnalyse() + carteParticipation() : ''}
     ${id ? `<section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau" class="vue-col">${contenuDossier(drive, id, !!pole)}</div>` : `<div class="vide">📂 Aucun dossier Drive n’est encore relié à ce pôle.${isPresidente() ? ' Choisissez-le juste au-dessus.' : ' La présidente peut le choisir.'}</div>`}
@@ -2903,6 +2905,146 @@ function brancherAdh(d, x = {}) {
   }));
 }
 
+// ---------- Commandes de vêtements (demande de Rémi) ----------
+// Chaque membre commande (vêtement, taille, quantité, prénom et nom à mettre dessus) ; le bureau suit les commandes.
+// Tout s'écrit dans le fichier Google Sheets des commandes (lien collé dans l'appli) par la synchro des 5 minutes, et s'y modifie aussi.
+const vet = { conf: null, data: null, ops: [], unsub: [], cle: '', q: '' };
+const VET_STATUT_EMOJI = (s, i) => (/livr|remis|termin/i.test(s) ? '✅' : /re[çc]u|arriv/i.test(s) ? '📦' : /command|pass/i.test(s) ? '🛒' : /annul|retir/i.test(s) ? '❌' : i === 0 ? '📝' : '🔸');
+function abonnerVet() {
+  if (vet.unsub.length) return;
+  const maj = () => {
+    const cle = [!!vet.conf, !!vet.data, vet.data && vet.data.empreinte, vet.data && vet.data.error, vet.conf && vet.conf.lien, vet.ops.map((x) => x.id + x.status).join(',')].join('|');
+    if (cle === vet.cle) return; vet.cle = cle;
+    if (/^#vetements\/suivi/.test(location.hash) && !document.querySelector('.fenetre-fond')) render();
+  };
+  vet.unsub.push(onSnapshot(doc(db, 'vetements', 'conf'), (d) => { vet.conf = d.exists() ? d.data() : {}; maj(); }, () => { vet.conf = {}; maj(); }));
+  vet.unsub.push(onSnapshot(doc(db, 'vetements', 'fichier'), (d) => { vet.data = d.exists() ? adhParse(d.data()) : { vide: true }; maj(); }, () => { vet.data = { vide: true }; maj(); }));
+  vet.unsub.push(onSnapshot(query(collection(db, 'vetementsOps'), orderBy('at', 'desc'), limit(80)), (s) => { vet.ops = s.docs.map((d) => ({ id: d.id, ...d.data() })); maj(); }, () => {}));
+}
+window.addEventListener('hashchange', () => { if (!/^#vetements\/suivi/.test(location.hash) && vet.unsub.length) { vet.unsub.forEach((u) => u()); vet.unsub = []; vet.cle = ''; vet.data = null; vet.conf = null; } });
+const demandeVet = (o) => addDoc(collection(db, 'vetementsOps'), { ...o, by: state.user.uid, byName: String((state.profil && state.profil.nom) || '').slice(0, 80), at: new Date().toISOString(), status: 'pending' });
+
+async function screenVetements(param) {
+  if (param === 'suivi') return screenVetSuivi();
+  const [cs, ms] = await Promise.all([getDoc(doc(db, 'vetements', 'catalogue')).catch(() => null), getDocs(query(collection(db, 'vetementsOps'), where('by', '==', state.user.uid))).catch(() => null)]);
+  const cat = cs && cs.exists() ? cs.data() : null;
+  const mes = ms ? ms.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => o.kind === 'commande').sort((a, b) => String(b.at).localeCompare(String(a.at))) : [];
+  const [prenom0, ...reste] = String((state.profil && state.profil.nom) || '').split(' ');
+  const statuts = (cat && cat.statuts) || [];
+  const etat = (o) => (o.status === 'pending' ? ['⏳', 'Envoi au bureau (moins de 5 min)', 'attente'] : o.status === 'erreur' ? ['⚠️', 'Pas enregistrée : ' + (o.error || ''), 'erreur'] : [VET_STATUT_EMOJI(o.suivi || '', statuts.indexOf(o.suivi)), o.suivi || statuts[0] || 'Demandée', /livr|remis/i.test(o.suivi || '') ? 'ok' : o.suivi === 'retirée' ? 'erreur' : '']);
+  layout('Vêtements', `
+    ${pageHead('Les Bergers', '👕', 'Commander des vêtements', 'Choisissez le vêtement, la taille, la quantité et le prénom et nom à mettre dessus. Le bureau reçoit la commande et vous suivez où elle en est ici.',
+      isBureau() ? '<a class="btn secondaire petit" href="#vetements/suivi">📦 Suivi des commandes (bureau)</a>' : '')}
+    ${cat && cat.pret ? `<form id="vet-form" class="card vet-form">
+      <h3 class="card-titre">🛒 Nouvelle commande</h3>
+      <label class="field"><span>Vêtement</span>${(cat.articles || []).length ? `<select name="article" required><option value="">— Choisir —</option>${cat.articles.map((a) => `<option>${esc(a)}</option>`).join('')}${cat.listeArticles ? '' : '<option value="__autre">Autre…</option>'}</select>` : '<input name="article" required maxlength="100" placeholder="ex. Sweat, T-shirt, Polo…">'}</label>
+      <label class="field" id="vet-autre" style="display:none"><span>Lequel ?</span><input name="autre" maxlength="100"></label>
+      <div class="vet-2"><label class="field"><span>Taille</span><select name="taille" required><option value="">—</option>${(cat.tailles || []).map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
+      <label class="field"><span>Quantité</span><span class="vet-qte"><button type="button" class="btn petit secondaire" data-vq="-1" aria-label="Moins">−</button><input name="qte" type="number" min="1" max="99" value="1" inputmode="numeric"><button type="button" class="btn petit secondaire" data-vq="1" aria-label="Plus">+</button></span></label></div>
+      <p class="vet-sous">✍️ À mettre sur le vêtement</p>
+      <div class="vet-2"><label class="field"><span>Prénom</span><input name="prenom" maxlength="60" value="${esc(prenom0 || '')}"></label><label class="field"><span>Nom</span><input name="nom" maxlength="60" value="${esc(reste.join(' '))}"></label></div>
+      <button class="btn">🛒 Commander</button>
+    </form>` : `<div class="vide">👕 Les commandes de vêtements ouvrent bientôt.${gereAdh() ? ' <a href="#vetements/suivi">Relier le fichier des commandes →</a>' : ''}</div>`}
+    <section class="bloc"><h3 class="bloc-titre">📦 Mes commandes</h3>
+      ${mes.length ? `<div class="vet-liste">${mes.map((o) => { const [e, l, k] = etat(o); const nomV = [o.prenom, o.nom].filter(Boolean).join(' ');
+        return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(o.article)} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-statut">${esc(l)}</span></div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
+    </section>`);
+  const f = document.getElementById('vet-form');
+  if (!f) return;
+  const sel = f.querySelector('select[name=article]');
+  if (sel) sel.addEventListener('change', () => { document.getElementById('vet-autre').style.display = sel.value === '__autre' ? '' : 'none'; });
+  f.querySelectorAll('[data-vq]').forEach((b) => b.addEventListener('click', () => { const i = f.querySelector('[name=qte]'); i.value = Math.max(1, Math.min(99, (Number(i.value) || 1) + Number(b.dataset.vq))); }));
+  f.addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
+    const fd = new FormData(f);
+    let article = adhT(fd.get('article')); if (article === '__autre') article = adhT(fd.get('autre'));
+    if (!article) { toast('Choisissez un vêtement'); return; }
+    const o = { kind: 'commande', article: article.slice(0, 100), taille: adhT(fd.get('taille')).slice(0, 40), qte: Math.max(1, Math.min(99, parseInt(fd.get('qte'), 10) || 1)), prenom: adhT(fd.get('prenom')).slice(0, 60), nom: adhT(fd.get('nom')).slice(0, 60) };
+    await demandeVet(o);
+    confettis(f.querySelector('button:not([type=button])')); toast(`🛒 Commande envoyée : ${o.article} ${o.taille} × ${o.qte}`);
+    render();
+  }); });
+}
+
+async function screenVetSuivi() {
+  if (!isBureau()) { location.hash = '#vetements'; return; }
+  abonnerVet();
+  const conf = vet.conf, d = vet.data, peut = gereAdh();
+  const fil = '<nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a> › <a href="#bureau/p-tresorerie">💶 Trésorerie</a> › Commandes de vêtements</nav>';
+  if (!conf || !d) { layout('Commandes de vêtements', `${fil}<div class="vide">⏳ Chargement…</div>`, { back: true }); return; }
+  const lien = conf.lien || '';
+  const lu = d.at ? new Date(d.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const tete = pageHead('Bureau des Bergers', '📦', 'Commandes de vêtements', 'Les commandes passées par les membres, comme dans le fichier Google Sheets. Changer un statut ici le change dans le fichier en moins de 5 minutes, et inversement.',
+    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)} · toutes les 5 min</span>` : ''}${lien ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a>` : ''}${peut ? '<button class="btn secondaire petit" id="vet-reglage">⚙️ Lien</button>' : ''}<a class="btn secondaire petit" href="#vetements">👕 Commander</a></div>`);
+  const reglage = () => `<section class="bloc"><h3 class="bloc-titre">🔗 Relier le fichier des commandes</h3>
+    <ol class="adh-etapes"><li>S’il est en Excel (.xlsx) : <b>Fichier › Enregistrer au format Google Sheets</b>, et gardez le nouveau fichier.</li>
+    <li>Bouton <b>Partager</b>, ajoutez en <b>Éditeur</b> :<br><code class="adh-sa">${COMPTE_SERVICE}</code> <button type="button" class="btn petit secondaire" id="vet-copier">📋 Copier</button></li>
+    <li>Collez ici le lien du fichier (avec le bon onglet ouvert) :</li></ol>
+    <form id="vet-lien" class="row wrap"><label class="field grow"><input name="lien" type="url" required placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(lien)}"></label><button class="btn">Enregistrer</button></form>
+    <p class="muted">Les colonnes qui manquent (Vêtement, Taille, Quantité, Nom sur le vêtement, Statut, Date, Commandé par, Réf appli) sont ajoutées au bout du fichier.</p></section>`;
+  const brancherLien = () => {
+    const c = document.getElementById('vet-copier'); if (c) c.addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(COMPTE_SERVICE).then(() => toast('📋 Adresse copiée')).catch(() => {}); });
+    const fl = document.getElementById('vet-lien');
+    if (fl) fl.addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
+      const l = adhT(new FormData(fl).get('lien'));
+      if (!/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[\w-]{20,}/.test(l)) { toast('Collez le lien d’un fichier Google Sheets (docs.google.com/spreadsheets/d/…)'); return; }
+      await setDoc(doc(db, 'vetements', 'conf'), { lien: l, par: (state.profil && state.profil.nom) || '', le: serverTimestamp() });
+      fermerFenetre(); toast('🔗 Lien enregistré : les commandes arrivent dans les 5 minutes');
+    }); });
+    const rg = document.getElementById('vet-reglage'); if (rg) rg.addEventListener('click', () => { fenetre('Fichier des commandes', reglage()); brancherLien(); });
+  };
+  if (!lien || !d.entetes) {
+    layout('Commandes de vêtements', `${fil}${tete}${d.error && lien ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}${lien && !d.error ? '<div class="vide">⏳ Le fichier est en cours de lecture (moins de 5 minutes)…</div>' : ''}${peut ? reglage() : '<p class="muted">La présidence, le secrétariat ou la trésorerie relie le fichier des commandes.</p>'}`, { back: true });
+    brancherLien(); return;
+  }
+  const c = d.cols || {}, cat = d.catalogue || {}, statuts = cat.statuts || ['Demandée'];
+  const val = (l, k) => (c[k] >= 0 ? adhT(l.v[c[k]]) : '');
+  const attente = {};
+  vet.ops.filter((o) => o.status === 'pending' && o.row).sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach((o) => { attente[o.row] = o; });
+  const nouvelles = vet.ops.filter((o) => o.status === 'pending' && o.kind === 'commande');
+  const statutDe = (l) => { const o = attente[l.row]; return o && o.kind === 'set' && o.cells && c.statut >= 0 && o.cells[c.statut] != null ? o.cells[c.statut] : val(l, 'statut') || statuts[0]; };
+  const qui = (l) => val(l, 'membre') || [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') || '—';
+  const surVet = (l) => val(l, 'flocage') || (c.flocage < 0 ? [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') : '');
+  const qte = (l) => parseInt(val(l, 'qte'), 10) || 1;
+  const lignes = [...d.lignes].sort((a, b) => b.row - a.row);
+  const ordre = [...statuts, ...new Set(lignes.map(statutDe).filter((s) => !statuts.includes(s)))];
+  const parStatut = {}; lignes.forEach((l) => { (parStatut[statutDe(l)] = parStatut[statutDe(l)] || []).push(l); });
+  // À commander chez le fournisseur : total des commandes au premier statut, par vêtement et par taille.
+  const recap = {}; (parStatut[statuts[0]] || []).forEach((l) => { const k = (val(l, 'article') || '?') + ' · ' + (val(l, 'taille') || '?'); recap[k] = (recap[k] || 0) + qte(l); });
+  const erreurs = vet.ops.filter((o) => o.status === 'erreur' && o.by === state.user.uid && Date.now() - toDate(o.faitLe || o.at) < 86400e3);
+  layout('Commandes de vêtements', `${fil}${tete}
+    ${d.error ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}
+    ${erreurs.map((o) => `<div class="alerte">⚠️ ${o.kind === 'delete' ? 'Suppression' : 'Modification'} pas faite : ${esc(o.error || '')}</div>`).join('')}
+    <div class="vet-tuiles">${ordre.filter((s) => (parStatut[s] || []).length || statuts.includes(s)).map((s, i) => `<a class="vet-tuile" href="#vg-${i}"><b>${(parStatut[s] || []).reduce((n, l) => n + qte(l), 0)}</b><span>${VET_STATUT_EMOJI(s, statuts.indexOf(s))} ${esc(s)}</span></a>`).join('')}</div>
+    ${Object.keys(recap).length ? `<section class="bloc vet-recap"><h3 class="bloc-titre">🧾 À commander (${esc(statuts[0])})</h3><div class="vet-recap-l">${Object.entries(recap).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([k, n]) => `<span class="pill">${esc(k)} <b>× ${n}</b></span>`).join('')}</div></section>` : ''}
+    <label class="field recherche"><input id="vet-cherche" placeholder="🔎 Chercher un membre, un vêtement…" value="${esc(vet.q)}" aria-label="Chercher"></label>
+    ${nouvelles.length ? `<div class="vet-liste">${nouvelles.map((o) => `<div class="vet-carte attente"><span class="vet-ico">⏳</span><span class="grow"><b>${esc(o.byName || '')} · ${esc(o.article)} ${esc(o.taille || '')} × ${Number(o.qte) || 1}</b><span class="muted">Nouvelle commande, arrive dans le fichier en moins de 5 min</span></span></div>`).join('')}</div>` : ''}
+    <div id="vet-groupes">${ordre.map((s, i) => { const ls = parStatut[s] || []; if (!ls.length) return '';
+      return `<details class="adh-groupe" id="vg-${i}"${i === 0 || ordre.length === 1 ? ' open' : ''}><summary><b>${VET_STATUT_EMOJI(s, statuts.indexOf(s))} ${esc(s)}</b><span class="adh-g-n">${ls.length}</span><span class="muted">${(() => { const n = ls.reduce((a, l) => a + qte(l), 0); return n + ' article' + (n > 1 ? 's' : ''); })()}</span></summary>
+      <div class="vet-liste">${ls.map((l) => { const o = attente[l.row], sup = o && o.kind === 'delete', fl = surVet(l), dt = val(l, 'date');
+        return `<div class="vet-carte${sup ? ' sup' : ''}" data-q="${esc(l.v.join(' ').toLowerCase())}"><span class="vet-ico">👕</span><span class="grow"><b>${esc(qui(l))}</b><span>${esc(val(l, 'article') || '?')} · ${esc(val(l, 'taille') || '?')} × ${qte(l)}</span><span class="muted">${fl ? '✍️ ' + esc(fl) : ''}${fl && dt ? ' · ' : ''}${esc(dt)}</span></span>
+          ${sup ? '<span class="muted">⏳ Suppression…</span>' : peut && c.statut >= 0 ? `<span class="vet-actions"><select data-vet-statut="${l.row}" aria-label="Statut">${[...new Set([...statuts, statutDe(l)])].map((x) => `<option${x === statutDe(l) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>${o ? '<small>⏳</small>' : ''}<button class="btn petit danger" data-vet-suppr="${l.row}" aria-label="Supprimer">🗑️</button></span>` : `<span class="vet-statut">${esc(statutDe(l))}</span>`}</div>`; }).join('')}</div></details>`; }).join('') || '<div class="vide">Aucune commande pour l’instant.</div>'}</div>
+  `, { back: true });
+  brancherLien();
+  const parRow = Object.fromEntries(d.lignes.map((l) => [l.row, l]));
+  const ch = document.getElementById('vet-cherche');
+  const filtrer = () => { const q = ch.value.trim().toLowerCase(); vet.q = ch.value;
+    document.querySelectorAll('#vet-groupes .vet-carte').forEach((x) => { x.hidden = q && !x.dataset.q.includes(q); });
+    document.querySelectorAll('#vet-groupes .adh-groupe').forEach((g) => { const n = [...g.querySelectorAll('.vet-carte')].filter((x) => !x.hidden).length; g.hidden = q && !n; if (q) g.open = !!n; }); };
+  ch.addEventListener('input', filtrer); if (vet.q) filtrer();
+  document.querySelectorAll('[data-vet-statut]').forEach((s) => s.addEventListener('change', () => safe(async () => {
+    const l = parRow[s.dataset.vetStatut];
+    await demandeVet({ kind: 'set', row: l.row, expect: l.v.map(adhT).join('|').replace(/\|+$/, ''), cells: { [c.statut]: s.value }, nom: qui(l).slice(0, 80) });
+    if (/livr|remis/i.test(s.value)) confettis(s);
+    toast(`${VET_STATUT_EMOJI(s.value, statuts.indexOf(s.value))} ${qui(l)} : ${s.value}`);
+  })));
+  document.querySelectorAll('[data-vet-suppr]').forEach((b) => b.addEventListener('click', () => safe(async () => {
+    const l = parRow[b.dataset.vetSuppr];
+    if (!confirm(`Supprimer la commande de ${qui(l)} (${val(l, 'article')}) de l’appli ET du fichier ?`)) return;
+    await demandeVet({ kind: 'delete', row: l.row, expect: l.v.map(adhT).join('|').replace(/\|+$/, ''), nom: qui(l).slice(0, 80) });
+    toast('🗑️ Suppression demandée : faite dans le fichier en moins de 5 minutes');
+  })));
+}
+
 // Journal des inscriptions (demande de Rémi) : chaque « je viens / je ne viens pas » est noté, lu seulement par la présidence.
 async function journaliser(quoi, id, rep, enfant) {
   try {
@@ -3517,7 +3659,7 @@ async function render() {
   try {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), evenements: screenEvenements, projet: () => screenProjet(param), editer: () => screenEditer(param),
-      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, echasses: () => screenEchasses(param), analyse: screenAnalyse, tresorerie: screenTresorerie, profil: screenProfil,
+      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, echasses: () => screenEchasses(param), vetements: () => screenVetements(param), analyse: screenAnalyse, tresorerie: screenTresorerie, profil: screenProfil,
       entraineur: screenEntraineur, convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };
     if (seq !== renderSeq) return;

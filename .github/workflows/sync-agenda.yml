@@ -43,7 +43,7 @@ jobs:
             if [ "$i" != 1 ] && git fetch -q --depth=1 origin main; then
               git checkout -q FETCH_HEAD -- scripts || true
             fi
-            for s in sync-agenda sync-agendas notifier sync-drive sync-tresorerie sync-adherents sync-echasses import-archives; do
+            for s in sync-agenda sync-agendas notifier sync-drive sync-tresorerie sync-adherents sync-echasses sync-vetements import-archives; do
               timeout 240 node "scripts/$s.mjs" || echo "$s : échec (on continue)"
             done
             echo "::endgroup::"
