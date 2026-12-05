@@ -2932,10 +2932,14 @@ async function screenVetements(param) {
   const prix = (cat && cat.prix) || {};
   const pu = (a) => (prix[a] != null ? Number(prix[a]) : null);
   const eur = (n) => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',') + ' €';
-  const mes = ms ? ms.docs.map((d) => ({ id: d.id, ...d.data() })).filter((o) => o.kind === 'commande').sort((a, b) => String(b.at).localeCompare(String(a.at))) : [];
+  const tous = ms ? ms.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
+  // Annulations demandées par le membre (demande de Rémi : un membre peut supprimer sa commande tant que le bureau ne l'a pas passée).
+  const annul = {}; tous.filter((o) => o.kind === 'annuler').sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach((o) => { annul[o.ref] = o; });
+  const mes = tous.filter((o) => o.kind === 'commande').sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const [prenom0, ...reste] = String((state.profil && state.profil.nom) || '').split(' ');
   const statuts = (cat && cat.statuts) || [];
-  const etat = (o) => (o.status === 'pending' ? ['⏳', 'Envoi au bureau (moins de 5 min)', 'attente'] : o.status === 'erreur' ? ['⚠️', 'Pas enregistrée : ' + (o.error || ''), 'erreur'] : [VET_STATUT_EMOJI(o.suivi || '', statuts.indexOf(o.suivi)), o.suivi || statuts[0] || 'Demandée', /livr|remis/i.test(o.suivi || '') ? 'ok' : o.suivi === 'retirée' ? 'erreur' : '']);
+  const etat = (o) => (o.annulee ? ['🗑️', 'Annulée', 'annulee'] : annul[o.id] && annul[o.id].status === 'pending' ? ['⏳', 'Annulation en cours (moins de 5 min)', 'attente'] : o.status === 'pending' ? ['⏳', 'Envoi au bureau (moins de 5 min)', 'attente'] : o.status === 'erreur' ? ['⚠️', 'Pas enregistrée : ' + (o.error || ''), 'erreur'] : [VET_STATUT_EMOJI(o.suivi || '', statuts.indexOf(o.suivi)), o.suivi || statuts[0] || 'Demandée', /livr|remis/i.test(o.suivi || '') ? 'ok' : o.suivi === 'retirée' ? 'erreur' : '']);
+  const peutAnnuler = (o) => !o.annulee && !(annul[o.id] && annul[o.id].status === 'pending') && ['pending', 'ok'].includes(o.status) && (!o.suivi || o.suivi === (statuts[0] || 'Demandée'));
   const articles = (cat && cat.articles) || [];
   const nomA = (a) => (cat && cat.noms && cat.noms[a]) || a;
   // Panier (demande de Rémi) : plusieurs vêtements à la fois, chacun choisi dans un menu, avec le total à payer d'après les prix du fichier.
@@ -2957,8 +2961,16 @@ async function screenVetements(param) {
     </form>` : '<div class="vide">👕 Les commandes de vêtements ouvrent bientôt.</div>'}
     <section class="bloc"><h3 class="bloc-titre">📦 Mes commandes</h3>
       ${mes.length ? `<div class="vet-liste">${mes.map((o) => { const [e, l, k] = etat(o); const nomV = [o.prenom, o.nom].filter(Boolean).join(' '), p = pu(o.article);
-        return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(nomA(o.article))} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}${p != null ? ' · ' + eur(p * (Number(o.qte) || 1)) : ''}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-statut">${esc(l)}</span></div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
+        return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(nomA(o.article))} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}${p != null ? ' · ' + eur(p * (Number(o.qte) || 1)) : ''}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-actions"><span class="vet-statut">${esc(l)}</span>${peutAnnuler(o) ? `<button type="button" class="btn petit secondaire" data-vet-annuler="${esc(o.id)}" aria-label="Supprimer ma commande">🗑️ Supprimer</button>` : ''}</span>${annul[o.id] && annul[o.id].status === 'erreur' && !o.annulee ? `<span class="vet-err">⚠️ ${esc(annul[o.id].error || 'Suppression impossible')}</span>` : ''}</div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
     </section>`);
+  document.querySelectorAll('[data-vet-annuler]').forEach((b) => b.addEventListener('click', () => safe(async () => {
+    const o = mes.find((x) => x.id === b.dataset.vetAnnuler);
+    if (!o || !confirm(`Supprimer votre commande « ${nomA(o.article)} » ? Elle sera aussi retirée du fichier du bureau.`)) return;
+    b.disabled = true;
+    await demandeVet({ kind: 'annuler', ref: o.id });
+    toast('🗑️ Commande supprimée : retirée du fichier en moins de 5 minutes');
+    render();
+  })));
   const f = document.getElementById('vet-form');
   if (!f) return;
   const zone = document.getElementById('vet-lignes');
@@ -3071,9 +3083,9 @@ async function screenVetSuivi() {
     ${nouvelles.length ? `<div class="vet-liste">${nouvelles.map((o) => `<div class="vet-carte attente"><span class="vet-ico">⏳</span><span class="grow"><b>${esc(o.byName || '')} · ${esc((cat.noms || {})[o.article] || o.article)} ${esc(o.taille || '')} × ${Number(o.qte) || 1}</b><span class="muted">Nouvelle commande, arrive dans le fichier en moins de 5 min</span></span></div>`).join('')}</div>` : ''}
     <div id="vet-groupes">${ordre.map((s, i) => { const ls = parStatut[s] || []; if (!ls.length) return '';
       return `<details class="adh-groupe" id="vg-${i}"${i === 0 || ordre.length === 1 ? ' open' : ''}><summary><b>${VET_STATUT_EMOJI(s, statuts.indexOf(s))} ${esc(s)}</b><span class="adh-g-n">${ls.length}</span><span class="muted">${(() => { const n = ls.reduce((a, l) => a + qte(l), 0); return n + ' article' + (n > 1 ? 's' : ''); })()}</span></summary>
-      <div class="vet-liste">${ls.map((l) => { const o = attente[l.row], sup = o && o.kind === 'delete', fl = surVet(l), dt = val(l, 'date');
+      <div class="vet-liste">${ls.map((l) => { const o = attente[l.row], sup = o && (o.kind === 'delete' || (grille && o.kind === 'set' && artsG.length && artsG.every((a) => o.cells && o.cells[a.i] === ''))), fl = surVet(l), dt = val(l, 'date');
         return `<div class="vet-carte${sup ? ' sup' : ''}" data-q="${esc((l.v.join(' ') + ' ' + fl).toLowerCase())}"><span class="vet-ico">👕</span><span class="grow"><b>${esc(qui(l))}</b><span>${grille ? itemsG(l).map((x) => `${esc(x.nom)}${x.taille ? ' · ' + esc(x.taille) : ''}${x.n > 1 ? ' × ' + x.n : ''}`).join('<br>') : `${esc(val(l, 'article') || '?')} · ${esc(val(l, 'taille') || '?')} × ${qte(l)}`}${prixL(l) != null ? (grille ? '<br>' : ' · ') + '<b>' + eur(prixL(l)) + '</b>' : ''}</span><span class="muted">${fl ? (grille ? esc(fl) : '✍️ ' + esc(fl)) : ''}${fl && dt ? ' · ' : ''}${esc(dt)}</span></span>
-          ${sup ? '<span class="muted">⏳ Suppression…</span>' : peut && c.statut >= 0 ? `<span class="vet-actions"><select data-vet-statut="${l.row}" aria-label="Statut">${[...new Set([...statuts, statutDe(l)])].map((x) => `<option${x === statutDe(l) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>${c.paye >= 0 ? `<button type="button" class="vet-paye ${payeDe(l) ? 'oui' : 'non'}" data-vet-paye="${l.row}" aria-pressed="${payeDe(l)}">${payeDe(l) ? '✅ Payé' : '💶 Pas payé'}</button>` : ''}${o ? '<small>⏳</small>' : ''}${grille ? '' : `<button class="btn petit danger" data-vet-suppr="${l.row}" aria-label="Supprimer">🗑️</button>`}</span>` : `<span class="vet-actions"><span class="vet-statut">${esc(statutDe(l))}</span>${c.paye >= 0 ? `<span class="vet-paye ${payeDe(l) ? 'oui' : 'non'}">${payeDe(l) ? '✅ Payé' : '💶 Pas payé'}</span>` : ''}</span>`}</div>`; }).join('')}</div></details>`; }).join('') || '<div class="vide">Aucune commande pour l’instant.</div>'}</div>
+          ${sup ? '<span class="muted">⏳ Suppression…</span>' : peut && c.statut >= 0 ? `<span class="vet-actions"><select data-vet-statut="${l.row}" aria-label="Statut">${[...new Set([...statuts, statutDe(l)])].map((x) => `<option${x === statutDe(l) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>${c.paye >= 0 ? `<button type="button" class="vet-paye ${payeDe(l) ? 'oui' : 'non'}" data-vet-paye="${l.row}" aria-pressed="${payeDe(l)}">${payeDe(l) ? '✅ Payé' : '💶 Pas payé'}</button>` : ''}${o ? '<small>⏳</small>' : ''}<button class="btn petit danger" data-vet-suppr="${l.row}" aria-label="Supprimer">🗑️</button></span>` : `<span class="vet-actions"><span class="vet-statut">${esc(statutDe(l))}</span>${c.paye >= 0 ? `<span class="vet-paye ${payeDe(l) ? 'oui' : 'non'}">${payeDe(l) ? '✅ Payé' : '💶 Pas payé'}</span>` : ''}</span>`}</div>`; }).join('')}</div></details>`; }).join('') || '<div class="vide">Aucune commande pour l’instant.</div>'}</div>
   `, { back: true });
   brancherLien();
   const parRow = Object.fromEntries(d.lignes.map((l) => [l.row, l]));
@@ -3097,8 +3109,15 @@ async function screenVetSuivi() {
   })));
   document.querySelectorAll('[data-vet-suppr]').forEach((b) => b.addEventListener('click', () => safe(async () => {
     const l = parRow[b.dataset.vetSuppr];
-    if (!confirm(`Supprimer la commande de ${qui(l)} (${val(l, 'article')}) de l’appli ET du fichier ?`)) return;
-    await demandeVet({ kind: 'delete', row: l.row, expect: cleL(l), nom: qui(l).slice(0, 80) });
+    if (grille) {
+      // Grille : la ligne du membre reste, ses cases de vêtements, statut, prix et « Payé » sont vidées.
+      if (!confirm(`Supprimer la commande de ${qui(l)} (${itemsG(l).map((x) => x.nom).join(', ')}) de l’appli ET du fichier ?`)) return;
+      const cells = Object.fromEntries([...artsG.map((a) => a.i), c.statut, c.prix, c.paye].filter((i) => i >= 0).map((i) => [i, '']));
+      await demandeVet({ kind: 'set', row: l.row, expect: cleL(l), cells, nom: qui(l).slice(0, 80) });
+    } else {
+      if (!confirm(`Supprimer la commande de ${qui(l)} (${val(l, 'article')}) de l’appli ET du fichier ?`)) return;
+      await demandeVet({ kind: 'delete', row: l.row, expect: cleL(l), nom: qui(l).slice(0, 80) });
+    }
     toast('🗑️ Suppression demandée : faite dans le fichier en moins de 5 minutes');
   })));
 }

@@ -261,10 +261,15 @@ service cloud.firestore {
             && request.resource.data.nom is string && request.resource.data.nom.size() <= 60
             && request.resource.data.prenom is string && request.resource.data.prenom.size() <= 60
             && request.resource.data.qte is int && request.resource.data.qte >= 1 && request.resource.data.qte <= 99)
+          // Annuler sa propre commande (la synchro vérifie qu'elle est bien à lui et encore « Demandée »).
+          || (request.resource.data.kind == 'annuler'
+            && request.resource.data.keys().hasOnly(['kind', 'ref', 'by', 'byName', 'at', 'status'])
+            && request.resource.data.ref is string && request.resource.data.ref.size() > 0 && request.resource.data.ref.size() <= 40
+            && get(/databases/$(database)/documents/vetementsOps/$(request.resource.data.ref)).data.by == request.auth.uid)
           || (gereAdh() && request.resource.data.kind in ['set', 'delete']
             && request.resource.data.keys().hasOnly(['kind', 'row', 'expect', 'cells', 'nom', 'by', 'byName', 'at', 'status'])
             && request.resource.data.row is int
-            && (!('cells' in request.resource.data) || (request.resource.data.cells is map && request.resource.data.cells.size() <= 10))
+            && (!('cells' in request.resource.data) || (request.resource.data.cells is map && request.resource.data.cells.size() <= 40))
             && request.resource.data.expect is string && request.resource.data.expect.size() <= 3000));
       allow update, delete: if false;
     }

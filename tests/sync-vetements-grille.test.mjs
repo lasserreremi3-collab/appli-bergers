@@ -40,4 +40,16 @@ test('grille : colonnes en trop retirées, commande sur la ligne du membre, prix
   assert.deepEqual(feuille[1], ['Léa', 'Durand', 'M', 'L', '2', '1', 'Demandée', '55,00 €', 'Non']);
   assert.deepEqual(feuille[2], ['Paul', 'Martin', '', 'M', '', '1', 'Demandée', '25,00 €', 'Non']);
   assert.equal((await op1.get()).data().suivi, 'Demandée');
+  // Le membre supprime sa commande : la case est vidée et le prix recalculé ; un autre compte ne peut pas.
+  await db.collection('vetementsOps').add({ kind: 'annuler', ref: op1.id, by: 'u2', byName: 'Paul', at: '3', status: 'pending' });
+  await db.collection('vetementsOps').add({ kind: 'annuler', ref: op1.id, by: 'u1', byName: 'Léa', at: '4', status: 'pending' });
+  const r2 = await V.synchroniserVetements();
+  assert.equal(r2.faites, 1); assert.equal(r2.erreurs, 1);
+  assert.deepEqual(feuille[1].slice(4, 10), ['', '1', 'Demandée', '25,00 €', 'Non']);
+  assert.equal((await op1.get()).data().suivi, 'annulée');
+  // La trésorerie vide la case du sweat de Paul dans le fichier : sa commande devient « retirée ».
+  const ops = (await db.collection('vetementsOps').where('by', '==', 'u2').get()).docs.filter((d) => d.data().kind === 'commande');
+  feuille[2][5] = '';
+  await V.synchroniserVetements();
+  assert.equal((await ops[0].ref.get()).data().suivi, 'retirée');
 });

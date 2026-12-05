@@ -149,6 +149,42 @@ async function appliquerGrille(op, ctx, rows, hdr, ent, opt) {
   if (data.length) await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data } });
   return n;
 }
+// Un membre annule sa commande : seulement la sienne, et tant qu'elle est au premier statut (« Demandée ») et pas payée.
+async function annuler(op, ctx, rows, hdr, ent, c) {
+  const ref = db.collection('vetementsOps').doc(String(op.ref)), x = await ref.get(), o = x.exists ? x.data() : null;
+  if (!o || o.kind !== 'commande' || o.by !== op.by) throw new Error('commande introuvable');
+  if (o.annulee) return o.ligne || 0;
+  if (o.status === 'pending' || o.status === 'encours') throw new Error('commande pas encore arrivée dans le fichier, réessayez dans 5 minutes');
+  if (o.status !== 'ok') { await ref.update({ annulee: true, suivi: 'annulée' }); return 0; }
+  const n = Number(o.ligne), r = [...(rows[n - 1] || [])];
+  if (!n || n <= hdr + 1) throw new Error('ligne introuvable');
+  const premier = (s) => !t(s) || t(s).toLowerCase() === STATUTS[0].toLowerCase();
+  if (estGrille(ent)) {
+    const qui = normNom([o.prenom, o.nom].join(' '));
+    if (c.prenom >= 0 && c.nom >= 0 && normNom([r[c.prenom], r[c.nom]].join(' ')) !== qui) throw new Error('la ligne a changé dans le fichier');
+    if (c.statut >= 0 && !premier(r[c.statut])) throw new Error('commande déjà passée par le bureau : voyez la trésorerie');
+    if (c.paye >= 0 && /^(oui|o|x|true|vrai|pay)/i.test(t(r[c.paye]))) throw new Error('commande déjà payée : voyez la trésorerie');
+    const arts = articlesGrille(ent), a = arts.find((y) => y.titre === t(o.article) || normNom(y.nom) === normNom(o.article));
+    if (!a) throw new Error('vêtement introuvable dans le fichier');
+    const v = t(r[a.i]);
+    if (estNum(v)) { const reste = Number(v.replace(',', '.')) - Math.max(1, Number(o.qte) || 1); r[a.i] = reste > 0 ? String(reste) : ''; } else r[a.i] = '';
+    const total = totalLigne(r, arts);
+    if (c.prix >= 0) r[c.prix] = total ? euros(total) : '';
+    if (!total) { if (c.statut >= 0) r[c.statut] = ''; if (c.paye >= 0) r[c.paye] = ''; }
+    const data = [];
+    for (let i = 0; i < Math.max(r.length, ent.length); i++) if (t(r[i]) !== t((rows[n - 1] || [])[i])) data.push({ range: `'${ctx.onglet}'!${colonne(i)}${n}`, values: [[texte(r[i])]] });
+    if (data.length) await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data } });
+  } else {
+    // Format classique : la ligne de la commande (retrouvée par sa Réf appli) est supprimée.
+    let m = 0; rows.forEach((y, i) => { if (!m && i > hdr && c.ref >= 0 && t((y || [])[c.ref]) === x.id) m = i + 1; });
+    if (!m) throw new Error('commande introuvable dans le fichier');
+    if (c.statut >= 0 && !premier(rows[m - 1][c.statut])) throw new Error('commande déjà passée par le bureau : voyez la trésorerie');
+    if (c.paye >= 0 && /^(oui|o|x|true|vrai|pay)/i.test(t(rows[m - 1][c.paye]))) throw new Error('commande déjà payée : voyez la trésorerie');
+    await api(':batchUpdate', { method: 'POST', body: { requests: [{ deleteDimension: { range: { sheetId: ctx.sheetId, dimension: 'ROWS', startIndex: m - 1, endIndex: m } } }] } });
+  }
+  await ref.update({ annulee: true, suivi: 'annulée' });
+  return n;
+}
 // Ligne du fichier pour une commande faite dans l'appli.
 export function ligneCommande(op, c, n0) {
   const v = Array(Math.max(n0, 1)).fill('');
@@ -174,6 +210,7 @@ async function appliquer(op, ctx) {
     if (cleVet(rows[n - 1]) !== t(op.expect)) throw new Error('la ligne a changé dans le fichier, rien n’a été modifié');
     return n;
   };
+  if (op.kind === 'annuler') return annuler(op, ctx, rows, hdr, ent, c);
   if (op.kind === 'commande' && estGrille(ent)) return appliquerGrille(op, ctx, rows, hdr, ent, await listes(onglet, hdr));
   if (op.kind === 'commande') {
     if (!t(op.article)) throw new Error('vêtement manquant');
@@ -294,7 +331,12 @@ export async function synchroniserVetements() {
       const parRow = new Map(lignes.map((l) => [l[0], l]));
       const mes = (await db.collection('vetementsOps').where('kind', '==', 'commande').where('status', '==', 'ok').get()).docs;
       for (const d of mes) {
-        const l = arts.length >= 2 ? parRow.get(d.data().ligne) : parRef.get(d.id), suivi = l ? (c.statut >= 0 ? t(l[c.statut + 1]) || '—' : '—') : 'retirée';
+        if (d.data().annulee) continue;
+        // Grille : si la case du vêtement a été vidée dans le fichier (ou par la trésorerie), la commande est « retirée ».
+        const ag = arts.length >= 2 ? arts.find((y) => y.titre === t(d.data().article) || normNom(y.nom) === normNom(d.data().article)) : null;
+        let l = arts.length >= 2 ? parRow.get(d.data().ligne) : parRef.get(d.id);
+        if (l && ag && !t(l[ag.i + 1])) l = null;
+        const suivi = l ? (c.statut >= 0 ? t(l[c.statut + 1]) || '—' : '—') : 'retirée';
         if (d.data().suivi !== suivi) await d.ref.update({ suivi });
       }
     }
