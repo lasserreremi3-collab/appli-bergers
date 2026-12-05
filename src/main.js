@@ -553,8 +553,9 @@ async function screenAccueil() {
   const kProche = leProche ? leProche[0] : '';
   const quand = (e) => { const d = toDate(e.debut); return compteRebours(d).replace(/<[^>]+>/g, '') || fmtDate(d); };
   const tuile = (cls, couleur, emoji, n, label, k, e) => `<button class="tile ${cls}${k === kProche ? ' proche' : ''}" data-action="resume" data-k="${k}">${k === kProche ? '<span class="tile-proche">⏰ Le plus proche</span>' : ''}<span class="ico c-${couleur}" aria-hidden="true">${emoji}</span><span class="tile-txt"><strong>${esc(n)}</strong><span>${esc(label)}</span>${e ? `<em class="tile-next">${esc(e.titre)} · ${esc(quand(e))}</em>` : ''}</span></button>`;
-  groupe.push(tuile('grand', 'or', '🎉', nbEvt, 'événement' + (nbEvt > 1 ? 's' : '') + ' à venir', 'evenement', proch.evenement));
-  groupe.push(tuile('mini', 'rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', 'repondre'));
+  // Présences à confirmer en grand et brillant, à la place des événements (demande de Rémi).
+  groupe.push(tuile('grand' + (aRepondre ? ' brillant-confirmer' : ''), 'rouge', '✋', aRepondre, 'présence' + (aRepondre > 1 ? 's' : '') + ' à confirmer', 'repondre', aRepondreL[0]));
+  groupe.push(tuile('mini', 'or', '🎉', nbEvt, 'événement' + (nbEvt > 1 ? 's' : '') + ' à venir', 'evenement', kProche === 'evenement' ? proch.evenement : null));
   if (voitDanse) {
     groupe.push(tuile('mini', 'bleu', '🚌', nbSorties, 'sortie' + (nbSorties > 1 ? 's' : '') + ' à venir', 'sortie', kProche === 'sortie' ? proch.sortie : null));
     groupe.push(tuile('mini', 'vert', '👟', nbEntr, 'entraînement' + (nbEntr > 1 ? 's' : '') + ' ce mois-ci', 'entrainement', kProche === 'entrainement' ? proch.entrainement : null));
@@ -586,14 +587,7 @@ async function screenAccueil() {
     const ligne = `<button class="rdv t-${esc(e.type)}${brille(e)}"${extStyle(e)} data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente && !peutRepondre(e) ? '<span class="rdv-a">✋ À répondre</span>' : ''}</button>`;
     return (peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, mine)}</div>` : ligne) + zoneEnfants(e);
   };
-  // Présences à confirmer (demande de Rémi) : un grand encart qui saute aux yeux, avec les boutons directement dedans.
-  const blocConfirmer = aRepondre ? `<section class="a-confirmer" aria-label="Présences à confirmer">
-      <div class="ac-tete"><span class="ac-cloche" aria-hidden="true">✋</span><div class="grow"><strong>${aRepondre} présence${aRepondre > 1 ? 's' : ''} à confirmer</strong><span>Dites vite si vous venez, l’équipe compte sur vous !</span></div></div>
-      <div class="ac-liste">${aRepondreL.slice(0, 5).map((e) => { const d = toDate(e.debut); return `<div class="ac-item"><button class="ac-evt" data-action="resume-evt" data-id="${esc(e.id)}"><span class="ac-date"><b>${d.getDate()}</b><small>${esc(fmtMois(d))}</small></span><span class="grow"><b>${TYPE_EMOJI[typeDe(e)] || '📅'} ${esc(e.titre)}</b><small>${esc(fmtDate(d))}${e.journee ? '' : ' à ' + fmtHeure(d)}</small></span></button>${boutonsPresence(e.id, null, true)}</div>`; }).join('')}</div>
-      ${aRepondre > 5 ? `<button class="ac-plus" data-action="resume" data-k="repondre">Voir les ${aRepondre} →</button>` : ''}
-    </section>` : '';
   layout('Accueil', `
-    ${blocConfirmer}
     <section class="hero${themeDuJour() === 'noel' ? ' hero-noel' : ''}">${decorSaison()}
       <div class="hero-txt">
         <p class="hero-date">${esc(now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
