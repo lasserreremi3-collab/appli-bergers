@@ -1277,3 +1277,4 @@ button.vet-paye { cursor: pointer; }
 .vet-carte.annulee { opacity: .55; text-decoration: line-through; }
 .vet-carte { flex-wrap: wrap; }
 .vet-err { flex-basis: 100%; color: #b3401f; font-size: .85rem; font-weight: 700; }
+.vet-info { flex-basis: 100%; color: #6b5a1f; background: #fff8df; border-radius: 10px; padding: 6px 10px; font-size: .85rem; font-weight: 600; }

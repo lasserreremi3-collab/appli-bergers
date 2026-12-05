@@ -2910,6 +2910,7 @@ function brancherAdh(d, x = {}) {
 // Chaque membre commande (vêtement, taille, quantité, prénom et nom à mettre dessus) ; le bureau suit les commandes.
 // Tout s'écrit dans le fichier Google Sheets des commandes (lien collé dans l'appli) par la synchro des 5 minutes, et s'y modifie aussi.
 const vet = { conf: null, data: null, ops: [], unsub: [], cle: '', q: '' };
+const VET_PLUS_ANNULER = 'Vous ne pouvez plus annuler votre commande. Merci de vous rapprocher de Sandrine pour le remboursement ou la modification de la commande.';
 const VET_STATUT_EMOJI = (s, i) => (/livr|remis|termin/i.test(s) ? '✅' : /re[çc]u|arriv/i.test(s) ? '📦' : /command|pass/i.test(s) ? '🛒' : /annul|retir/i.test(s) ? '❌' : i === 0 ? '📝' : '🔸');
 function abonnerVet() {
   if (vet.unsub.length) return;
@@ -2961,7 +2962,7 @@ async function screenVetements(param) {
     </form>` : '<div class="vide">👕 Les commandes de vêtements ouvrent bientôt.</div>'}
     <section class="bloc"><h3 class="bloc-titre">📦 Mes commandes</h3>
       ${mes.length ? `<div class="vet-liste">${mes.map((o) => { const [e, l, k] = etat(o); const nomV = [o.prenom, o.nom].filter(Boolean).join(' '), p = pu(o.article);
-        return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(nomA(o.article))} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}${p != null ? ' · ' + eur(p * (Number(o.qte) || 1)) : ''}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-actions"><span class="vet-statut">${esc(l)}</span>${peutAnnuler(o) ? `<button type="button" class="btn petit secondaire" data-vet-annuler="${esc(o.id)}" aria-label="Supprimer ma commande">🗑️ Supprimer</button>` : ''}</span>${annul[o.id] && annul[o.id].status === 'erreur' && !o.annulee ? `<span class="vet-err">⚠️ ${esc(annul[o.id].error || 'Suppression impossible')}</span>` : ''}</div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
+        return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(nomA(o.article))} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}${p != null ? ' · ' + eur(p * (Number(o.qte) || 1)) : ''}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-actions"><span class="vet-statut">${esc(l)}</span>${peutAnnuler(o) ? `<button type="button" class="btn petit secondaire" data-vet-annuler="${esc(o.id)}" aria-label="Supprimer ma commande">🗑️ Supprimer</button>` : ''}</span>${!peutAnnuler(o) && !o.annulee && o.status === 'ok' && o.suivi !== 'retirée' ? `<span class="vet-info">🔒 ${esc(VET_PLUS_ANNULER)}</span>` : ''}${annul[o.id] && annul[o.id].status === 'erreur' && !o.annulee ? `<span class="vet-err">⚠️ ${esc(annul[o.id].error || 'Suppression impossible')}</span>` : ''}</div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
     </section>`);
   document.querySelectorAll('[data-vet-annuler]').forEach((b) => b.addEventListener('click', () => safe(async () => {
     const o = mes.find((x) => x.id === b.dataset.vetAnnuler);

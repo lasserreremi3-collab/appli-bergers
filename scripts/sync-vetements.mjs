@@ -162,8 +162,8 @@ async function annuler(op, ctx, rows, hdr, ent, c) {
   if (estGrille(ent)) {
     const qui = normNom([o.prenom, o.nom].join(' '));
     if (c.prenom >= 0 && c.nom >= 0 && normNom([r[c.prenom], r[c.nom]].join(' ')) !== qui) throw new Error('la ligne a changé dans le fichier');
-    if (c.statut >= 0 && !premier(r[c.statut])) throw new Error('commande déjà passée par le bureau : voyez la trésorerie');
-    if (c.paye >= 0 && /^(oui|o|x|true|vrai|pay)/i.test(t(r[c.paye]))) throw new Error('commande déjà payée : voyez la trésorerie');
+    if (c.statut >= 0 && !premier(r[c.statut])) throw new Error('Vous ne pouvez plus annuler votre commande. Merci de vous rapprocher de Sandrine pour le remboursement ou la modification de la commande.');
+    if (c.paye >= 0 && /^(oui|o|x|true|vrai|pay)/i.test(t(r[c.paye]))) throw new Error('Vous ne pouvez plus annuler votre commande. Merci de vous rapprocher de Sandrine pour le remboursement ou la modification de la commande.');
     const arts = articlesGrille(ent), a = arts.find((y) => y.titre === t(o.article) || normNom(y.nom) === normNom(o.article));
     if (!a) throw new Error('vêtement introuvable dans le fichier');
     const v = t(r[a.i]);
@@ -178,8 +178,8 @@ async function annuler(op, ctx, rows, hdr, ent, c) {
     // Format classique : la ligne de la commande (retrouvée par sa Réf appli) est supprimée.
     let m = 0; rows.forEach((y, i) => { if (!m && i > hdr && c.ref >= 0 && t((y || [])[c.ref]) === x.id) m = i + 1; });
     if (!m) throw new Error('commande introuvable dans le fichier');
-    if (c.statut >= 0 && !premier(rows[m - 1][c.statut])) throw new Error('commande déjà passée par le bureau : voyez la trésorerie');
-    if (c.paye >= 0 && /^(oui|o|x|true|vrai|pay)/i.test(t(rows[m - 1][c.paye]))) throw new Error('commande déjà payée : voyez la trésorerie');
+    if (c.statut >= 0 && !premier(rows[m - 1][c.statut])) throw new Error('Vous ne pouvez plus annuler votre commande. Merci de vous rapprocher de Sandrine pour le remboursement ou la modification de la commande.');
+    if (c.paye >= 0 && /^(oui|o|x|true|vrai|pay)/i.test(t(rows[m - 1][c.paye]))) throw new Error('Vous ne pouvez plus annuler votre commande. Merci de vous rapprocher de Sandrine pour le remboursement ou la modification de la commande.');
     await api(':batchUpdate', { method: 'POST', body: { requests: [{ deleteDimension: { range: { sheetId: ctx.sheetId, dimension: 'ROWS', startIndex: m - 1, endIndex: m } } }] } });
   }
   await ref.update({ annulee: true, suivi: 'annulée' });
