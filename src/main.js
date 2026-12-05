@@ -172,22 +172,22 @@ function resumeEvt(e) {
   </div>`;
 }
 const memeJourR = (a, b) => a.toDateString() === b.toDateString();
-// Sorties : réponses bloquées 2 jours avant (demande de Rémi), pour que le moniteur fasse son planning. La présidence peut encore corriger.
+// Sorties et entraînements : réponses bloquées 2 jours avant (demande de Rémi), pour que le moniteur fasse son planning. La présidence peut encore corriger.
 const VERROU_MS = 2 * 86400e3;
 const evtCache = {};
 const evtDe = (id) => evtCache[id] || (resumes.evts || {})[id] || extParId(id) || null;
-const estSortie = (e) => !!e && (e.type === 'sortie' || genreExt(e) === 'sortie');
+const estSortie = (e) => !!e && (['sortie', 'entrainement'].includes(e.type) || ['sortie', 'entrainement'].includes(genreExt(e)));
 function verrouille(idOuE) {
   const e = typeof idOuE === 'string' ? evtDe(idOuE) : idOuE;
   if (!estSortie(e) || isPresidence()) return false;
   const d = toDate(e.debut);
   return !!d && Date.now() >= d.getTime() - VERROU_MS;
 }
-const MSG_VERROU = '🔒 Inscriptions fermées 2 jours avant la sortie : le moniteur prépare le planning. Un empêchement ? Prévenez la présidence.';
+const MSG_VERROU = '🔒 Inscriptions fermées 2 jours avant : le moniteur prépare le planning. Un empêchement ? Prévenez la présidence.';
 // Boutons « je viens / je ne viens pas » (plus de « peut-être », demande de Rémi), utilisables partout (accueil, résumé, fiche).
 function boutonsPresence(id, mine, grand, enfant) {
   const r = mine && mine.reponse;
-  if (verrouille(id)) return `<div class="pres-rapide verrou${grand ? ' grand' : ''}" title="Inscriptions fermées 2 jours avant la sortie"><span class="pr-verrou">🔒 ${r === 'oui' ? '✅' : r === 'non' ? '❌' : 'Fermé'}</span>${grand ? `<small class="muted">${MSG_VERROU}</small>` : ''}</div>`;
+  if (verrouille(id)) return `<div class="pres-rapide verrou${grand ? ' grand' : ''}" title="Inscriptions fermées 2 jours avant"><span class="pr-verrou">🔒 ${r === 'oui' ? '✅' : r === 'non' ? '❌' : 'Fermé'}</span>${grand ? `<small class="muted">${MSG_VERROU}</small>` : ''}</div>`;
   return `<div class="pres-rapide${grand ? ' grand' : ''}" role="group" aria-label="${enfant ? 'Présence de mon enfant' : 'Ma présence'}">${[['oui', '✅', enfant ? 'Il ou elle vient' : 'Je viens'], ['non', '❌', enfant ? 'Ne vient pas' : 'Je ne viens pas']].map(([k, ico, l]) => `<button class="pr pr-${k}${r === k ? ' on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${k}"${enfant ? ` data-enfant="${esc(enfant)}"` : ''} title="${l}" aria-label="${l}" aria-pressed="${r === k}">${ico}${grand ? ' ' + l : ''}</button>`).join('')}</div>`;
 }
 function listeResume(evts) {

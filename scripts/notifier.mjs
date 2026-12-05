@@ -62,7 +62,7 @@ export async function main() {
   const etatSnap = await refEtat.get();
   const init = !etatSnap.exists;
   const etat = etatSnap.exists ? etatSnap.data() : {};
-  const vus = { app: new Set(etat.app || []), reu: new Set(etat.reu || []), ext: new Set(etat.ext || []), mus: new Set(etat.mus || []), tac: new Set(etat.tac || []) };
+  const vus = { app: new Set(etat.app || []), reu: new Set(etat.reu || []), ext: new Set(etat.ext || []), mus: new Set(etat.mus || []), tac: new Set(etat.tac || []), rap: new Set(etat.rap || []) };
   const aEnvoyer = [];
   const futur = (d) => d && d >= maintenant;
 
@@ -77,6 +77,20 @@ export async function main() {
     const lien = `${APPLI}/#evenement/${d.id}`;
     if (!vus.app.has(d.id)) aEnvoyer.push({ cible: { genre: e.type === 'evenement' ? 'tous' : 'danse' }, titre: TITRES[e.type] || '📅 Nouveau rendez-vous', corps, lien, tag: d.id });
     if (e.besoinMusiciens) { garderMus.add(d.id); if (!vus.mus.has(d.id)) aEnvoyer.push({ cible: { genre: 'musiciens' }, titre: '🎵 On a besoin de musiciens', corps, lien, tag: 'm-' + d.id }); }
+  }
+  // Rappel 3 jours avant (demande de Rémi) : sorties et entraînements, aux danseurs (et parents) qui n'ont pas encore répondu.
+  // Envoyé entre 3 et 2 jours avant, puisque les réponses se ferment 2 jours avant le début.
+  const garderRap = new Set(), rappels = [];
+  for (const d of evs) {
+    const e = d.data(), debut = toD(e.debut);
+    if (!futur(debut) || !['sortie', 'entrainement'].includes(e.type)) continue;
+    const reste = debut - maintenant;
+    if (reste > 3 * 86400e3 || reste <= 2 * 86400e3) continue;
+    garderRap.add(d.id);
+    if (vus.rap.has(d.id)) continue;
+    const reps = new Set((await d.ref.collection('presences').get()).docs.filter((x) => ['oui', 'non'].includes(x.data().reponse)).map((x) => x.id));
+    const ferme = new Date(debut.getTime() - 2 * 86400e3);
+    rappels.push({ id: d.id, reps, titre: (e.type === 'sortie' ? '🚌' : '👟') + ' Vous venez ? Pensez à répondre', corps: [e.titre || 'Rendez-vous', quand(debut, e.journee), 'réponses fermées le ' + quand(ferme)].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${d.id}`, tag: 'rap-' + d.id });
   }
   // Convocations.
   const reus = (await db.collection('reunions').where('debut', '>=', Timestamp.fromDate(maintenant)).get()).docs;
@@ -120,7 +134,15 @@ export async function main() {
     }
   }
 
-  const stats = { nouveaux: aEnvoyer.length, envoyes: 0, perimes: 0, erreurs: 0, appareils: 0, premiereFois: init };
+  if (rappels.length) {
+    const users = (await db.collection('users').get()).docs.map((x) => ({ id: x.id, ...x.data() })).filter((u) => u.statut === 'actif');
+    for (const rp of rappels) for (const u of users) {
+      const danseur = a(u, ['echasses', 'sol']) && !rp.reps.has(u.id);
+      const enfants = a(u, ['parent']) && (u.enfants || []).some((en) => !rp.reps.has(u.id + '__' + en.id));
+      if (danseur || enfants) aEnvoyer.push({ cible: { genre: 'uid', uid: u.id }, titre: rp.titre, corps: rp.corps, lien: rp.lien, tag: rp.tag, rappel: true });
+    }
+  }
+  const stats = { nouveaux: aEnvoyer.length, rappels: aEnvoyer.filter((m) => m.rappel).length, envoyes: 0, perimes: 0, erreurs: 0, appareils: 0, premiereFois: init };
   // Première fois : on retient l'existant sans rien envoyer (pas de pluie de notifications).
   if (!init && aEnvoyer.length) {
     const users = (await db.collection('users').get()).docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -129,7 +151,7 @@ export async function main() {
     const parUid = new Map();
     jetons.forEach((j) => { if (!parUid.has(j.uid)) parUid.set(j.uid, []); parUid.get(j.uid).push(j); });
     const morts = new Set();
-    for (const m of aEnvoyer.slice(0, 40)) {
+    for (const m of [...aEnvoyer.filter((x) => !x.rappel).slice(0, 40), ...aEnvoyer.filter((x) => x.rappel).slice(0, 400)]) {
       for (const u of concernes(m.cible, users)) {
         for (const j of parUid.get(u.id) || []) {
           if (morts.has(j.jeton)) continue;
@@ -141,7 +163,7 @@ export async function main() {
       }
     }
   }
-  await refEtat.set({ app: [...garderApp], reu: [...garderReu], ext: [...garderExt], mus: [...garderMus], tac: [...garderTac], maj: Timestamp.now() });
+  await refEtat.set({ app: [...garderApp], reu: [...garderReu], ext: [...garderExt], mus: [...garderMus], tac: [...garderTac], rap: [...garderRap], maj: Timestamp.now() });
   console.log('Notifications', JSON.stringify(stats));
 }
 if (process.argv[1] && process.argv[1].endsWith('notifier.mjs')) main().catch((e) => { console.log('Notifications : échec', e && e.code ? e.code : ''); process.exit(1); });

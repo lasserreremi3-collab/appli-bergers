@@ -82,7 +82,7 @@ test('événements : le bureau crée, les membres lisent et répondent pour eux 
   await assertFails(setDoc(doc(as('danseur'), 'evenements', 'e1', 'presences', 'membre'), { reponse: 'oui' }));
   // Sortie dans moins de 2 jours : réponses bloquées (sauf présidence) ; entraînement : pas bloqué.
   await assertFails(setDoc(doc(as('danseur'), 'evenements', 'eProche', 'presences', 'danseur'), { reponse: 'non', categorie: 'echasses' }));
-  await assertSucceeds(setDoc(doc(as('danseur'), 'evenements', 'eEnt', 'presences', 'danseur'), { reponse: 'non', categorie: 'echasses' }));
+  await assertFails(setDoc(doc(as('danseur'), 'evenements', 'eEnt', 'presences', 'danseur'), { reponse: 'non', categorie: 'echasses' }));
   await assertSucceeds(setDoc(doc(as('membre'), 'evenements', 'e1', 'benevoles', 'membre'), { taches: [0] }));
   await assertFails(setDoc(doc(as('attente'), 'evenements', 'e1', 'benevoles', 'attente'), { taches: [0] }));
   await assertSucceeds(deleteDoc(doc(as('presidente'), 'evenements', 'e1')));
