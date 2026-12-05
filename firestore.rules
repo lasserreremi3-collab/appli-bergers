@@ -85,7 +85,10 @@ service cloud.firestore {
 
       match /presences/{uid} {
         allow read: if isActive();
-        allow write: if isActive() && pourMoi(uid);
+        // Sorties : plus de réponse ni de changement dans les 2 jours avant le début (demande de Rémi), sauf présidence.
+        allow write: if isActive() && pourMoi(uid)
+          && (isPresidence() || get(/databases/$(database)/documents/evenements/$(eventId)).data.type != 'sortie'
+              || get(/databases/$(database)/documents/evenements/$(eventId)).data.debut > request.time + duration.value(2, 'd'));
       }
       match /benevoles/{uid} {
         allow read: if isActive();

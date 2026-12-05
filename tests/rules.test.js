@@ -1,5 +1,6 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { Timestamp } from 'firebase/firestore';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, addDoc, getDocs, query, where } from 'firebase/firestore';
 
@@ -30,7 +31,9 @@ beforeEach(async () => {
     await setDoc(doc(db, 'evenements', 'e9'), { type: 'evenement', titre: 'Fête', debut: 3 });
     await setDoc(doc(db, 'config', 'drive'), { parts: 1 });
     await u('attente', [], 'en_attente');
-    await setDoc(doc(db, 'evenements', 'e1'), { type: 'sortie', titre: 'Marché', debut: 1 });
+    await setDoc(doc(db, 'evenements', 'e1'), { type: 'sortie', titre: 'Marché', debut: Timestamp.fromMillis(Date.now() + 10 * 86400e3) });
+    await setDoc(doc(db, 'evenements', 'eProche'), { type: 'sortie', titre: 'Carnaval', debut: Timestamp.fromMillis(Date.now() + 86400e3) });
+    await setDoc(doc(db, 'evenements', 'eEnt'), { type: 'entrainement', titre: 'Entraînement', debut: Timestamp.fromMillis(Date.now() + 86400e3) });
     await setDoc(doc(db, 'documents', 'd1'), { titre: 'Budget', url: 'https://x', pole: 'tresorerie' });
     await setDoc(doc(db, 'reunions', 'r1'), { titre: 'Bureau', debut: 1, convoques: ['bureau'] });
   });
@@ -77,6 +80,9 @@ test('événements : le bureau crée, les membres lisent et répondent pour eux 
   await assertSucceeds(getDoc(doc(as('membre'), 'evenements', 'e9')));
   await assertSucceeds(setDoc(doc(as('danseur'), 'evenements', 'e1', 'presences', 'danseur'), { reponse: 'oui', categorie: 'echasses' }));
   await assertFails(setDoc(doc(as('danseur'), 'evenements', 'e1', 'presences', 'membre'), { reponse: 'oui' }));
+  // Sortie dans moins de 2 jours : réponses bloquées (sauf présidence) ; entraînement : pas bloqué.
+  await assertFails(setDoc(doc(as('danseur'), 'evenements', 'eProche', 'presences', 'danseur'), { reponse: 'non', categorie: 'echasses' }));
+  await assertSucceeds(setDoc(doc(as('danseur'), 'evenements', 'eEnt', 'presences', 'danseur'), { reponse: 'non', categorie: 'echasses' }));
   await assertSucceeds(setDoc(doc(as('membre'), 'evenements', 'e1', 'benevoles', 'membre'), { taches: [0] }));
   await assertFails(setDoc(doc(as('attente'), 'evenements', 'e1', 'benevoles', 'attente'), { taches: [0] }));
   await assertSucceeds(deleteDoc(doc(as('presidente'), 'evenements', 'e1')));
@@ -226,7 +232,7 @@ test('autres agendas : présence et mémo', async () => {
 test('musiciens : ils voient et répondent seulement aux rendez-vous où l’on a besoin de musiciens', async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await setDoc(doc(db, 'evenements', 'm1'), { type: 'sortie', titre: 'Fête', debut: 5, besoinMusiciens: true });
+    await setDoc(doc(db, 'evenements', 'm1'), { type: 'sortie', titre: 'Fête', debut: Timestamp.fromMillis(Date.now() + 10 * 86400e3), besoinMusiciens: true });
     await setDoc(doc(db, 'evenements', 'm2'), { type: 'entrainement', titre: 'Entr', debut: 6 });
     await setDoc(doc(db, 'agendasEvts', 'kb'), { nom: 'Bureau', roles: ['bureau'], evts: [] });
   });

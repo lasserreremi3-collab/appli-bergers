@@ -1291,3 +1291,6 @@ button.vet-paye { cursor: pointer; }
 .rib-ligne { display: grid; grid-template-columns: 110px 1fr auto; align-items: center; gap: 8px; }
 .rib-ligne code { font-size: .95rem; font-weight: 700; overflow-wrap: anywhere; background: #f3f8fd; padding: 6px 8px; border-radius: 8px; }
 @media (max-width: 420px) { .rib-ligne { grid-template-columns: 1fr auto; } .rib-ligne .muted { grid-column: 1 / -1; font-size: .8rem; } }
+.pres-rapide.verrou { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pres-rapide.grand.verrou { display: flex; flex-direction: column; align-items: flex-start; }
+.pr-verrou { display: inline-flex; align-items: center; gap: 4px; height: 40px; padding: 0 10px; border-radius: 12px; background: #f1f4f8; border: 2px dashed #c9d3df; font-weight: 800; color: #5b6878; white-space: nowrap; }

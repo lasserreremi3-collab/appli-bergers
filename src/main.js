@@ -97,7 +97,7 @@ async function remplirEnfants() {
     const reps = await Promise.all(l.map((en) => getDoc(presDoc(id, cleEnfant(en))).then((x) => (x.exists() ? x.data() : null)).catch(() => null)));
     // Répondre pour toute la famille en un clic (demande de Rémi) : le parent (s'il est concerné) et tous ses enfants.
     const moi = z.dataset.moi === '1', nb = l.length + (moi ? 1 : 0);
-    const tous = nb > 1 ? `<div class="famille-ligne"><span class="grow"><b>👨‍👩‍👧 ${moi ? 'Moi et mes enfants' : 'Tous mes enfants'}</b></span><div class="pres-rapide" role="group" aria-label="Répondre pour tout le monde"><button class="pr pr-oui" data-action="repondre-famille" data-id="${esc(id)}" data-rep="oui" data-moi="${moi ? 1 : 0}">✅ On vient tous</button><button class="pr pr-non" data-action="repondre-famille" data-id="${esc(id)}" data-rep="non" data-moi="${moi ? 1 : 0}">❌ Aucun</button></div></div>` : '';
+    const tous = verrouille(id) ? `<p class="vet-info">${MSG_VERROU}</p>` : nb > 1 ? `<div class="famille-ligne"><span class="grow"><b>👨‍👩‍👧 ${moi ? 'Moi et mes enfants' : 'Tous mes enfants'}</b></span><div class="pres-rapide" role="group" aria-label="Répondre pour tout le monde"><button class="pr pr-oui" data-action="repondre-famille" data-id="${esc(id)}" data-rep="oui" data-moi="${moi ? 1 : 0}">✅ On vient tous</button><button class="pr pr-non" data-action="repondre-famille" data-id="${esc(id)}" data-rep="non" data-moi="${moi ? 1 : 0}">❌ Aucun</button></div></div>` : '';
     z.innerHTML = `<div class="enfants-titre">👨‍👧 Mes enfants</div>${tous}${l.map((en, i) => `<div class="enfant-ligne"><span class="grow">${en.categorie === 'echasses' ? '🦩' : '💃'} ${esc(en.prenom)}</span>${boutonsPresence(id, reps[i], false, en.id)}</div>`).join('')}`;
   }
 }
@@ -172,9 +172,22 @@ function resumeEvt(e) {
   </div>`;
 }
 const memeJourR = (a, b) => a.toDateString() === b.toDateString();
+// Sorties : réponses bloquées 2 jours avant (demande de Rémi), pour que le moniteur fasse son planning. La présidence peut encore corriger.
+const VERROU_MS = 2 * 86400e3;
+const evtCache = {};
+const evtDe = (id) => evtCache[id] || (resumes.evts || {})[id] || extParId(id) || null;
+const estSortie = (e) => !!e && (e.type === 'sortie' || genreExt(e) === 'sortie');
+function verrouille(idOuE) {
+  const e = typeof idOuE === 'string' ? evtDe(idOuE) : idOuE;
+  if (!estSortie(e) || isPresidence()) return false;
+  const d = toDate(e.debut);
+  return !!d && Date.now() >= d.getTime() - VERROU_MS;
+}
+const MSG_VERROU = '🔒 Inscriptions fermées 2 jours avant la sortie : le moniteur prépare le planning. Un empêchement ? Prévenez la présidence.';
 // Boutons « je viens / je ne viens pas » (plus de « peut-être », demande de Rémi), utilisables partout (accueil, résumé, fiche).
 function boutonsPresence(id, mine, grand, enfant) {
   const r = mine && mine.reponse;
+  if (verrouille(id)) return `<div class="pres-rapide verrou${grand ? ' grand' : ''}" title="Inscriptions fermées 2 jours avant la sortie"><span class="pr-verrou">🔒 ${r === 'oui' ? '✅' : r === 'non' ? '❌' : 'Fermé'}</span>${grand ? `<small class="muted">${MSG_VERROU}</small>` : ''}</div>`;
   return `<div class="pres-rapide${grand ? ' grand' : ''}" role="group" aria-label="${enfant ? 'Présence de mon enfant' : 'Ma présence'}">${[['oui', '✅', enfant ? 'Il ou elle vient' : 'Je viens'], ['non', '❌', enfant ? 'Ne vient pas' : 'Je ne viens pas']].map(([k, ico, l]) => `<button class="pr pr-${k}${r === k ? ' on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${k}"${enfant ? ` data-enfant="${esc(enfant)}"` : ''} title="${l}" aria-label="${l}" aria-pressed="${r === k}">${ico}${grand ? ' ' + l : ''}</button>`).join('')}</div>`;
 }
 function listeResume(evts) {
@@ -768,7 +781,7 @@ async function screenAgenda() {
 async function screenEvenement(id) {
   const snap = await getDoc(doc(db, 'evenements', id));
   if (!snap.exists()) { layout('Introuvable', '<p>Cet événement n’existe plus.</p>', { back: true }); return; }
-  const e = { id, ...snap.data() };
+  const e = { id, ...snap.data() }; evtCache[id] = e;
   const [pres, benev] = await Promise.all([loadSub(`evenements/${id}/presences`), loadSub(`evenements/${id}/benevoles`)]);
   const d = toDate(e.debut);
   const fin = toDate(e.fin);
@@ -801,8 +814,8 @@ async function screenEvenement(id) {
       ${isEntraineur() && e.type !== 'evenement' ? `<a class="btn petit" href="#memo/${esc(id)}">🎯 Mémo du moniteur</a>` : ''}
     </div>
     ${peutRepondre(e) ? `<div class="card"><strong class="card-titre">🙋 Ma présence</strong><div class="grid2">
-        ${[['oui', '✅ Présent'], ['non', '❌ Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}">${l}</button>`).join('')}
-      </div>${!avecDanseurs && (isBureau() || isEntraineur()) ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
+        ${[['oui', '✅ Présent'], ['non', '❌ Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}"${verrouille(e) ? ' disabled' : ''}>${l}</button>`).join('')}
+      </div>${verrouille(e) ? `<p class="vet-info">${MSG_VERROU}</p>` : estSortie(e) && toDate(e.debut) > new Date() ? `<p class="muted" style="margin:6px 0 0">⏳ Vous pouvez répondre ou changer d’avis jusqu’au ${esc(new Date(toDate(e.debut).getTime() - VERROU_MS).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))}.</p>` : ''}${!avecDanseurs && (isBureau() || isEntraineur()) ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
         <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}</div>` : ''}
     ${mesEnfants().length ? `<div class="card">${zoneEnfants(e)}</div>` : ''}
     ${memo && ((memo.danses || []).length || memo.note) ? `<div class="card memo-vue"><strong class="card-titre">🎯 Programme du moniteur</strong>${memo.note ? `<p style="margin:0;white-space:pre-line">${esc(memo.note)}</p>` : ''}
@@ -3670,6 +3683,7 @@ const actions = {
   },
   'enfant-suppr': (el) => { const p = state.profil || {}, en = (p.enfants || []).find((x) => x.id === el.dataset.id); if (en && confirm(`Retirer ${en.prenom} de vos enfants ?`)) safe(async () => { await updateDoc(doc(db, 'users', state.user.uid), { enfants: (p.enfants || []).filter((x) => x.id !== en.id) }); await loadProfil(); render(); }); },
   repondre: (el) => safe(async () => {
+    if (verrouille(el.dataset.id)) { toast(MSG_VERROU); return; }
     if (el.dataset.rep === 'oui') confettis(el);
     fermerFenetre();
     const en = el.dataset.enfant && mesEnfants().find((x) => x.id === el.dataset.enfant);
@@ -3687,6 +3701,7 @@ const actions = {
     render();
   }),
   'repondre-famille': (el) => safe(async () => {
+    if (verrouille(el.dataset.id)) { toast(MSG_VERROU); return; }
     const id = el.dataset.id, oui = el.dataset.rep === 'oui', l = mesEnfants();
     if (oui) confettis(el);
     fermerFenetre();
