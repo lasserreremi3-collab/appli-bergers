@@ -3210,7 +3210,7 @@ async function envoyerSuivi() {
   try { await setDoc(doc(db, 'usage', `${data.jour}__${state.user.uid}`), data, { merge: true }); } catch (e) { console.warn('suivi', e.code || e); }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') envoyerSuivi(); });
-// Rouvrir l'appli après une mise en veille (demande de Rémi) : elle repart à neuf (dernière version, données fraîches), sur la même page.
+// Rouvrir l'appli après une mise en veille (demande de Rémi) : elle repart à neuf (dernière version, données fraîches), sur l'accueil.
 // Pas pour un aller-retour de moins d'une minute (ex. copier l'IBAN dans l'appli de la banque), ni avec une fenêtre ou un formulaire ouvert.
 let cacheeDepuis = 0;
 document.addEventListener('visibilitychange', () => {
@@ -3218,9 +3218,9 @@ document.addEventListener('visibilitychange', () => {
   const longtemps = cacheeDepuis && Date.now() - cacheeDepuis > 60e3; cacheeDepuis = 0;
   if (!longtemps || document.querySelector('.fenetre-fond')) return;
   const saisie = [...document.querySelectorAll('input:not([type=hidden]):not([type=search]), textarea')].some((x) => x.value !== x.defaultValue);
-  if (!saisie) location.reload();
+  if (!saisie) { history.replaceState(null, '', location.pathname + location.search + '#accueil'); location.reload(); }
 });
-window.addEventListener('pageshow', (ev) => { if (ev.persisted) location.reload(); });
+window.addEventListener('pageshow', (ev) => { if (ev.persisted) { history.replaceState(null, '', location.pathname + location.search + '#accueil'); location.reload(); } });
 window.addEventListener('hashchange', () => { const r = (location.hash || '#accueil').slice(1).split('/')[0] || 'accueil'; if (PAGES_NOM[r]) compter('pages', r); });
 document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-action],[data-adh-cotis],[data-cotis]');
