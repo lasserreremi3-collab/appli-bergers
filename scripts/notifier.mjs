@@ -38,6 +38,11 @@ export function concernes(cible, users) {
   }
   return [];
 }
+// Type d'un agenda relié (comme dans l'appli) : choisi par la présidence, sinon deviné d'après son nom.
+const genreNom = (n) => (/entra[iî]n/i.test(n || '') ? 'entrainement' : /sortie/i.test(n || '') ? 'sortie' : /[ée]v[èéeê]n/i.test(n || '') ? 'evenement' : '');
+export const genreAgenda = (nom, choix) => (choix === 'autre' ? '' : choix || genreNom(nom) || '');
+// Qui voit un agenda relié (comme dans l'appli).
+const voitAgendaU = (u, roles) => a(u, BUREAU) || roles.some((r) => r === 'tous' || r === 'membre') || (a(u, ['parent']) && roles.some((r) => r === 'echasses' || r === 'sol')) || roles.some((r) => (r === 'bureau' ? a(u, BUREAU) : a(u, [r])));
 const quand = (d, journee) => {
   const j = d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/Paris' });
   return journee ? j : j + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(':', 'h');
@@ -90,7 +95,26 @@ export async function main() {
     if (vus.rap.has(d.id)) continue;
     const reps = new Set((await d.ref.collection('presences').get()).docs.filter((x) => ['oui', 'non'].includes(x.data().reponse)).map((x) => x.id));
     const ferme = new Date(debut.getTime() - 2 * 86400e3);
-    rappels.push({ id: d.id, reps, titre: (e.type === 'sortie' ? '🚌' : '👟') + ' Vous venez ? Pensez à répondre', corps: [e.titre || 'Rendez-vous', quand(debut, e.journee), 'réponses fermées le ' + quand(ferme)].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${d.id}`, tag: 'rap-' + d.id });
+    rappels.push({ id: d.id, reps, pour: () => true, titre: (e.type === 'sortie' ? '🚌' : '👟') + ' Vous venez ? Pensez à répondre', corps: [e.titre || 'Rendez-vous', quand(debut, e.journee), 'réponses fermées le ' + quand(ferme)].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${d.id}`, tag: 'rap-' + d.id });
+  }
+  // Mêmes rappels pour les sorties et entraînements des autres agendas Google reliés (demande de Rémi : « de tous les agendas »).
+  const liste = Object.fromEntries((((await db.doc('config/agendasListe').get()).data() || {}).liste || []).map((x) => [x.key, x]));
+  for (const c of (await db.collection('agendasEvts').get()).docs) {
+    const ag = c.data(), info = liste[c.id] || {}, genre = genreAgenda(ag.nom || info.nom, info.genre);
+    if (!['sortie', 'entrainement'].includes(genre)) continue;
+    const roles = ag.roles || [];
+    for (const x of ag.evts || []) {
+      const debut = x.j ? new Date(x.d + 'T00:00:00+01:00') : new Date(x.d);
+      if (!futur(debut)) continue;
+      const reste = debut - maintenant;
+      if (reste > 3 * 86400e3 || reste <= 2 * 86400e3) continue;
+      const id = c.id + '__' + x.i;
+      garderRap.add('x-' + id);
+      if (vus.rap.has('x-' + id)) continue;
+      const reps = new Set((await db.collection('agendasPres').doc(id).collection('reponses').get()).docs.filter((y) => ['oui', 'non'].includes(y.data().reponse)).map((y) => y.id));
+      const ferme = new Date(debut.getTime() - 2 * 86400e3);
+      rappels.push({ id, reps, pour: (u) => voitAgendaU(u, roles), titre: (genre === 'sortie' ? '🚌' : '👟') + ' Vous venez ? Pensez à répondre', corps: [x.t || 'Rendez-vous', quand(debut, x.j), 'réponses fermées le ' + quand(ferme, x.j)].filter(Boolean).join(' · '), lien: `${APPLI}/#agenda`, tag: 'rap-x-' + id });
+    }
   }
   // Convocations.
   const reus = (await db.collection('reunions').where('debut', '>=', Timestamp.fromDate(maintenant)).get()).docs;
@@ -137,6 +161,7 @@ export async function main() {
   if (rappels.length) {
     const users = (await db.collection('users').get()).docs.map((x) => ({ id: x.id, ...x.data() })).filter((u) => u.statut === 'actif');
     for (const rp of rappels) for (const u of users) {
+      if (!rp.pour(u)) continue;
       const danseur = a(u, ['echasses', 'sol']) && !rp.reps.has(u.id);
       const enfants = a(u, ['parent']) && (u.enfants || []).some((en) => !rp.reps.has(u.id + '__' + en.id));
       if (danseur || enfants) aEnvoyer.push({ cible: { genre: 'uid', uid: u.id }, titre: rp.titre, corps: rp.corps, lien: rp.lien, tag: rp.tag, rappel: true });

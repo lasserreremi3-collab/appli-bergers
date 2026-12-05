@@ -23,7 +23,12 @@ test('rappel 3 jours avant : seulement ceux qui n’ont pas répondu, une seule 
   await db.doc('users/m').set({ statut: 'actif', roles: ['membre'] });
   for (const u of ['a', 'b', 'p', 'm']) await db.doc('notifJetons/j' + u).set({ uid: u, jeton: 'tok-' + u });
   await db.doc('notifsEtat/main').set({ app: ['r1', 'r2'], reu: [], ext: [], mus: [], tac: [] });
+  const jj = new Date(Date.now() + 60 * 3600e3).toISOString();
+  await db.doc('config/agendasListe').set({ liste: [{ key: 'ag1', nom: 'Sorties échasses', genre: '' }] });
+  await db.doc('agendasEvts/ag1').set({ nom: 'Sorties échasses', roles: ['echasses'], evts: [{ i: 'g1', d: jj, t: 'Carnaval' }] });
+  await db.doc('agendasPres/ag1__g1/reponses/x').set({ reponse: 'oui' });
   await N.main();
+  assert.deepEqual(recus.filter((m) => m.webpush.data.tag === 'rap-x-ag1__g1').map((m) => m.token).sort(), ['tok-b', 'tok-p']);
   const r = recus.filter((m) => m.webpush.data.tag === 'rap-r1').map((m) => m.token).sort();
   assert.deepEqual(r, ['tok-b', 'tok-p']);
   assert.equal(recus.filter((m) => m.webpush.data.tag === 'rap-r2').length, 0);
