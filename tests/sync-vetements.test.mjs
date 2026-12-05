@@ -1,5 +1,5 @@
 // Test des commandes de vêtements avec un faux Google Sheets et l'émulateur Firestore.
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 
@@ -16,6 +16,7 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out));
 });
 await new Promise((r) => server.listen(0, r));
+after(() => server.close());
 process.env.SHEETS_API_BASE = `http://127.0.0.1:${server.address().port}`; process.env.SHEETS_FAKE_TOKEN = 't';
 process.env.FIREBASE_PROJECT = 'demo-bergers'; process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
 const V = await import('../scripts/sync-vetements.mjs');
@@ -39,11 +40,12 @@ test('commande d’un membre, colonnes ajoutées, statut suivi', async () => {
   const db = getFirestore();
   for (const d of (await db.collection('vetementsOps').get()).docs) await d.ref.delete();
   await db.collection('vetements').doc('fichier').delete();
+  await db.collection('vetements').doc('conf').delete();
   assert.deepEqual(await V.synchroniserVetements(), { relie: false });
   await db.collection('vetements').doc('conf').set({ lien: 'https://docs.google.com/spreadsheets/d/AAAAAAAAAAAAAAAAAAAAAAAA/edit' });
   let r = await V.synchroniserVetements();
-  assert.equal(r.colonnesAjoutees, 4); assert.equal(r.lignes, 1);
-  assert.deepEqual(feuille[0], ['Nom', 'Prénom', 'Vêtement', 'Taille', 'Quantité', 'Date', 'Commandé par', 'Statut', 'Réf appli']);
+  assert.equal(r.colonnesAjoutees, 5); assert.equal(r.lignes, 1);
+  assert.deepEqual(feuille[0], ['Nom', 'Prénom', 'Vêtement', 'Taille', 'Quantité', 'Date', 'Commandé par', 'Statut', 'Réf appli', 'Payé']);
   const cat = (await db.collection('vetements').doc('catalogue').get()).data();
   assert.deepEqual(cat.articles, ['T-shirt', 'Sweat', 'Polo']); assert.equal(cat.statuts[0], 'Demandée');
   const op = await db.collection('vetementsOps').add({ kind: 'commande', article: 'Polo', taille: 'L', qte: 2, nom: 'Martin', prenom: '=Paul', by: 'u1', byName: 'Paul Martin', at: '1', status: 'pending' });
@@ -59,5 +61,4 @@ test('commande d’un membre, colonnes ajoutées, statut suivi', async () => {
   await db.collection('vetementsOps').add({ kind: 'set', row: 3, expect: JSON.parse(f.lignes)[1].slice(1).join('|'), cells: { 7: 'Livrée' }, at: '2', status: 'pending' });
   await V.synchroniserVetements();
   assert.equal(feuille[2][7], 'Livrée'); assert.equal((await op.get()).data().suivi, 'Livrée');
-  server.close();
 });

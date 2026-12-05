@@ -54,6 +54,7 @@ const TESTS = {
   date: /^date/i,
   membre: /command[ée]e? par|demand[ée]e? par|demandeur|^membre|^adh[ée]rent|^qui\b/i,
   ref: /r[ée]f/i,
+  paye: /^(pay[ée]|r[ée]gl[ée])|encaiss/i,
   prix: /prix|montant|total|tarif|[àa] payer/i,
   prenom: /pr[ée]nom/i,
   nom: /^nom\b/i
@@ -73,6 +74,7 @@ export function manquantes(c, avecPrix = false) {
   return avecPrix && c.prix < 0 ? [...l, 'prix'] : l;
 }
 export const PRIX_TITRE = 'Prix à payer';
+export const PAYE_TITRE = 'Payé';
 // « 25 € », « 12,50 » → 25, 12.5
 export const nombre = (v) => { const m = String(v ?? '').replace(/\s/g, '').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
 export const euros = (n) => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',') + ' €';
@@ -107,6 +109,46 @@ async function listes(o, hdr) {
   }
   return opt;
 }
+// Format « grille » (fichier de Rémi) : une ligne par membre (Prénom, Nom, Taille 2026…) et une colonne par vêtement,
+// avec le prix dans le titre (« TEE SHIRT NOIR 15€ »). Une commande remplit la case du vêtement sur la ligne du membre.
+const RE_PRIX = /(\d+(?:[.,]\d+)?)\s*€/;
+export function articlesGrille(ent) {
+  return ent.map((e, i) => { const m = t(e).match(RE_PRIX); return m ? { i, titre: t(e), nom: t(e).replace(RE_PRIX, '').replace(/\s+/g, ' ').trim(), prix: Number(m[1].replace(',', '.')) } : null; }).filter(Boolean);
+}
+export const estGrille = (ent) => articlesGrille(ent).length >= 2;
+// Colonne de taille la plus récente (« Taille 2026 » plutôt que « Taille 2025 »).
+export function colTaille(ent) {
+  const l = ent.map((e, i) => [t(e), i]).filter(([e]) => /taille/i.test(e) && !RE_PRIX.test(e));
+  if (!l.length) return -1;
+  return l.sort((a, b) => (Number((b[0].match(/\d{4}/) || [0])[0]) - Number((a[0].match(/\d{4}/) || [0])[0])))[0][1];
+}
+const normNom = (x) => t(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ');
+const estNum = (v) => /^\d+([.,]\d+)?$/.test(t(v));
+// Total d'une ligne : chaque case de vêtement remplie compte (quantité si c'est un nombre, sinon 1) × le prix du titre.
+export function totalLigne(r, arts) { return arts.reduce((n, a) => { const v = t((r || [])[a.i]); return v ? n + a.prix * (estNum(v) ? Number(v.replace(',', '.')) : 1) : n; }, 0); }
+const AJOUTEES = ['Date', 'Commandé par', 'Vêtement', 'Quantité', 'Nom sur le vêtement', 'Réf appli', 'Taille'];
+async function appliquerGrille(op, ctx, rows, hdr, ent, opt) {
+  const arts = articlesGrille(ent), a = arts.find((x) => x.titre === t(op.article) || normNom(x.nom) === normNom(op.article));
+  if (!a) throw new Error('vêtement introuvable dans le fichier');
+  const c = colonnesVet(ent), ct = colTaille(ent);
+  const qui = normNom([op.prenom, op.nom].join(' '));
+  let n = 0;
+  rows.forEach((r, i) => { if (!n && i > hdr && c.prenom >= 0 && c.nom >= 0 && normNom([r[c.prenom], r[c.nom]].join(' ')) === qui) n = i + 1; });
+  const r = n ? [...rows[n - 1]] : [];
+  if (!n) { n = hdr + 2; rows.forEach((x, i) => { if (i > hdr && !vide(x)) n = i + 2; }); if (c.prenom >= 0) r[c.prenom] = t(op.prenom); if (c.nom >= 0) r[c.nom] = t(op.nom); }
+  const qte = Math.max(1, Math.min(99, Number(op.qte) || 1)), o = opt[a.i] || [];
+  const optNum = o.length && o.every(estNum);
+  // Case du vêtement : la taille si la liste déroulante propose des tailles, sinon la quantité.
+  if (o.length && !optNum && o.includes(t(op.taille))) r[a.i] = t(op.taille);
+  else { const avant = estNum(r[a.i]) ? Number(t(r[a.i]).replace(',', '.')) : 0; r[a.i] = String(avant + qte); if (ct >= 0 && t(op.taille)) r[ct] = t(op.taille); }
+  if (c.statut >= 0 && !t(r[c.statut])) r[c.statut] = STATUTS[0];
+  if (c.paye >= 0 && !t(r[c.paye])) r[c.paye] = 'Non';
+  if (c.prix >= 0) r[c.prix] = euros(totalLigne(r, arts));
+  const data = [];
+  for (let i = 0; i < Math.max(r.length, ent.length); i++) if (t(r[i]) !== t((rows[n - 1] || [])[i])) data.push({ range: `'${ctx.onglet}'!${colonne(i)}${n}`, values: [[texte(r[i])]] });
+  if (data.length) await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data } });
+  return n;
+}
 // Ligne du fichier pour une commande faite dans l'appli.
 export function ligneCommande(op, c, n0) {
   const v = Array(Math.max(n0, 1)).fill('');
@@ -118,6 +160,7 @@ export function ligneCommande(op, c, n0) {
   else { mettre('prenom', op.prenom); mettre('nom', op.nom); }
   mettre('statut', op.statutDepart || STATUTS[0]);
   mettre('ref', op.ref);
+  mettre('paye', 'Non');
   if (op.prixTotal != null) mettre('prix', euros(op.prixTotal));
   while (v.length && v[v.length - 1] === '') v.pop();
   return v;
@@ -131,6 +174,7 @@ async function appliquer(op, ctx) {
     if (cleVet(rows[n - 1]) !== t(op.expect)) throw new Error('la ligne a changé dans le fichier, rien n’a été modifié');
     return n;
   };
+  if (op.kind === 'commande' && estGrille(ent)) return appliquerGrille(op, ctx, rows, hdr, ent, await listes(onglet, hdr));
   if (op.kind === 'commande') {
     if (!t(op.article)) throw new Error('vêtement manquant');
     const pu = ctx.prix && ctx.prix[t(op.article)];
@@ -171,10 +215,21 @@ export async function synchroniserVetements() {
   let rows = await lireTout(ctx.onglet);
   let hdr = vide(rows[0]) && rows.every(vide) ? 0 : ligneEntete(rows);
   let ent = (rows[hdr] || []).map(t);
-  const aAjouter = manquantes(colonnesVet(ent), avecPrix);
+  const grille = estGrille(ent);
+  if (grille) {
+    // Colonnes ajoutées par erreur avant que l'appli connaisse ce format : retirées si elles sont restées vides.
+    const aRetirer = ent.map((e, i) => [e, i]).filter(([e, i]) => AJOUTEES.includes(e) && rows.slice(hdr + 1).every((r) => !t((r || [])[i]))).map(([, i]) => i).sort((x, y) => y - x);
+    if (aRetirer.length) {
+      await api(':batchUpdate', { method: 'POST', body: { requests: aRetirer.map((i) => ({ deleteDimension: { range: { sheetId: ctx.sheetId, dimension: 'COLUMNS', startIndex: i, endIndex: i + 1 } } })) } });
+      rows = await lireTout(ctx.onglet); ent = (rows[hdr] || []).map(t);
+    }
+  }
+  const cv = colonnesVet(ent);
+  // « Payé » (Oui / Non) : la trésorerie note si la commande est réglée avant de commander chez le fournisseur.
+  const aAjouter = grille ? ['statut', 'prix', 'paye'].filter((k) => cv[k] < 0) : [...manquantes(cv, avecPrix), ...(cv.paye < 0 ? ['paye'] : [])];
   if (aAjouter.length) {
     let fin = ent.length; while (fin > 0 && !ent[fin - 1]) fin--;
-    const titres = aAjouter.map((k) => (k === 'prix' ? PRIX_TITRE : NOUVELLES[k]));
+    const titres = aAjouter.map((k) => (k === 'prix' ? PRIX_TITRE : k === 'paye' ? PAYE_TITRE : NOUVELLES[k]));
     await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data: [{ range: `'${ctx.onglet}'!${colonne(fin)}${hdr + 1}:${colonne(fin + titres.length - 1)}${hdr + 1}`, values: [titres] }] } });
   }
 
@@ -192,6 +247,14 @@ export async function synchroniserVetements() {
     } catch (e) { await d.ref.update({ status: 'erreur', error: String(e.message || e).slice(0, 300), faitLe: Timestamp.now() }); }
   }
 
+  // 2 bis. Grille : « Prix à payer » recalculé sur chaque ligne (aussi celles remplies à la main dans le fichier).
+  if (grille) {
+    rows = await lireTout(ctx.onglet); ent = (rows[hdr] || []).map(t);
+    const ag = articlesGrille(ent), cp = colonnesVet(ent).prix, maj = [];
+    if (cp >= 0) rows.forEach((r, i) => { if (i <= hdr) return; const n = totalLigne(r, ag), v = n ? euros(n) : ''; if (t((r || [])[cp]) !== v && (n || t((r || [])[cp]))) maj.push({ range: `'${ctx.onglet}'!${colonne(cp)}${i + 1}`, values: [[v]] }); });
+    if (maj.length) await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data: maj } });
+  }
+
   // 3. Copies pour l'appli.
   rows = await lireTout(ctx.onglet); hdr = ligneEntete(rows); ent = (rows[hdr] || []).map(t);
   const c = colonnesVet(ent), opt = await listes(ctx.onglet, hdr);
@@ -204,8 +267,20 @@ export async function synchroniserVetements() {
     listeArticles: !!(c.article >= 0 && opt[c.article]),
     prix: ctx.prix
   };
+  const arts = articlesGrille(ent);
+  if (arts.length >= 2) {
+    const ct = colTaille(ent);
+    catalogue.mode = 'grille';
+    catalogue.articles = arts.map((a) => a.titre);
+    catalogue.noms = Object.fromEntries(arts.map((a) => [a.titre, a.nom]));
+    catalogue.prix = Object.fromEntries(arts.map((a) => [a.titre, a.prix]));
+    catalogue.listeArticles = true;
+    // Tailles : liste déroulante de « Taille 2026 », sinon celle d'un vêtement si elle propose des tailles.
+    const tailleOpt = (ct >= 0 && opt[ct]) || arts.map((a) => opt[a.i]).find((o) => o && o.length && !o.every((v) => /^\d+$/.test(v)));
+    if (tailleOpt) catalogue.tailles = tailleOpt;
+  }
   // Les vêtements de la grille des prix complètent la liste.
-  if (avecPrix && !catalogue.listeArticles) catalogue.articles = [...new Set([...Object.keys(ctx.prix), ...catalogue.articles])];
+  if (avecPrix && !catalogue.listeArticles && catalogue.mode !== 'grille') catalogue.articles = [...new Set([...Object.keys(ctx.prix), ...catalogue.articles])];
   const data = { entetes: JSON.stringify(ent), lignes: JSON.stringify(lignes), options: JSON.stringify(opt), cols: c, catalogue, onglet: ctx.onglet, titre: t(meta.properties && meta.properties.title) };
   const empreinte = createHash('sha1').update(JSON.stringify(data)).digest('hex');
   const ref = db.collection('vetements').doc('fichier'), avant = await ref.get();
@@ -214,11 +289,12 @@ export async function synchroniserVetements() {
     await ref.set({ ...data, empreinte, at: new Date().toISOString(), majLe: Timestamp.now(), error: null });
     await db.collection('vetements').doc('catalogue').set({ ...catalogue, pret: true, at: new Date().toISOString() });
     // Statut de chaque commande de l'appli recopié dans la demande du membre (« Mes commandes »), retrouvée par la Réf appli.
-    if (c.ref >= 0) {
+    if (c.ref >= 0 || arts.length >= 2) {
       const parRef = new Map(lignes.map((l) => [t(l[c.ref + 1]), l]).filter(([k]) => k));
+      const parRow = new Map(lignes.map((l) => [l[0], l]));
       const mes = (await db.collection('vetementsOps').where('kind', '==', 'commande').where('status', '==', 'ok').get()).docs;
       for (const d of mes) {
-        const l = parRef.get(d.id), suivi = l ? (c.statut >= 0 ? t(l[c.statut + 1]) || '—' : '—') : 'retirée';
+        const l = arts.length >= 2 ? parRow.get(d.data().ligne) : parRef.get(d.id), suivi = l ? (c.statut >= 0 ? t(l[c.statut + 1]) || '—' : '—') : 'retirée';
         if (d.data().suivi !== suivi) await d.ref.update({ suivi });
       }
     }

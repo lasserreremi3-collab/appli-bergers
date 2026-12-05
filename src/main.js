@@ -2935,9 +2935,10 @@ async function screenVetements(param) {
   const statuts = (cat && cat.statuts) || [];
   const etat = (o) => (o.status === 'pending' ? ['⏳', 'Envoi au bureau (moins de 5 min)', 'attente'] : o.status === 'erreur' ? ['⚠️', 'Pas enregistrée : ' + (o.error || ''), 'erreur'] : [VET_STATUT_EMOJI(o.suivi || '', statuts.indexOf(o.suivi)), o.suivi || statuts[0] || 'Demandée', /livr|remis/i.test(o.suivi || '') ? 'ok' : o.suivi === 'retirée' ? 'erreur' : '']);
   const articles = (cat && cat.articles) || [];
+  const nomA = (a) => (cat && cat.noms && cat.noms[a]) || a;
   // Panier (demande de Rémi) : plusieurs vêtements à la fois, chacun choisi dans un menu, avec le total à payer d'après les prix du fichier.
   const ligneP = (i) => `<div class="vet-ligne" data-i="${i}">
-      <label class="field vet-art"><span>Vêtement</span>${articles.length ? `<select name="article" required><option value="">— Choisir —</option>${articles.map((a) => `<option value="${esc(a)}">${esc(a)}${pu(a) != null ? ' · ' + eur(pu(a)) : ''}</option>`).join('')}</select>` : '<input name="article" required maxlength="100" placeholder="ex. Sweat, T-shirt…">'}</label>
+      <label class="field vet-art"><span>Vêtement</span>${articles.length ? `<select name="article" required><option value="">— Choisir —</option>${articles.map((a) => `<option value="${esc(a)}">${esc(nomA(a))}${pu(a) != null ? ' · ' + eur(pu(a)) : ''}</option>`).join('')}</select>` : '<input name="article" required maxlength="100" placeholder="ex. Sweat, T-shirt…">'}</label>
       <label class="field"><span>Taille</span><select name="taille" required><option value="">—</option>${((cat && cat.tailles) || []).map((x) => `<option>${esc(x)}</option>`).join('')}</select></label>
       <label class="field"><span>Quantité</span><span class="vet-qte"><button type="button" class="btn petit secondaire" data-vq="-1" aria-label="Moins">−</button><input name="qte" type="number" min="1" max="99" value="1" inputmode="numeric"><button type="button" class="btn petit secondaire" data-vq="1" aria-label="Plus">+</button></span></label>
       <span class="vet-st"></span>${i ? '<button type="button" class="lien vet-retirer" aria-label="Retirer">✕</button>' : ''}</div>`;
@@ -2954,7 +2955,7 @@ async function screenVetements(param) {
     </form>` : '<div class="vide">👕 Les commandes de vêtements ouvrent bientôt.</div>'}
     <section class="bloc"><h3 class="bloc-titre">📦 Mes commandes</h3>
       ${mes.length ? `<div class="vet-liste">${mes.map((o) => { const [e, l, k] = etat(o); const nomV = [o.prenom, o.nom].filter(Boolean).join(' '), p = pu(o.article);
-        return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(o.article)} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}${p != null ? ' · ' + eur(p * (Number(o.qte) || 1)) : ''}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-statut">${esc(l)}</span></div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
+        return `<div class="vet-carte ${k}"><span class="vet-ico">${e}</span><span class="grow"><b>${esc(nomA(o.article))} · ${esc(o.taille || '')} × ${Number(o.qte) || 1}${p != null ? ' · ' + eur(p * (Number(o.qte) || 1)) : ''}</b><span class="muted">${nomV ? '✍️ ' + esc(nomV) + ' · ' : ''}${esc(fmtDate(new Date(o.at)))}</span></span><span class="vet-statut">${esc(l)}</span></div>`; }).join('')}</div>` : '<p class="muted">Aucune commande pour l’instant.</p>'}
     </section>`);
   const f = document.getElementById('vet-form');
   if (!f) return;
@@ -2967,7 +2968,7 @@ async function screenVetements(param) {
       l.querySelector('.vet-st').textContent = a && p != null ? eur(p * q) : '';
       if (!a) return; nb += q; if (p == null) inconnu = true; else somme += p * q;
     });
-    document.getElementById('vet-total').innerHTML = nb ? `<span>${nb} vêtement${nb > 1 ? 's' : ''}</span><b>${Object.keys(prix).length ? '💶 À payer : ' + eur(somme) + (inconnu ? ' + prix à confirmer' : '') : ''}</b>` : '';
+    document.getElementById('vet-total').innerHTML = nb ? `<span>${nb} vêtement${nb > 1 ? 's' : ''}</span><b>${Object.keys(prix).length ? '💶 À payer : ' + eur(somme) + (inconnu ? ' + prix à confirmer' : '') : ''}</b>` : '<span class="muted">💶 Le prix à payer s’affiche ici dès que vous choisissez un vêtement.</span>';
   };
   const brancher = (l) => {
     l.querySelectorAll('select, input').forEach((x) => x.addEventListener('input', total));
@@ -3021,35 +3022,54 @@ async function screenVetSuivi() {
   }
   const c = d.cols || {}, cat = d.catalogue || {}, statuts = cat.statuts || ['Demandée'];
   const val = (l, k) => (c[k] >= 0 ? adhT(l.v[c[k]]) : '');
+  // Format « grille » (fichier de Rémi) : une ligne par membre, une colonne par vêtement avec le prix dans le titre.
+  const grille = cat.mode === 'grille';
+  const ent = d.entetes || [];
+  const artsG = grille ? ent.map((e, i) => { const m = adhT(e).match(/(\d+(?:[.,]\d+)?)\s*€/); return m ? { i, nom: (cat.noms || {})[adhT(e)] || adhT(e), prix: Number(m[1].replace(',', '.')) } : null; }).filter(Boolean) : [];
+  const colT = (() => { const l = ent.map((e, i) => [adhT(e), i]).filter(([e]) => /taille/i.test(e) && !/€/.test(e)); return l.length ? l.sort((a, b) => Number((b[0].match(/\d{4}/) || [0])[0]) - Number((a[0].match(/\d{4}/) || [0])[0]))[0][1] : -1; })();
+  const estN = (x) => /^\d+([.,]\d+)?$/.test(x);
+  // Vêtements d'une ligne de la grille : [{nom, taille, n, prix}]
+  const itemsG = (l) => artsG.map((a) => { const x = adhT(l.v[a.i]); if (!x) return null; const n = estN(x) ? Number(x.replace(',', '.')) : 1; return { nom: a.nom, taille: estN(x) ? (colT >= 0 ? adhT(l.v[colT]) : '') : x, n, prix: a.prix * n }; }).filter(Boolean);
+  // Payé / pas payé (demande de Rémi) : la trésorerie le note avant de commander chez le fournisseur.
+  const estPaye = (x) => /^(oui|o|x|true|vrai|yes|ok|pay[ée]|r[ée]gl[ée]|✓|✔|✅)/i.test(adhT(x));
   const attente = {};
   vet.ops.filter((o) => o.status === 'pending' && o.row).sort((a, b) => String(a.at).localeCompare(String(b.at))).forEach((o) => { attente[o.row] = o; });
   const nouvelles = vet.ops.filter((o) => o.status === 'pending' && o.kind === 'commande');
-  const statutDe = (l) => { const o = attente[l.row]; return o && o.kind === 'set' && o.cells && c.statut >= 0 && o.cells[c.statut] != null ? o.cells[c.statut] : val(l, 'statut') || statuts[0]; };
-  const qui = (l) => val(l, 'membre') || [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') || '—';
-  const surVet = (l) => val(l, 'flocage') || (c.flocage < 0 ? [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') : '');
-  const qte = (l) => parseInt(val(l, 'qte'), 10) || 1;
+  // Ligne telle qu'elle sera après les modifications en attente (pour que plusieurs changements de suite passent tous).
+  const enAttente = (row) => vet.ops.filter((o) => o.status === 'pending' && o.kind === 'set' && o.row === row).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const vApres = (l) => { const v = [...l.v]; enAttente(l.row).forEach((o) => Object.entries(o.cells || {}).forEach(([i, x]) => { while (v.length <= i) v.push(''); v[i] = x; })); return v; };
+  const cleL = (l) => vApres(l).map(adhT).join('|').replace(/\|+$/, '');
+  const statutDe = (l) => (c.statut >= 0 ? adhT(vApres(l)[c.statut]) : '') || statuts[0];
+  const payeDe = (l) => c.paye >= 0 && estPaye(vApres(l)[c.paye]);
+  const qui = (l) => (grille ? '' : val(l, 'membre')) || [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') || '—';
+  const surVet = (l) => grille ? '' : val(l, 'flocage') || (c.flocage < 0 ? [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') : '');
+  const qte = (l) => (grille ? itemsG(l).reduce((n, x) => n + x.n, 0) : parseInt(val(l, 'qte'), 10) || 1);
   const eur = (n) => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',') + ' €';
-  const prixL = (l) => { const m = c.prix >= 0 ? String(val(l, 'prix')).replace(/\s/g, '').replace(',', '.').match(/\d+(\.\d+)?/) : null; if (m) return Number(m[0]); const p = (cat.prix || {})[val(l, 'article')]; return p != null ? p * qte(l) : null; };
-  const lignes = [...d.lignes].sort((a, b) => b.row - a.row);
+  const prixL = (l) => { const m = c.prix >= 0 ? String(val(l, 'prix')).replace(/\s/g, '').replace(',', '.').match(/\d+(\.\d+)?/) : null; if (m) return Number(m[0]); if (grille) return itemsG(l).reduce((n, x) => n + x.prix, 0); const p = (cat.prix || {})[val(l, 'article')]; return p != null ? p * qte(l) : null; };
+  // En grille, seuls les membres qui ont commandé au moins un vêtement sont des commandes.
+  const lignes = [...d.lignes].filter((l) => !grille || itemsG(l).length).sort((a, b) => (grille ? qui(a).localeCompare(qui(b), 'fr') : b.row - a.row));
+  const aEncaisser = c.paye >= 0 ? lignes.filter((l) => !payeDe(l)).reduce((n, l) => n + (prixL(l) || 0), 0) : 0;
+  const nbPayes = lignes.filter(payeDe).length;
   const totalEur = lignes.reduce((n, l) => n + (prixL(l) || 0), 0);
   const ordre = [...statuts, ...new Set(lignes.map(statutDe).filter((s) => !statuts.includes(s)))];
   const parStatut = {}; lignes.forEach((l) => { (parStatut[statutDe(l)] = parStatut[statutDe(l)] || []).push(l); });
   // À commander chez le fournisseur : total des commandes au premier statut, par vêtement et par taille.
-  const recap = {}; (parStatut[statuts[0]] || []).forEach((l) => { const k = (val(l, 'article') || '?') + ' · ' + (val(l, 'taille') || '?'); recap[k] = (recap[k] || 0) + qte(l); });
+  const recap = {}; (parStatut[statuts[0]] || []).forEach((l) => { if (grille) itemsG(l).forEach((x) => { const k = x.nom + ' · ' + (x.taille || '?'); recap[k] = (recap[k] || 0) + x.n; }); else { const k = (val(l, 'article') || '?') + ' · ' + (val(l, 'taille') || '?'); recap[k] = (recap[k] || 0) + qte(l); } });
   const erreurs = vet.ops.filter((o) => o.status === 'erreur' && o.by === state.user.uid && Date.now() - toDate(o.faitLe || o.at) < 86400e3);
   layout('Commandes de vêtements', `${fil}${tete}
     ${d.error ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}
     ${erreurs.map((o) => `<div class="alerte">⚠️ ${o.kind === 'delete' ? 'Suppression' : 'Modification'} pas faite : ${esc(o.error || '')}</div>`).join('')}
     <div class="vet-tuiles">${ordre.filter((s) => (parStatut[s] || []).length || statuts.includes(s)).map((s, i) => `<a class="vet-tuile" href="#vg-${i}"><b>${(parStatut[s] || []).reduce((n, l) => n + qte(l), 0)}</b><span>${VET_STATUT_EMOJI(s, statuts.indexOf(s))} ${esc(s)}</span></a>`).join('')}</div>
     ${totalEur ? `<div class="vet-total"><span>💶 Montant de toutes les commandes</span><b>${eur(totalEur)}</b></div>` : ''}
+    ${c.paye >= 0 && lignes.length ? `<div class="vet-paye-resume"><span class="vet-paye oui">✅ ${nbPayes} payée${nbPayes > 1 ? 's' : ''}</span><span class="vet-paye non">⏳ ${lignes.length - nbPayes} pas payée${lignes.length - nbPayes > 1 ? 's' : ''}${aEncaisser ? ' · ' + eur(aEncaisser) + ' à encaisser' : ''}</span></div>` : ''}
     ${Object.keys(recap).length ? `<section class="bloc vet-recap"><h3 class="bloc-titre">🧾 À commander (${esc(statuts[0])})</h3><div class="vet-recap-l">${Object.entries(recap).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([k, n]) => `<span class="pill">${esc(k)} <b>× ${n}</b></span>`).join('')}</div></section>` : ''}
     <label class="field recherche"><input id="vet-cherche" placeholder="🔎 Chercher un membre, un vêtement…" value="${esc(vet.q)}" aria-label="Chercher"></label>
-    ${nouvelles.length ? `<div class="vet-liste">${nouvelles.map((o) => `<div class="vet-carte attente"><span class="vet-ico">⏳</span><span class="grow"><b>${esc(o.byName || '')} · ${esc(o.article)} ${esc(o.taille || '')} × ${Number(o.qte) || 1}</b><span class="muted">Nouvelle commande, arrive dans le fichier en moins de 5 min</span></span></div>`).join('')}</div>` : ''}
+    ${nouvelles.length ? `<div class="vet-liste">${nouvelles.map((o) => `<div class="vet-carte attente"><span class="vet-ico">⏳</span><span class="grow"><b>${esc(o.byName || '')} · ${esc((cat.noms || {})[o.article] || o.article)} ${esc(o.taille || '')} × ${Number(o.qte) || 1}</b><span class="muted">Nouvelle commande, arrive dans le fichier en moins de 5 min</span></span></div>`).join('')}</div>` : ''}
     <div id="vet-groupes">${ordre.map((s, i) => { const ls = parStatut[s] || []; if (!ls.length) return '';
       return `<details class="adh-groupe" id="vg-${i}"${i === 0 || ordre.length === 1 ? ' open' : ''}><summary><b>${VET_STATUT_EMOJI(s, statuts.indexOf(s))} ${esc(s)}</b><span class="adh-g-n">${ls.length}</span><span class="muted">${(() => { const n = ls.reduce((a, l) => a + qte(l), 0); return n + ' article' + (n > 1 ? 's' : ''); })()}</span></summary>
       <div class="vet-liste">${ls.map((l) => { const o = attente[l.row], sup = o && o.kind === 'delete', fl = surVet(l), dt = val(l, 'date');
-        return `<div class="vet-carte${sup ? ' sup' : ''}" data-q="${esc(l.v.join(' ').toLowerCase())}"><span class="vet-ico">👕</span><span class="grow"><b>${esc(qui(l))}</b><span>${esc(val(l, 'article') || '?')} · ${esc(val(l, 'taille') || '?')} × ${qte(l)}${prixL(l) != null ? ' · <b>' + eur(prixL(l)) + '</b>' : ''}</span><span class="muted">${fl ? '✍️ ' + esc(fl) : ''}${fl && dt ? ' · ' : ''}${esc(dt)}</span></span>
-          ${sup ? '<span class="muted">⏳ Suppression…</span>' : peut && c.statut >= 0 ? `<span class="vet-actions"><select data-vet-statut="${l.row}" aria-label="Statut">${[...new Set([...statuts, statutDe(l)])].map((x) => `<option${x === statutDe(l) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>${o ? '<small>⏳</small>' : ''}<button class="btn petit danger" data-vet-suppr="${l.row}" aria-label="Supprimer">🗑️</button></span>` : `<span class="vet-statut">${esc(statutDe(l))}</span>`}</div>`; }).join('')}</div></details>`; }).join('') || '<div class="vide">Aucune commande pour l’instant.</div>'}</div>
+        return `<div class="vet-carte${sup ? ' sup' : ''}" data-q="${esc(l.v.join(' ').toLowerCase())}"><span class="vet-ico">👕</span><span class="grow"><b>${esc(qui(l))}</b><span>${grille ? itemsG(l).map((x) => `${esc(x.nom)}${x.taille ? ' · ' + esc(x.taille) : ''}${x.n > 1 ? ' × ' + x.n : ''}`).join('<br>') : `${esc(val(l, 'article') || '?')} · ${esc(val(l, 'taille') || '?')} × ${qte(l)}`}${prixL(l) != null ? (grille ? '<br>' : ' · ') + '<b>' + eur(prixL(l)) + '</b>' : ''}</span><span class="muted">${fl ? '✍️ ' + esc(fl) : ''}${fl && dt ? ' · ' : ''}${esc(dt)}</span></span>
+          ${sup ? '<span class="muted">⏳ Suppression…</span>' : peut && c.statut >= 0 ? `<span class="vet-actions"><select data-vet-statut="${l.row}" aria-label="Statut">${[...new Set([...statuts, statutDe(l)])].map((x) => `<option${x === statutDe(l) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>${c.paye >= 0 ? `<button type="button" class="vet-paye ${payeDe(l) ? 'oui' : 'non'}" data-vet-paye="${l.row}" aria-pressed="${payeDe(l)}">${payeDe(l) ? '✅ Payé' : '💶 Pas payé'}</button>` : ''}${o ? '<small>⏳</small>' : ''}${grille ? '' : `<button class="btn petit danger" data-vet-suppr="${l.row}" aria-label="Supprimer">🗑️</button>`}</span>` : `<span class="vet-actions"><span class="vet-statut">${esc(statutDe(l))}</span>${c.paye >= 0 ? `<span class="vet-paye ${payeDe(l) ? 'oui' : 'non'}">${payeDe(l) ? '✅ Payé' : '💶 Pas payé'}</span>` : ''}</span>`}</div>`; }).join('')}</div></details>`; }).join('') || '<div class="vide">Aucune commande pour l’instant.</div>'}</div>
   `, { back: true });
   brancherLien();
   const parRow = Object.fromEntries(d.lignes.map((l) => [l.row, l]));
@@ -3060,14 +3080,21 @@ async function screenVetSuivi() {
   ch.addEventListener('input', filtrer); if (vet.q) filtrer();
   document.querySelectorAll('[data-vet-statut]').forEach((s) => s.addEventListener('change', () => safe(async () => {
     const l = parRow[s.dataset.vetStatut];
-    await demandeVet({ kind: 'set', row: l.row, expect: l.v.map(adhT).join('|').replace(/\|+$/, ''), cells: { [c.statut]: s.value }, nom: qui(l).slice(0, 80) });
+    await demandeVet({ kind: 'set', row: l.row, expect: cleL(l), cells: { [c.statut]: s.value }, nom: qui(l).slice(0, 80) });
     if (/livr|remis/i.test(s.value)) confettis(s);
     toast(`${VET_STATUT_EMOJI(s.value, statuts.indexOf(s.value))} ${qui(l)} : ${s.value}`);
+  })));
+  document.querySelectorAll('[data-vet-paye]').forEach((b) => b.addEventListener('click', () => safe(async () => {
+    const l = parRow[b.dataset.vetPaye], oui = !payeDe(l);
+    b.disabled = true;
+    await demandeVet({ kind: 'set', row: l.row, expect: cleL(l), cells: { [c.paye]: oui ? 'Oui' : 'Non' }, nom: qui(l).slice(0, 80) });
+    if (oui) confettis(b);
+    toast(oui ? `✅ ${qui(l)} : payé` : `💶 ${qui(l)} : pas payé`);
   })));
   document.querySelectorAll('[data-vet-suppr]').forEach((b) => b.addEventListener('click', () => safe(async () => {
     const l = parRow[b.dataset.vetSuppr];
     if (!confirm(`Supprimer la commande de ${qui(l)} (${val(l, 'article')}) de l’appli ET du fichier ?`)) return;
-    await demandeVet({ kind: 'delete', row: l.row, expect: l.v.map(adhT).join('|').replace(/\|+$/, ''), nom: qui(l).slice(0, 80) });
+    await demandeVet({ kind: 'delete', row: l.row, expect: cleL(l), nom: qui(l).slice(0, 80) });
     toast('🗑️ Suppression demandée : faite dans le fichier en moins de 5 minutes');
   })));
 }

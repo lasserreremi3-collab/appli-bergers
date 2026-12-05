@@ -1260,4 +1260,12 @@ button.an-pers:active { transform: scale(.98); }
 #vet-lignes { display: flex; flex-direction: column; gap: 8px; }
 .vet-total { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: #fff8df; border: 2px solid var(--or); font-family: Fredoka, sans-serif; font-size: 18px; color: var(--bleu); }
 .vet-total:empty { display: none; }
+.vet-total b { white-space: nowrap; }
+@media (max-width: 420px) { .vet-total { font-size: 16px; flex-wrap: wrap; } .vet-actions { flex-wrap: wrap; justify-content: flex-end; } }
 @media (max-width: 480px) { .vet-ligne { grid-template-columns: 1fr 1fr; } .vet-ligne .vet-art { grid-column: 1 / -1; } }
+/* Payé / pas payé (trésorerie, commandes de vêtements) */
+.vet-paye { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 6px 10px; font: inherit; font-weight: 800; font-size: .85rem; border: 2px solid; white-space: nowrap; }
+button.vet-paye { cursor: pointer; }
+.vet-paye.oui { background: var(--vert-clair); border-color: var(--vert); color: #1f6b3a; }
+.vet-paye.non { background: #fff6e6; border-color: #f2c26b; color: #8a5a00; }
+.vet-paye-resume { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
