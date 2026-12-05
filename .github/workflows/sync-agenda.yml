@@ -43,7 +43,8 @@ jobs:
             if [ "$i" != 1 ] && git fetch -q --depth=1 origin main; then
               git checkout -q FETCH_HEAD -- scripts || true
             fi
-            for s in sync-agenda sync-agendas notifier sync-drive sync-tresorerie sync-adherents sync-echasses sync-vetements import-archives; do
+            # La liste des synchros est lue à chaque tour (scripts/boucle.txt) : une nouvelle synchro tourne dans les 5 minutes.
+            for s in $(cat scripts/boucle.txt); do
               timeout 240 node "scripts/$s.mjs" || echo "$s : échec (on continue)"
             done
             echo "::endgroup::"
