@@ -1841,7 +1841,8 @@ async function screenMemo(id) {
   Object.entries(pres).forEach(([uid, p]) => { const r = rolesDe[uid]; if (r) p.categorie = r.includes('echasses') ? 'echasses' : r.includes('sol') ? 'sol' : r.includes('musicien') ? 'musicien' : 'autre'; });
   const memo = m.exists() ? m.data() : { note: '', danses: [] };
   let danses = (memo.danses || []).map((x) => ({ nom: x.nom || '', notes: x.notes || '', danseurs: [...(x.danseurs || [])], genre: x.genre || '', meneurs: Number(x.meneurs) || 0, tetes: [...(x.tetes || [])], file: { ...(x.file || {}) }, formations: JSON.parse(JSON.stringify(x.formations || {})) }));
-  const gens = Object.entries(pres).map(([uid, p]) => ({ uid, ...p })).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
+  // Seuls les danseurs, musiciens et enfants comptent : un membre sans ces rôles (ex. compte des Bergers) n'apparaît pas (demande de Rémi).
+  const gens = Object.entries(pres).filter(([uid, p]) => !(rolesDe[uid] && p.categorie === 'autre')).map(([uid, p]) => ({ uid, ...p })).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
   const groupe = (rep) => gens.filter((g) => g.reponse === rep);
   const cat = (g) => (g.categorie === 'echasses' ? '🦩' : g.categorie === 'sol' ? '💃' : g.categorie === 'musicien' ? '🎵' : '🙂');
   const CATS = [['echasses', '🦩 Échasses'], ['sol', '💃 Au sol'], ['musicien', '🎶 Musiciens'], ['autre', '🙂 Autres']];
