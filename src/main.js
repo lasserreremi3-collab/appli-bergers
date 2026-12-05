@@ -1398,12 +1398,10 @@ async function screenBureau(param) {
       ${POLES_DRIVE.some((p) => canPole(p.id)) ? `<section class="bloc"><h3 class="bloc-titre">🏛️ Les pôles du Bureau</h3>
       <div class="grille-poles">${POLES_DRIVE.filter((p) => canPole(p.id)).map((p) => `<a class="pole-carte ${p.couleur}" href="#bureau/p-${p.id}"><span class="pole-ico" aria-hidden="true">${p.emoji}</span><span class="grow"><strong>${p.titre}</strong><span class="muted">${p.detail}</span></span><span class="fleche">→</span></a>`).join('')}</div>
       </section>` : ''}
-      ${carteCotis(saison, payees, membres.length)}
-      ${gereAdh() ? carteAdh(adhInfo) : ''}
+      ${blocCotis(saison, payees, membres.length, adhInfo)}
 
     </div>` : `<div class="vide">📂 Le Drive du bureau arrive bientôt ici. Il apparaîtra quelques minutes après le partage du dossier avec l’appli.</div>
-      ${carteCotis(saison, payees, membres.length)}
-      ${gereAdh() ? carteAdh(adhInfo) : ''}`}
+      ${blocCotis(saison, payees, membres.length, adhInfo)}`}
 
     <div class="section-title">📣 Réunions à venir</div>
     ${reunions.map((r) => `<div class="card reunion">
@@ -2712,6 +2710,17 @@ function abonnerAdh() {
 window.addEventListener('hashchange', () => {
   if (!/^#adherents/.test(location.hash) && adh.unsub.length) { adh.unsub.forEach((u) => u()); adh.unsub = []; adh.cle = ''; adh.data = null; adh.conf = null; }
 });
+// Un seul encart quand le fichier des membres est relié : cotisations + liste (Rémi ne voulait pas de doublon).
+function carteCotisAdh(saison, info) {
+  const { n, p } = info;
+  if (p == null) return carteAdh(`${n} membre${n > 1 ? 's' : ''}`);
+  const pct = n ? Math.round((p / n) * 100) : 0, reste = n - p;
+  return `<a class="cotis-carte${reste ? '' : ' complet'}" href="#adherents"><span class="cotis-anneau" style="--p:${pct}"><b>${pct}%</b></span>
+    <span class="grow"><span class="surtitre">💶 Cotisations ${esc(saison)} · 📋 ${n} membre${n > 1 ? 's' : ''} dans le fichier</span><strong>${p} / ${n} payées</strong>
+    <span class="muted">${reste ? `${reste} membre${reste > 1 ? 's' : ''} à relancer` : '🎉 Tout le monde est à jour !'} · ajouter, supprimer, cocher</span></span>
+    <span class="btn petit">✅ Gérer →</span></a>`;
+}
+const blocCotis = (saison, payees, total, info) => (info && info.n != null ? carteCotisAdh(saison, info) : carteCotis(saison, payees, total) + (gereAdh() ? carteAdh('') : ''));
 function carteAdh(info) {
   return `<a class="treso-carte adh-carte" href="#adherents"><span class="pole-ico" aria-hidden="true">📋</span><span class="grow">${info ? `<b>${esc(info)}</b>` : ''}<strong>Liste des membres (fichier)</strong><span class="muted">ajouter, supprimer, cocher les cotisations</span></span><span class="fleche">→</span></a>`;
 }
@@ -2721,7 +2730,7 @@ async function infoAdh() {
     if (!s.exists() || s.data().error) return '';
     const d = adhParse(s.data());
     const n = d.lignes.length, p = d.colCotis >= 0 ? d.lignes.filter((l) => adhPaye(l.v[d.colCotis])).length : null;
-    return `${n} membre${n > 1 ? 's' : ''}${p != null ? ` · ${p} cotisation${p > 1 ? 's' : ''} payée${p > 1 ? 's' : ''}` : ''}`;
+    return { n, p };
   } catch { return ''; }
 }
 function adhReglage(conf) {
