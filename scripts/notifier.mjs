@@ -113,7 +113,7 @@ export async function main() {
       if (vus.rap.has('x-' + id)) continue;
       const reps = new Set((await db.collection('agendasPres').doc(id).collection('reponses').get()).docs.filter((y) => ['oui', 'non'].includes(y.data().reponse)).map((y) => y.id));
       const ferme = new Date(debut.getTime() - 2 * 86400e3);
-      rappels.push({ id, reps, pour: (u) => voitAgendaU(u, roles), titre: (genre === 'sortie' ? '🚌' : '👟') + ' Vous venez ? Pensez à répondre', corps: [x.t || 'Rendez-vous', quand(debut, x.j), 'réponses fermées le ' + quand(ferme, x.j)].filter(Boolean).join(' · '), lien: `${APPLI}/#agenda`, tag: 'rap-x-' + id });
+      rappels.push({ id, reps, pour: (u) => voitAgendaU(u, roles), titre: (genre === 'sortie' ? '🚌' : '👟') + ' Vous venez ? Pensez à répondre', corps: [x.t || 'Rendez-vous', quand(debut, x.j), 'réponses fermées le ' + quand(ferme, x.j)].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${encodeURIComponent('x~' + c.id + '~' + x.i)}`, tag: 'rap-x-' + id });
     }
   }
   // Convocations.
@@ -133,7 +133,7 @@ export async function main() {
       if (!futur(debut)) continue;
       const id = c.id + '~' + x.i;
       garderExt.add(id);
-      if (!vus.ext.has(id)) aEnvoyer.push({ cible: { genre: 'roles', roles: ag.roles || [] }, titre: '📅 Nouveau · ' + (ag.nom || 'Agenda'), corps: [x.t || 'Rendez-vous', quand(debut, x.j), x.l].filter(Boolean).join(' · '), lien: `${APPLI}/#agenda`, tag: 'x-' + id });
+      if (!vus.ext.has(id)) aEnvoyer.push({ cible: { genre: 'roles', roles: ag.roles || [] }, titre: '📅 Nouveau · ' + (ag.nom || 'Agenda'), corps: [x.t || 'Rendez-vous', quand(debut, x.j), x.l].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${encodeURIComponent('x~' + id)}`, tag: 'x-' + id });
     }
   }
   for (const m of (await db.collection('musiciens').get()).docs) {
@@ -141,7 +141,7 @@ export async function main() {
     if (!futur(debut)) continue;
     const id = 'x-' + m.id;
     garderMus.add(id);
-    if (!vus.mus.has(id)) aEnvoyer.push({ cible: { genre: 'musiciens' }, titre: '🎵 On a besoin de musiciens', corps: [v.titre || 'Rendez-vous', quand(debut, v.journee), v.lieu].filter(Boolean).join(' · '), lien: `${APPLI}/#agenda`, tag: id });
+    if (!vus.mus.has(id)) aEnvoyer.push({ cible: { genre: 'musiciens' }, titre: '🎵 On a besoin de musiciens', corps: [v.titre || 'Rendez-vous', quand(debut, v.journee), v.lieu].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${encodeURIComponent('x~' + m.id.replace('__', '~'))}`, tag: id });
   }
 
   // Tâches d'organisation : chaque personne ajoutée par quelqu'un d'autre est prévenue (pas celle qui a dit « C'est moi ! »).

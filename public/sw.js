@@ -18,7 +18,13 @@ self.addEventListener('notificationclick', (e) => {
   const lien = (e.notification.data && e.notification.data.lien) || '/';
   e.waitUntil((async () => {
     const fen = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of fen) { if (c.url.startsWith(self.location.origin)) { await c.focus(); c.navigate(lien).catch(() => {}); return; } }
+    // Appli déjà ouverte (ou en veille) : on lui dit où aller, puis on la met au premier plan.
+    for (const c of fen) {
+      if (!c.url.startsWith(self.location.origin)) continue;
+      c.postMessage({ type: 'ouvrir', lien });
+      try { await c.focus(); } catch {}
+      return;
+    }
     await self.clients.openWindow(lien);
   })());
 });

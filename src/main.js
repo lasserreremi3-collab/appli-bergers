@@ -779,6 +779,13 @@ async function screenAgenda() {
 }
 
 async function screenEvenement(id) {
+  // Rendez-vous d'un autre agenda Google (lien d'une notification) : l'agenda, avec sa fiche ouverte.
+  if (String(id).startsWith('x~')) {
+    await screenAgenda();
+    const e = (await loadAgendasExt()).evts.find((x) => x.id === id);
+    if (e) ouvrirExt(e); else toast('Ce rendez-vous n’existe plus.');
+    return;
+  }
   const snap = await getDoc(doc(db, 'evenements', id));
   if (!snap.exists()) { layout('Introuvable', '<p>Cet événement n’existe plus.</p>', { back: true }); return; }
   const e = { id, ...snap.data() }; evtCache[id] = e;
@@ -3226,15 +3233,31 @@ async function envoyerSuivi() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') envoyerSuivi(); });
 // Rouvrir l'appli après une mise en veille (demande de Rémi) : elle repart à neuf (dernière version, données fraîches), sur l'accueil.
 // Pas pour un aller-retour de moins d'une minute (ex. copier l'IBAN dans l'appli de la banque), ni avec une fenêtre ou un formulaire ouvert.
-let cacheeDepuis = 0;
+// Toucher une notification (demande de Rémi) : l'appli s'ouvre directement là où il faut agir (fiche du rendez-vous…),
+// même si elle était en veille : le rechargement se fait alors sur cette page au lieu de l'accueil.
+let cacheeDepuis = 0, lienNotif = '', lienNotifLe = 0;
+const lienFrais = () => (lienNotif && Date.now() - lienNotifLe < 15e3 ? lienNotif : '');
+const recharger = () => { history.replaceState(null, '', location.pathname + location.search + (lienFrais() || '#accueil')); lienNotif = ''; location.reload(); };
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (ev) => {
+  const d = ev.data || {};
+  if (d.type !== 'ouvrir' || !d.lien) return;
+  let h = ''; try { h = new URL(d.lien, location.origin).hash; } catch { h = ''; }
+  if (!h) h = '#accueil';
+  lienNotif = h; lienNotifLe = Date.now();
+  if (document.visibilityState === 'visible' && !cacheeDepuis) { fermerFenetre(); if (location.hash === h) render(); else location.hash = h; }
+});
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { cacheeDepuis = Date.now(); return; }
   const longtemps = cacheeDepuis && Date.now() - cacheeDepuis > 60e3; cacheeDepuis = 0;
-  if (!longtemps || document.querySelector('.fenetre-fond')) return;
-  const saisie = [...document.querySelectorAll('input:not([type=hidden]):not([type=search]), textarea')].some((x) => x.value !== x.defaultValue);
-  if (!saisie) { history.replaceState(null, '', location.pathname + location.search + '#accueil'); location.reload(); }
+  // Laisse le temps au message de la notification d'arriver avant de décider.
+  setTimeout(() => {
+    const ln = lienFrais();
+    if (!longtemps) { if (ln) { lienNotif = ''; fermerFenetre(); if (location.hash === ln) render(); else location.hash = ln; } return; }
+    const saisie = [...document.querySelectorAll('input:not([type=hidden]):not([type=search]), textarea')].some((x) => x.value !== x.defaultValue);
+    if (ln || (!document.querySelector('.fenetre-fond') && !saisie)) recharger();
+  }, 350);
 });
-window.addEventListener('pageshow', (ev) => { if (ev.persisted) { history.replaceState(null, '', location.pathname + location.search + '#accueil'); location.reload(); } });
+window.addEventListener('pageshow', (ev) => { if (ev.persisted) setTimeout(recharger, 350); });
 window.addEventListener('hashchange', () => { const r = (location.hash || '#accueil').slice(1).split('/')[0] || 'accueil'; if (PAGES_NOM[r]) compter('pages', r); });
 document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-action],[data-adh-cotis],[data-cotis]');
