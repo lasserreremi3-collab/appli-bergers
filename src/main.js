@@ -2920,7 +2920,7 @@ function abonnerVet() {
   };
   vet.unsub.push(onSnapshot(doc(db, 'vetements', 'conf'), (d) => { vet.conf = d.exists() ? d.data() : {}; maj(); }, () => { vet.conf = {}; maj(); }));
   vet.unsub.push(onSnapshot(doc(db, 'vetements', 'fichier'), (d) => { vet.data = d.exists() ? adhParse(d.data()) : { vide: true }; maj(); }, () => { vet.data = { vide: true }; maj(); }));
-  vet.unsub.push(onSnapshot(query(collection(db, 'vetementsOps'), orderBy('at', 'desc'), limit(80)), (s) => { vet.ops = s.docs.map((d) => ({ id: d.id, ...d.data() })); maj(); }, () => {}));
+  vet.unsub.push(onSnapshot(query(collection(db, 'vetementsOps'), orderBy('at', 'desc'), limit(300)), (s) => { vet.ops = s.docs.map((d) => ({ id: d.id, ...d.data() })); maj(); }, () => {}));
 }
 window.addEventListener('hashchange', () => { if (!/^#vetements\/suivi/.test(location.hash) && vet.unsub.length) { vet.unsub.forEach((u) => u()); vet.unsub = []; vet.cle = ''; vet.data = null; vet.conf = null; } });
 const demandeVet = (o) => addDoc(collection(db, 'vetementsOps'), { ...o, by: state.user.uid, byName: String((state.profil && state.profil.nom) || '').slice(0, 80), at: new Date().toISOString(), status: 'pending' });
@@ -3044,7 +3044,9 @@ async function screenVetSuivi() {
   const statutDe = (l) => (c.statut >= 0 ? adhT(vApres(l)[c.statut]) : '') || statuts[0];
   const payeDe = (l) => c.paye >= 0 && estPaye(vApres(l)[c.paye]);
   const qui = (l) => (grille ? '' : val(l, 'membre')) || [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') || '—';
-  const surVet = (l) => grille ? '' : val(l, 'flocage') || (c.flocage < 0 ? [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') : '');
+  // Qui a passé la commande dans l'appli (grille : la ligne du membre peut recevoir les commandes de plusieurs comptes, ex. un parent).
+  const parLigne = {}; vet.ops.filter((o) => o.kind === 'commande' && o.status === 'ok' && o.ligne).forEach((o) => { const l = (parLigne[o.ligne] = parLigne[o.ligne] || []); if (o.byName && !l.includes(o.byName)) l.push(o.byName); });
+  const surVet = (l) => grille ? ((parLigne[l.row] || []).length ? '🙋 Commandé par ' + parLigne[l.row].join(', ') : '📄 Rempli dans le fichier') : val(l, 'flocage') || (c.flocage < 0 ? [val(l, 'prenom'), val(l, 'nom')].filter(Boolean).join(' ') : '');
   const qte = (l) => (grille ? itemsG(l).reduce((n, x) => n + x.n, 0) : parseInt(val(l, 'qte'), 10) || 1);
   const eur = (n) => (Math.round(n * 100) / 100).toFixed(2).replace('.', ',') + ' €';
   const prixL = (l) => { const m = c.prix >= 0 ? String(val(l, 'prix')).replace(/\s/g, '').replace(',', '.').match(/\d+(\.\d+)?/) : null; if (m) return Number(m[0]); if (grille) return itemsG(l).reduce((n, x) => n + x.prix, 0); const p = (cat.prix || {})[val(l, 'article')]; return p != null ? p * qte(l) : null; };
@@ -3070,7 +3072,7 @@ async function screenVetSuivi() {
     <div id="vet-groupes">${ordre.map((s, i) => { const ls = parStatut[s] || []; if (!ls.length) return '';
       return `<details class="adh-groupe" id="vg-${i}"${i === 0 || ordre.length === 1 ? ' open' : ''}><summary><b>${VET_STATUT_EMOJI(s, statuts.indexOf(s))} ${esc(s)}</b><span class="adh-g-n">${ls.length}</span><span class="muted">${(() => { const n = ls.reduce((a, l) => a + qte(l), 0); return n + ' article' + (n > 1 ? 's' : ''); })()}</span></summary>
       <div class="vet-liste">${ls.map((l) => { const o = attente[l.row], sup = o && o.kind === 'delete', fl = surVet(l), dt = val(l, 'date');
-        return `<div class="vet-carte${sup ? ' sup' : ''}" data-q="${esc(l.v.join(' ').toLowerCase())}"><span class="vet-ico">👕</span><span class="grow"><b>${esc(qui(l))}</b><span>${grille ? itemsG(l).map((x) => `${esc(x.nom)}${x.taille ? ' · ' + esc(x.taille) : ''}${x.n > 1 ? ' × ' + x.n : ''}`).join('<br>') : `${esc(val(l, 'article') || '?')} · ${esc(val(l, 'taille') || '?')} × ${qte(l)}`}${prixL(l) != null ? (grille ? '<br>' : ' · ') + '<b>' + eur(prixL(l)) + '</b>' : ''}</span><span class="muted">${fl ? '✍️ ' + esc(fl) : ''}${fl && dt ? ' · ' : ''}${esc(dt)}</span></span>
+        return `<div class="vet-carte${sup ? ' sup' : ''}" data-q="${esc((l.v.join(' ') + ' ' + fl).toLowerCase())}"><span class="vet-ico">👕</span><span class="grow"><b>${esc(qui(l))}</b><span>${grille ? itemsG(l).map((x) => `${esc(x.nom)}${x.taille ? ' · ' + esc(x.taille) : ''}${x.n > 1 ? ' × ' + x.n : ''}`).join('<br>') : `${esc(val(l, 'article') || '?')} · ${esc(val(l, 'taille') || '?')} × ${qte(l)}`}${prixL(l) != null ? (grille ? '<br>' : ' · ') + '<b>' + eur(prixL(l)) + '</b>' : ''}</span><span class="muted">${fl ? (grille ? esc(fl) : '✍️ ' + esc(fl)) : ''}${fl && dt ? ' · ' : ''}${esc(dt)}</span></span>
           ${sup ? '<span class="muted">⏳ Suppression…</span>' : peut && c.statut >= 0 ? `<span class="vet-actions"><select data-vet-statut="${l.row}" aria-label="Statut">${[...new Set([...statuts, statutDe(l)])].map((x) => `<option${x === statutDe(l) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>${c.paye >= 0 ? `<button type="button" class="vet-paye ${payeDe(l) ? 'oui' : 'non'}" data-vet-paye="${l.row}" aria-pressed="${payeDe(l)}">${payeDe(l) ? '✅ Payé' : '💶 Pas payé'}</button>` : ''}${o ? '<small>⏳</small>' : ''}${grille ? '' : `<button class="btn petit danger" data-vet-suppr="${l.row}" aria-label="Supprimer">🗑️</button>`}</span>` : `<span class="vet-actions"><span class="vet-statut">${esc(statutDe(l))}</span>${c.paye >= 0 ? `<span class="vet-paye ${payeDe(l) ? 'oui' : 'non'}">${payeDe(l) ? '✅ Payé' : '💶 Pas payé'}</span>` : ''}</span>`}</div>`; }).join('')}</div></details>`; }).join('') || '<div class="vide">Aucune commande pour l’instant.</div>'}</div>
   `, { back: true });
   brancherLien();
