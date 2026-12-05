@@ -104,22 +104,32 @@ export function fusionEntetes(rows, hdr) {
 // Même mini-appli pour les costumes (commission Costumes) : même fichier que les échasses par défaut, onglet « costume » ou 2e onglet.
 export const INVENTAIRES = {
   echasses: { coll: 'echasses', ops: 'echassesOps', nomOnglet: /[ée]chasse/i, rang: 0, nom: 'Échasses' },
-  costumes: { coll: 'costumes', ops: 'costumesOps', nomOnglet: /costume|tenue/i, rang: 1, nom: 'Costumes', lienDe: 'echasses' }
+  costumes: { coll: 'costumes', ops: 'costumesOps', nomOnglet: /costume|tenue/i, sauf: /gar[çc]on/i, rang: 1, nom: 'Costumes', lienDe: ['echasses'] },
+  // Costumes garçon (demande de Rémi) : onglet « Costume garçon » du même fichier, créé s'il n'existe pas.
+  costumesGarcon: { coll: 'costumesGarcon', ops: 'costumesGarconOps', nomOnglet: /gar[çc]on/i, nom: 'Costumes garçon', lienDe: ['costumes', 'echasses'],
+    creer: { titre: 'Costume garçon', entetes: ['N°', 'Attribué à', 'Béret', 'Gilet', 'Guêtres (n°)', 'Pantalon', 'Chemise', 'Statut'] } }
 };
+const ongletDe = (ps, cfg) => ps.find((x) => cfg.nomOnglet.test(x.title) && !(cfg.sauf && cfg.sauf.test(x.title))) || (cfg.rang != null ? ps[cfg.rang] || ps[0] : null);
 export function choisirOngletInv(ps, gid, cfg) {
-  return ps.find((x) => gid != null && x.sheetId === gid) || ps.find((x) => cfg.nomOnglet.test(x.title)) || ps[cfg.rang] || ps[0];
+  return ps.find((x) => gid != null && x.sheetId === gid) || ongletDe(ps, cfg);
 }
 export async function synchroniserInventaire(cfg) {
   const conf = (await db.collection(cfg.coll).doc('conf').get()).data() || {};
   let lien = conf.lien || '';
-  if (!idDuLien(lien) && cfg.lienDe) lien = ((await db.collection(cfg.lienDe).doc('conf').get()).data() || {}).lien || '';
+  for (const de of cfg.lienDe || []) { if (idDuLien(lien)) break; lien = ((await db.collection(de).doc('conf').get()).data() || {}).lien || ''; }
   ID = idDuLien(lien);
   if (!ID) return { relie: false };
   const meta = await api('?fields=properties.title,sheets.properties(title,sheetId)');
-  const ps = (meta.sheets || []).map((s) => s.properties);
+  let ps = (meta.sheets || []).map((s) => s.properties);
+  if (cfg.creer && !ps.some((x) => cfg.nomOnglet.test(x.title))) {
+    // Onglet manquant : créé avec ses titres de colonnes (une seule fois).
+    await api(':batchUpdate', { method: 'POST', body: { requests: [{ addSheet: { properties: { title: cfg.creer.titre } } }] } });
+    await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data: [{ range: `'${cfg.creer.titre}'!A1:${colonne(cfg.creer.entetes.length - 1)}1`, values: [cfg.creer.entetes] }] } });
+    ps = ((await api('?fields=sheets.properties(title,sheetId)')).sheets || []).map((s) => s.properties);
+  }
   // Le lien des costumes peut venir des échasses : on ne suit son onglet (#gid) que s'il a été collé pour les costumes.
   const gid = conf.lien ? gidDuLien(conf.lien) : null;
-  const p = cfg.lienDe && !conf.lien ? (ps.find((x) => cfg.nomOnglet.test(x.title)) || ps[cfg.rang] || ps[0]) : choisirOngletInv(ps, gid, cfg);
+  const p = cfg.lienDe && !conf.lien ? ongletDe(ps, cfg) : choisirOngletInv(ps, gid, cfg);
   if (!p) throw new Error('Le fichier n’a pas d’onglet.');
   const ctx = { onglet: p.title, sheetId: p.sheetId };
   const ops = (await db.collection(cfg.ops).where('status', '==', 'pending').get()).docs.sort((a, b) => String(a.data().at).localeCompare(String(b.data().at)));

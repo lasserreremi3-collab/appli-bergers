@@ -48,6 +48,10 @@ test('échasses : lit l’onglet du lien, attribue, ajoute, supprime', async () 
   const fc = (await db.collection('costumes').doc('fichier').get()).data();
   assert.equal(fc.onglet, 'Feuille 1'); assert.match(fc.lienUtilise, /AAAAAAAA/);
   assert.equal(E.choisirOngletInv([{ title: 'Échasses', sheetId: 1 }, { title: 'Costumes', sheetId: 2 }], null, E.INVENTAIRES.costumes).sheetId, 2);
+  const ps3 = [{ title: 'Échasses', sheetId: 1 }, { title: 'Costume garçon', sheetId: 3 }, { title: 'Costume fille', sheetId: 2 }];
+  assert.equal(E.choisirOngletInv(ps3, null, E.INVENTAIRES.costumes).sheetId, 2);
+  assert.equal(E.choisirOngletInv(ps3, null, E.INVENTAIRES.costumesGarcon).sheetId, 3);
+  assert.equal(E.choisirOngletInv(ps3.slice(2), null, E.INVENTAIRES.costumesGarcon), null);
   server.close();
 });
 

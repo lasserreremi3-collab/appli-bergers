@@ -225,7 +225,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#echasses' || route === '#costumes' ? '#commissions' : route === '#vetements' ? (location.hash.includes('suivi') ? '#bureau' : '#accueil') : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#echasses' || route === '#costumes' || route === '#costumes-garcon' ? '#commissions' : route === '#vetements' ? (location.hash.includes('suivi') ? '#bureau' : '#accueil') : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
   const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -1765,7 +1765,7 @@ async function screenCommissions(param) {
       <div class="row wrap">${enTeteMaj(drive)}<a class="lien-drive" href="https://drive.google.com/drive/folders/${esc(param)}" target="_blank" rel="noopener noreferrer">Ouvrir dans Google Drive ↗</a></div>
     </section>
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#commissions">🧩 Commissions</a> › <a href="#commissions/${esc(comm.id)}">${esc(comm.titre)}</a>${fil.map((f) => ` › <a href="#commissions/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
-    ${comm.id === param && /costume|couture|tenue/i.test(comm.titre) ? `<a class="treso-carte ech-carte" href="#costumes/${esc(comm.id)}"><span class="pole-ico" aria-hidden="true">👗</span><span class="grow"><strong>Les costumes</strong><span class="muted">inventaire : disponibles ou attribués, et à qui</span></span><span class="fleche">→</span></a>` : ''}${comm.id === param && /mat[ée]riel/i.test(comm.titre) ? `<a class="treso-carte ech-carte" href="#echasses/${esc(comm.id)}"><span class="pole-ico" aria-hidden="true">🦩</span><span class="grow"><strong>Les échasses</strong><span class="muted">disponibles ou attribuées, et à qui</span></span><span class="fleche">→</span></a>` : ''}
+    ${comm.id === param && /costume|couture|tenue/i.test(comm.titre) ? `<a class="treso-carte ech-carte" href="#costumes/${esc(comm.id)}"><span class="pole-ico" aria-hidden="true">👗</span><span class="grow"><strong>Les costumes</strong><span class="muted">fille ou garçon : disponibles ou attribués, et à qui</span></span><span class="fleche">→</span></a>` : ''}${comm.id === param && /mat[ée]riel/i.test(comm.titre) ? `<a class="treso-carte ech-carte" href="#echasses/${esc(comm.id)}"><span class="pole-ico" aria-hidden="true">🦩</span><span class="grow"><strong>Les échasses</strong><span class="muted">disponibles ou attribuées, et à qui</span></span><span class="fleche">→</span></a>` : ''}
     ${comm.id === param && commAReparations(comm.titre) ? '<div id="rep-zone"><p class="muted">Chargement des réparations…</p></div>' : ''}
     <section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher dans la commission…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
@@ -3265,8 +3265,12 @@ async function screenAnalyse() {
 // Même mini-appli pour l'inventaire des costumes (commission Costumes, 2e onglet du même fichier) : demande de Rémi.
 const INV_UI = {
   echasses: { coll: 'echasses', ops: 'echassesOps', route: '#echasses', comm: 'Matériel', page: 'Échasses', emoji: '🦩', titre: 'Les échasses', plur: 'échasses', un: 'échasse', Un: 'Échasse', fem: true, role: 'echasses', intro: 'Disponibles ou attribuées, et à qui.' },
-  costumes: { coll: 'costumes', ops: 'costumesOps', route: '#costumes', comm: 'Costumes', page: 'Costumes', emoji: '👗', titre: 'Les costumes', plur: 'costumes', un: 'costume', Un: 'Costume', fem: false, role: '', intro: 'Disponibles ou attribués, et à qui.' }
+  costumes: { coll: 'costumes', ops: 'costumesOps', route: '#costumes', comm: 'Costumes', page: 'Costumes fille', emoji: '👗', titre: 'Les costumes fille', plur: 'costumes fille', un: 'costume', Un: 'Costume', fem: false, role: '', intro: 'Jupe, tablier, châle, coiffe : disponibles ou attribués, et à qui.' },
+  // Costumes garçon (demande de Rémi) : onglet « Costume garçon » du même fichier (béret, gilet, guêtres avec le n°, pantalon, chemise).
+  costumesGarcon: { coll: 'costumesGarcon', ops: 'costumesGarconOps', route: '#costumes-garcon', comm: 'Costumes', page: 'Costumes garçon', emoji: '👦', titre: 'Les costumes garçon', plur: 'costumes garçon', un: 'costume', Un: 'Costume', fem: false, role: '', intro: 'Béret, gilet, guêtres (avec le n°), pantalon, chemise : disponibles ou attribués, et à qui.' }
 };
+// Choix « fille / garçon » en haut des deux pages de costumes.
+const choixCostume = (kind, commId) => (kind === 'costumes' || kind === 'costumesGarcon') ? `<div class="cos-choix" role="tablist" aria-label="Costume fille ou garçon"><a role="tab" class="cos-onglet${kind === 'costumes' ? ' actif' : ''}" aria-selected="${kind === 'costumes'}" href="#costumes/${esc(commId)}">👗 Costume fille</a><a role="tab" class="cos-onglet${kind === 'costumesGarcon' ? ' actif' : ''}" aria-selected="${kind === 'costumesGarcon'}" href="#costumes-garcon/${esc(commId)}">👦 Costume garçon</a></div>` : '';
 Object.values(INV_UI).forEach((k) => { k.g = (f, m) => (k.fem ? f : m); k.nouveau = k.g('Nouvelle ', 'Nouveau ') + k.un; k.aucun = k.g('Aucune ', 'Aucun ') + k.un + ' ici.'; });
 const echParK = Object.fromEntries(Object.keys(INV_UI).map((k) => [k, { conf: null, data: null, ops: [], unsub: [], cle: '', filtre: 'tous', q: '' }]));
 let ech = echParK.echasses, K = INV_UI.echasses;
@@ -3276,13 +3280,13 @@ function abonnerEch() {
   const maj = () => {
     const cle = [!!ech0.conf, !!ech0.data, ech0.data && ech0.data.empreinte, ech0.data && ech0.data.error, ech0.conf && ech0.conf.lien, ech0.ops.map((x) => x.id + x.status).join(',')].join('|');
     if (cle === ech0.cle) return; ech0.cle = cle;
-    if (location.hash.startsWith(k.route) && !document.querySelector('.fenetre-fond')) render();
+    if (location.hash.split('/')[0] === k.route && !document.querySelector('.fenetre-fond')) render();
   };
   ech0.unsub.push(onSnapshot(doc(db, k.coll, 'conf'), (d) => { ech0.conf = d.exists() ? d.data() : {}; maj(); }, () => { ech0.conf = {}; maj(); }));
   ech0.unsub.push(onSnapshot(doc(db, k.coll, 'fichier'), (d) => { ech0.data = d.exists() ? adhParse(d.data()) : { vide: true }; maj(); }, () => { ech0.data = { vide: true }; maj(); }));
   ech0.unsub.push(onSnapshot(query(collection(db, k.ops), orderBy('at', 'desc'), limit(60)), (s) => { ech0.ops = s.docs.map((d) => ({ id: d.id, ...d.data() })); maj(); }, () => {}));
 }
-window.addEventListener('hashchange', () => { Object.entries(echParK).forEach(([k, e]) => { if (!location.hash.startsWith(INV_UI[k].route) && e.unsub.length) { e.unsub.forEach((u) => u()); e.unsub = []; e.cle = ''; e.data = null; e.conf = null; } }); });
+window.addEventListener('hashchange', () => { Object.entries(echParK).forEach(([k, e]) => { if (location.hash.split('/')[0] !== INV_UI[k].route && e.unsub.length) { e.unsub.forEach((u) => u()); e.unsub = []; e.cle = ''; e.data = null; e.conf = null; } }); });
 const echCols = (ent) => {
   const f = (re, sauf = []) => ent.findIndex((e, i) => !sauf.includes(i) && re.test(adhT(e)));
   let id = f(/^n°|^no\b|num[ée]ro|^num|r[ée]f|code|^id$/i); if (id < 0) id = 0;
@@ -3308,9 +3312,9 @@ async function screenInventaire(kind, commId) {
   if (!conf || !d) { layout(K.page, `${fil}<div class="vide">⏳ Chargement…</div>`, { back: true }); return; }
   const lien = conf.lien || d.lienUtilise || '';
   // Les costumes : la commission est retenue à la première visite de la présidence (pour donner l'accès à ses membres).
-  if (K.coll === 'costumes' && isPresidence() && !conf.comm) setDoc(doc(db, 'costumes', 'conf'), { comm: commId }, { merge: true }).catch(() => {});
+  if ((kind === 'costumes' || kind === 'costumesGarcon') && isPresidence() && !conf.comm && !(echParK.costumes.conf || {}).comm) setDoc(doc(db, 'costumes', 'conf'), { comm: commId }, { merge: true }).catch(() => {});
   const lu = d.at ? new Date(d.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-  const tete = pageHead('Commission ' + K.comm, K.emoji, K.titre, K.intro + ' Le fichier Google Sheets et l’appli se mettent à jour l’un l’autre en 5 minutes au plus.',
+  const tete = choixCostume(kind, commId) + pageHead('Commission ' + K.comm, K.emoji, K.titre, K.intro + ' Le fichier Google Sheets et l’appli se mettent à jour l’un l’autre en 5 minutes au plus.',
     `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)}</span>` : ''}${lien && isPresidence() ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a><button class="btn secondaire petit" id="ech-reglage">⚙️ Lien</button>` : ''}</div>`);
   const reglage = () => `<section class="bloc adh-reglage"><h3 class="bloc-titre">🔗 Relier le fichier des ${K.plur}</h3><ol class="adh-etapes">
       <li>Dans le fichier Google Sheets, bouton <b>Partager</b>, ajoutez en <b>Éditeur</b> :<br><code class="adh-sa">${COMPTE_SERVICE}</code> <button type="button" class="btn petit secondaire" data-action="adh-copier">📋 Copier</button></li>
@@ -3329,7 +3333,7 @@ async function screenInventaire(kind, commId) {
     const rg = document.getElementById('ech-reglage'); if (rg) rg.addEventListener('click', () => { fenetre('Fichier des ' + K.plur, reglage()); brancherLien(); });
   };
   if (!lien || !d.entetes) {
-    layout(K.page, `${fil}${tete}${d.error && lien ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}${lien && !d.error ? '<div class="vide">⏳ Le fichier est en cours de lecture (moins de 5 minutes)…</div>' : ''}${isPresidence() ? reglage() : `<div class="vide">${K.emoji} La présidence n’a pas encore relié le fichier des ${K.plur}.</div>`}`, { back: true });
+    layout(K.page, `${fil}${tete}${d.error && (lien || kind === 'costumesGarcon') ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}${(lien || kind === 'costumesGarcon') && !d.error ? `<div class="vide">⏳ ${kind === 'costumesGarcon' && !lien ? 'L’onglet « Costume garçon » du fichier des costumes est créé et lu (moins de 5 minutes)…' : 'Le fichier est en cours de lecture (moins de 5 minutes)…'}</div>` : ''}${kind === 'costumesGarcon' && !lien ? '' : isPresidence() ? reglage() : `<div class="vide">${K.emoji} La présidence n’a pas encore relié le fichier des ${K.plur}.</div>`}`, { back: true });
     brancherLien(); return;
   }
   const c = echCols(d.entetes), opts = d.options || {};
@@ -3725,7 +3729,7 @@ async function render() {
   try {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), evenements: screenEvenements, projet: () => screenProjet(param), editer: () => screenEditer(param),
-      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, echasses: () => screenEchasses(param), costumes: () => screenInventaire('costumes', param), vetements: () => screenVetements(param), analyse: screenAnalyse, tresorerie: screenTresorerie, profil: screenProfil,
+      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, echasses: () => screenEchasses(param), costumes: () => screenInventaire('costumes', param), 'costumes-garcon': () => screenInventaire('costumesGarcon', param), vetements: () => screenVetements(param), analyse: screenAnalyse, tresorerie: screenTresorerie, profil: screenProfil,
       entraineur: screenEntraineur, convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };
     if (seq !== renderSeq) return;

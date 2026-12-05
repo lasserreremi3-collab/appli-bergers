@@ -206,6 +206,22 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Costumes garçon : onglet « Costume garçon », mêmes droits que les costumes.
+    match /costumesGarcon/{id} {
+      allow read: if voitCos();
+      allow write: if id == 'conf' && isPresidence()
+        && request.resource.data.keys().hasOnly(['lien', 'comm', 'par', 'le'])
+        && request.resource.data.get('lien', '') is string && request.resource.data.get('lien', '').size() <= 400;
+    }
+    match /costumesGarconOps/{id} {
+      allow read: if voitCos();
+      allow create: if (isPresidence() || (isActive() && myCommissions().hasAny([commCos()])))
+        && request.resource.data.keys().hasOnly(['kind', 'row', 'expect', 'cells', 'vals', 'nom', 'by', 'byName', 'at', 'status'])
+        && request.resource.data.kind in ['set', 'add', 'delete']
+        && request.resource.data.status == 'pending' && request.resource.data.by == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // Membres du fichier Google Sheets (demande de Rémi) : présidence, secrétariat et trésorerie.
     // « fichier » est écrit par la synchro ; « conf » garde le lien collé dans l'appli.
     function gereAdh() { return canTreso() || isSecretariat(); }

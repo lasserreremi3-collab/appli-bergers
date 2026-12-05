@@ -1269,3 +1269,8 @@ button.vet-paye { cursor: pointer; }
 .vet-paye.oui { background: var(--vert-clair); border-color: var(--vert); color: #1f6b3a; }
 .vet-paye.non { background: #fff6e6; border-color: #f2c26b; color: #8a5a00; }
 .vet-paye-resume { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+/* Costumes : choix fille / garçon */
+.cos-choix { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; margin: 6px 0 12px; background: #fff; border: 2px solid #d9e8f5; border-radius: 999px; }
+.cos-onglet { text-align: center; padding: 10px 8px; border-radius: 999px; text-decoration: none; font-weight: 800; color: var(--bleu); white-space: nowrap; }
+.cos-onglet.actif { background: var(--bleu); color: #fff; box-shadow: var(--ombre); }
+@media (max-width: 360px) { .cos-onglet { font-size: .9rem; padding: 9px 4px; } }
