@@ -372,7 +372,7 @@ service cloud.firestore {
     match /danseursInfo/{id} {
       allow read: if voitTout();
       allow write: if isEntraineur() && request.resource.data.keys().hasOnly(['sexe', 'niveau', 'le'])
-        && request.resource.data.sexe in ['', 'g', 'f'] && request.resource.data.niveau in [0, 1, 2, 3];
+        && request.resource.data.sexe in ['', 'g', 'f'] && request.resource.data.niveau in [0, 1, 1.5, 2, 3];
     }
     match /presidence/{id} {
       allow read, write: if isPresidence();

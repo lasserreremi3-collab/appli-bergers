@@ -1829,7 +1829,9 @@ function filesHtml(x, nom, emo) {
   return `<div class="files files-${f.n}">${f.files.map((fl, i) => `<div class="file"><div class="file-t">File ${i + 1}</div><div class="file-meneur">🚩 ${fl.meneur ? `${emo(fl.meneur)} ${esc(nom(fl.meneur))}` : '<i>meneur à choisir</i>'}</div>${fl.suite.map((u, k) => `<div class="file-suiv"><span>${k + 1}</span>${emo(u)} ${esc(nom(u))}</div>`).join('') || '<div class="muted">personne derrière</div>'}</div>`).join('')}</div>${f.sans.length ? `<p class="muted" style="margin:0">À répartir : ${f.sans.map((u) => esc(nom(u))).join(', ')}</p>` : ''}`;
 }
 // Garçon / fille (pour la tenue) et niveau de chaque danseur (demande de Rémi), réglés par le moniteur : danseursInfo/<uid ou uid__enfant>.
-const NIVEAUX = [[1, '🌱', 'Débutant'], [2, '⭐', 'Confirmé'], [3, '🏆', 'Expert']];
+// « Intermédiaire » ajouté ensuite (Rémi, 6 déc.) : valeur 1.5 pour ne pas changer les niveaux déjà donnés.
+const NIVEAUX = [[1, '🌱', 'Débutant'], [1.5, '🌿', 'Intermédiaire'], [2, '⭐', 'Confirmé'], [3, '🏆', 'Expert']];
+const emoNiveau = (v) => (NIVEAUX.find(([k]) => k === Number(v)) || [])[1] || '';
 async function chargerInfosDanseurs() {
   const sn = await getDocs(collection(db, 'danseursInfo')).catch(() => null);
   return sn ? Object.fromEntries(sn.docs.map((d) => [d.id, d.data()])) : {};
@@ -1885,7 +1887,7 @@ async function screenDanseursInfo() {
       <span class="chips">${NIVEAUX.map(([v, e, l]) => `<button type="button" class="chip ${Number(i.niveau) === v ? 'on' : ''}" data-di="niveau" data-v="${v}" title="${l}">${e} ${l}</button>`).join('')}</span></div>`; };
   const bloc = (c, t) => { const l = gens.filter((g) => g.cat === c); return l.length ? `<section class="bloc"><h3 class="bloc-titre">${t} (${l.length})</h3><div class="di-liste">${l.map(ligne).join('')}</div></section>` : ''; };
   layout('Mes danseurs', `<nav class="fil" aria-label="Fil d’Ariane"><a href="#entraineur">🎯 Moniteur</a> › Garçon / fille et niveau</nav>
-    ${pageHead('Espace moniteur', '👦👧', 'Garçon / fille et niveau', 'Touchez pour régler. Dans le mémo, chaque danseur affiche 👦 ou 👧 (pour les tenues) et son niveau 🌱 ⭐ 🏆 ; les plus expérimentés sont proposés en premier pour les placements.')}
+    ${pageHead('Espace moniteur', '👦👧', 'Garçon / fille et niveau', 'Touchez pour régler. Dans le mémo, chaque danseur affiche 👦 ou 👧 (pour les tenues) et son niveau 🌱 🌿 ⭐ 🏆 ; les plus expérimentés sont proposés en premier pour les placements.')}
     ${bloc('echasses', '🦩 Échassiers')}${bloc('sol', '💃 Danseurs au sol')}${gens.length ? '' : '<div class="vide">Aucun danseur pour l’instant.</div>'}`, { back: true });
   document.querySelectorAll('[data-di]').forEach((b) => b.addEventListener('click', () => safe(async () => {
     const l = b.closest('.di-ligne'), k = l.dataset.k, champ = b.dataset.di, v = champ === 'niveau' ? Number(b.dataset.v) : b.dataset.v;
@@ -1926,7 +1928,7 @@ async function screenEntraineur(param) {
   layout('Moniteur', `
     ${pageHead('Espace moniteur', '🎯', 'Mémo des danses', 'Touchez un rendez-vous, ajoutez vos danses, puis touchez les prénoms pour placer les danseurs présents.')}
     <a class="coach-part" href="#entraineur/participation"><span class="cp-ico" aria-hidden="true">📊</span><span class="grow"><b>Participation des membres</b><small>Qui vient le plus ? Podium 🥇🥈🥉 et présences de la saison</small></span><span class="cp-fleche" aria-hidden="true">→</span></a>
-    <a class="coach-part cp-danseurs" href="#entraineur/danseurs"><span class="cp-ico" aria-hidden="true">👦👧</span><span class="grow"><b>Mes danseurs</b><small>Garçon ou fille pour la tenue, niveau 🌱 ⭐ 🏆 pour les placements</small></span><span class="cp-fleche" aria-hidden="true">→</span></a>
+    <a class="coach-part cp-danseurs" href="#entraineur/danseurs"><span class="cp-ico" aria-hidden="true">👦👧</span><span class="grow"><b>Mes danseurs</b><small>Garçon ou fille pour la tenue, niveau 🌱 🌿 ⭐ 🏆 pour les placements</small></span><span class="cp-fleche" aria-hidden="true">→</span></a>
     ${liste.length ? `<div class="coach-score"><span class="cs-ico" aria-hidden="true">${prets === liste.length ? '🏆' : prets ? '💪' : '🎯'}</span><div class="grow"><b>${prets} mémo${prets > 1 ? 's' : ''} prêt${prets > 1 ? 's' : ''} sur ${liste.length}</b><div class="bar"><div style="width:${Math.round((prets / liste.length) * 100)}%"></div></div></div></div>` : ''}
     <div class="liste">${liste.map((e, idx) => {
       const d = toDate(e.debut), m = memos[e.id], n = (m && m.danses || []).length, [ek, el] = etatMemo(m), c = nbCat[e.id] || {};
@@ -2005,7 +2007,7 @@ async function screenMemo(id) {
     const reste = x.danseurs.filter((u) => !(x.tetes || []).slice(0, n).includes(u));
     return `<div class="formation"><span class="muted">Formation :</span>
       <div class="chips">${[[0, 'Sans meneur'], [1, '🚩 1 meneur · 1 file'], [2, '🚩🚩 2 meneurs · 2 files']].map(([k, l]) => `<button type="button" class="chip ${n === k ? 'on' : ''}" data-f="${k}" data-grp="${grp}">${l}</button>`).join('')}</div>
-      ${n ? `<div class="grid2">${[0, 1].slice(0, n).map((i) => `<label class="field">🚩 Meneur de la file ${i + 1}<select data-tete="${i}" data-grp="${grp}"><option value="">— choisir —</option>${x.danseurs.map((u) => `<option value="${esc(u)}" ${f.files[i].meneur === u ? 'selected' : ''}>${emoDe(u)} ${esc(nomDe(u))}${'⭐'.repeat(Number((infos[u] || {}).niveau) || 0) ? ' ' + '⭐'.repeat(Number((infos[u] || {}).niveau) || 0) : ''}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
+      ${n ? `<div class="grid2">${[0, 1].slice(0, n).map((i) => `<label class="field">🚩 Meneur de la file ${i + 1}<select data-tete="${i}" data-grp="${grp}"><option value="">— choisir —</option>${x.danseurs.map((u) => `<option value="${esc(u)}" ${f.files[i].meneur === u ? 'selected' : ''}>${emoDe(u)} ${esc(nomDe(u))}${emoNiveau((infos[u] || {}).niveau) ? ' ' + emoNiveau((infos[u] || {}).niveau) : ''}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
       ${n === 2 && reste.length ? `<span class="muted">Qui va derrière quel meneur ?</span>${reste.map((u) => `<div class="row between file-choix"><span>${emoDe(u)} ${esc(nomDe(u))}</span><span class="chips">${[0, 1].map((i) => `<button type="button" class="chip ${(x.file || {})[u] === i ? 'on' : ''}" data-fi="${i}" data-fu="${esc(u)}" data-grp="${grp}">File ${i + 1}${f.files[i].meneur ? ' · ' + esc(nomDe(f.files[i].meneur).split(' ')[0]) : ''}</button>`).join('')}</span></div>`).join('')}` : ''}
       ${n ? filesHtml(x, nomDe, emoDe) : ''}
       ${n ? '<span class="muted">Dans une file, l’ordre suit l’ordre où vous avez placé les danseurs.</span>' : ''}</div>`;

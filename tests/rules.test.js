@@ -414,6 +414,7 @@ test('garçon / fille et niveau : le moniteur règle, les danseurs lisent', asyn
 
 test('danseurs hors appli : la présidence les ajoute sur un rendez-vous, même 2 jours avant', async () => {
   await assertSucceeds(setDoc(doc(as('presidente'), 'evenements', 'eProche', 'presences', 'm_abc'), { reponse: 'oui', categorie: 'echasses', nom: 'Léa Martin', sexe: 'f', niveau: 2, manuel: true }));
+  await assertSucceeds(setDoc(doc(as('coach'), 'danseursInfo', 'danseur'), { sexe: 'g', niveau: 1.5 }));
   await assertFails(setDoc(doc(as('danseur'), 'evenements', 'e1', 'presences', 'm_abd'), { reponse: 'oui', categorie: 'echasses', manuel: true }));
   await assertSucceeds(deleteDoc(doc(as('presidente'), 'evenements', 'eProche', 'presences', 'm_abc')));
 });
