@@ -1319,3 +1319,6 @@ button.vet-paye { cursor: pointer; }
 .di-man{display:inline-flex;align-items:center;gap:4px;margin-left:8px;font-weight:600;font-size:13px;vertical-align:middle}
 .manuel-ajout{margin-top:8px}.manuel-ajout>summary{list-style:none;display:inline-flex}.manuel-ajout>summary::-webkit-details-marker{display:none}
 .manuel-ajout .form-manuel{margin-top:10px}
+
+/* L’attribut hidden doit toujours cacher, même sur un élément en display:flex (recherche des échasses…). */
+[hidden] { display: none !important; }

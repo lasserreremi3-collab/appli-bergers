@@ -3573,7 +3573,8 @@ async function screenInventaire(kind, commId) {
   const nomL = (l) => K.Un + ' ' + (adhT(l.v[c.id]) || l.row);
   document.querySelectorAll('[data-ech-f]').forEach((b) => b.addEventListener('click', () => { ech.filtre = b.dataset.echF; render(); }));
   const ch = document.getElementById('ech-cherche');
-  const filtrer = () => { const q = ch.value.trim().toLowerCase(); ech.q = ch.value; document.querySelectorAll('.ech-liste .ech-carte').forEach((x) => { x.hidden = q && !x.dataset.q.includes(q); }); };
+  const sansAcc = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const filtrer = () => { const q = sansAcc(ch.value.trim()); ech.q = ch.value; document.querySelectorAll('.ech-liste .ech-carte').forEach((x) => { x.hidden = !!q && !q.split(/\s+/).every((m) => sansAcc(x.dataset.q || x.textContent).includes(m)); }); };
   ch.addEventListener('input', filtrer); if (ech.q) filtrer();
   document.querySelectorAll('[data-ech-rendre]').forEach((b) => b.addEventListener('click', () => safe(async () => {
     const l = parRow[b.dataset.echRendre], cells = { [c.att]: '' }; if (c.st >= 0) cells[c.st] = optVal(/dispo|libre/i, 'Disponible');
