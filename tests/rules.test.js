@@ -406,3 +406,8 @@ test('costumes : la commission costumes lit et demande des modifications', async
   const op = (uid) => addDoc(collection(as(uid), 'costumesOps'), { kind: 'set', row: 2, expect: 'a', cells: { 3: 'Léa' }, by: uid, at: 'x', status: 'pending' });
   await assertSucceeds(op('commis')); await assertFails(op('membre'));
 });
+
+test('garçon / fille et niveau : le moniteur règle, les danseurs lisent', async () => {
+  await assertFails(setDoc(doc(as('danseur'), 'danseursInfo', 'danseur'), { sexe: 'g', niveau: 3 }));
+  await assertSucceeds(getDoc(doc(as('danseur'), 'danseursInfo', 'x')));
+});

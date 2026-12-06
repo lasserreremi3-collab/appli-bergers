@@ -366,6 +366,12 @@ service cloud.firestore {
       allow create, update: if isPresidence() && request.resource.data.keys().hasOnly(['donnees', 'organisateur', 'date', 'total', 'majPar', 'majLe', 'pdf'])
         && request.resource.data.pdf.html.size() < 900000;
     }
+    // Garçon / fille et niveau des danseurs : réglés par le moniteur, lus par ceux qui voient les présences.
+    match /danseursInfo/{id} {
+      allow read: if voitTout();
+      allow write: if isEntraineur() && request.resource.data.keys().hasOnly(['sexe', 'niveau', 'le'])
+        && request.resource.data.sexe in ['', 'g', 'f'] && request.resource.data.niveau in [0, 1, 2, 3];
+    }
     match /presidence/{id} {
       allow read, write: if isPresidence();
     }
