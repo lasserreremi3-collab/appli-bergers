@@ -1835,63 +1835,40 @@ async function chargerInfosDanseurs() {
   return sn ? Object.fromEntries(sn.docs.map((d) => [d.id, d.data()])) : {};
 }
 const tagDanseur = (i) => { if (!i) return ''; const n = NIVEAUX.find(([k]) => k === Number(i.niveau)); const t = (i.sexe === 'g' ? '👦' : i.sexe === 'f' ? '👧' : '') + (n ? n[1] : ''); return t ? ` <span class="tag-danseur" title="${i.sexe === 'g' ? 'Garçon' : i.sexe === 'f' ? 'Fille' : ''}${n ? ' · ' + n[2] : ''}">${t}</span>` : ''; };
-// Danseurs hors appli (demande de Rémi, 6 déc.) : la présidence ajoute elle-même des danseurs qui n'ont pas de compte,
-// avec échasses ou sol, tenue garçon ou fille et niveau, puis les marque présents sur les sorties et entraînements.
-// danseursManuels/<id> {nom, categorie} ; garçon/fille et niveau dans danseursInfo/m_<id> (comme les autres danseurs) ;
-// présence dans presences (ou reponses) /m_<id> {reponse, categorie, nom, manuel: true}.
+// Danseurs hors appli (demande de Rémi, 6 déc.) : sur chaque sortie ou entraînement, la présidence ajoute elle-même
+// des danseurs sans compte (échasses ou sol, tenue garçon ou fille, niveau), pour que le moniteur les ait dans son mémo.
+// Rien n'est gardé d'une sortie à l'autre (choix de Rémi) : presences (ou reponses) /m_<id> {reponse 'oui', categorie, nom, sexe, niveau, manuel: true}.
 const zoneManuels = (e) => (isPresidence() && e && e.id && estSortie(e) ? `<div class="manuels-zone" data-ev="${esc(e.id)}"></div>` : '');
-let manuelsCache = null;
-async function chargerManuels(force) {
-  if (!manuelsCache || force) {
-    const [sn, infos] = await Promise.all([getDocs(collection(db, 'danseursManuels')).catch(() => null), chargerInfosDanseurs()]);
-    manuelsCache = (sn ? sn.docs.map((d) => ({ id: d.id, ...d.data(), ...(infos['m_' + d.id] || {}) })) : []).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
-  }
-  return manuelsCache;
-}
-const formManuel = (m = {}) => `<form class="form-manuel vue-col">
-    <label class="field">Prénom et nom<input name="nom" required maxlength="60" value="${esc(m.nom || '')}" placeholder="ex. Léa Martin"></label>
-    <div class="chips" data-champ="categorie">${[['echasses', '🦩 Échasses'], ['sol', '💃 Au sol']].map(([v, l]) => `<button type="button" class="chip ${(m.categorie || 'echasses') === v ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
-    <div class="chips" data-champ="sexe">${[['g', '👦 Tenue garçon'], ['f', '👧 Tenue fille']].map(([v, l]) => `<button type="button" class="chip ${m.sexe === v ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
-    <div class="chips" data-champ="niveau">${NIVEAUX.map(([v, e, l]) => `<button type="button" class="chip ${Number(m.niveau) === v ? 'on' : ''}" data-v="${v}">${e} ${l}</button>`).join('')}</div>
-    <button class="btn petit" type="submit">${m.id ? '💾 Enregistrer' : '➕ Ajouter ce danseur'}</button></form>`;
-// Branche un formulaire : chips à choix unique, puis enregistrement. Rend l'id du danseur.
-function brancherFormManuel(fo, m, apres) {
-  const val = { categorie: m.categorie || 'echasses', sexe: m.sexe || '', niveau: Number(m.niveau) || 0 };
-  fo.querySelectorAll('[data-champ]').forEach((g) => g.addEventListener('click', (ev) => {
-    const b = ev.target.closest('.chip'); if (!b) return;
-    const c = g.dataset.champ, v = c === 'niveau' ? Number(b.dataset.v) : b.dataset.v;
-    val[c] = c !== 'categorie' && val[c] === v ? (c === 'niveau' ? 0 : '') : v;
-    g.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', String(x.dataset.v) === String(val[c])));
-  }));
-  fo.addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
-    const nom = fo.nom.value.trim(); if (!nom) return;
-    const ref = m.id ? doc(db, 'danseursManuels', m.id) : doc(collection(db, 'danseursManuels'));
-    await Promise.all([setDoc(ref, { nom, categorie: val.categorie, le: serverTimestamp() }), setDoc(doc(db, 'danseursInfo', 'm_' + ref.id), { sexe: val.sexe, niveau: val.niveau, le: serverTimestamp() })]);
-    await chargerManuels(true);
-    toast(m.id ? 'Enregistré' : 'Danseur ajouté');
-    if (apres) await apres(ref.id, { nom, categorie: val.categorie });
-  }); });
-}
+const formManuel = () => `<form class="form-manuel vue-col">
+    <label class="field">Prénom et nom<input name="nom" required maxlength="60" placeholder="ex. Léa Martin"></label>
+    <div class="chips" data-champ="categorie">${[['echasses', '🦩 Échasses'], ['sol', '💃 Au sol']].map(([v, l], i) => `<button type="button" class="chip ${i ? '' : 'on'}" data-v="${v}">${l}</button>`).join('')}</div>
+    <div class="chips" data-champ="sexe">${[['g', '👦 Tenue garçon'], ['f', '👧 Tenue fille']].map(([v, l]) => `<button type="button" class="chip" data-v="${v}">${l}</button>`).join('')}</div>
+    <div class="chips" data-champ="niveau">${NIVEAUX.map(([v, e, l]) => `<button type="button" class="chip" data-v="${v}">${e} ${l}</button>`).join('')}</div>
+    <button class="btn petit" type="submit">➕ Ajouter à ce rendez-vous</button></form>`;
 async function remplirManuels() {
   for (const z of document.querySelectorAll('.manuels-zone')) {
     const id = z.dataset.ev;
-    const [liste, pres] = await Promise.all([chargerManuels(), loadSub(evPath(id).join('/') + '/' + presColl(id)).catch(() => ({}))]);
-    const ligne = (m) => { const r = (pres['m_' + m.id] || {}).reponse; return `<div class="enfant-ligne"><span class="grow">${m.categorie === 'sol' ? '💃' : '🦩'} ${esc(m.nom)}${tagDanseur(m)}</span><div class="pres-rapide" role="group" aria-label="${esc(m.nom)}"><button class="pr pr-oui ${r === 'oui' ? 'on' : ''}" data-man="oui" data-m="${esc(m.id)}" aria-label="Présent">✅</button><button class="pr pr-non ${r === 'non' ? 'on' : ''}" data-man="non" data-m="${esc(m.id)}" aria-label="Absent">❌</button></div></div>`; };
-    const nb = liste.filter((m) => (pres['m_' + m.id] || {}).reponse === 'oui').length;
-    z.innerHTML = `<div class="enfants-titre">✍️ Danseurs hors appli${nb ? ` · ${nb} présent${nb > 1 ? 's' : ''}` : ''}</div>
-      <p class="muted" style="margin:0 0 6px">Réservé à la présidence : des danseurs sans compte, comptés pour le moniteur.</p>
-      ${liste.map(ligne).join('') || '<p class="muted" style="margin:0">Personne pour l’instant.</p>'}
-      <details class="manuel-ajout"><summary class="btn petit secondaire">➕ Ajouter un danseur hors appli</summary>${formManuel()}</details>
-      ${liste.length ? '<a class="lien-drive" href="#entraineur/danseurs">✏️ Modifier ou retirer ces danseurs →</a>' : ''}`;
-    const marquer = (m, rep) => setDoc(presDoc(id, 'm_' + m.id), { reponse: rep, categorie: m.categorie === 'sol' ? 'sol' : 'echasses', nom: m.nom, manuel: true, le: serverTimestamp() });
-    z.querySelectorAll('[data-man]').forEach((b) => b.addEventListener('click', () => safe(async () => {
-      const m = liste.find((x) => x.id === b.dataset.m); if (!m) return;
-      const r = (pres['m_' + m.id] || {}).reponse;
-      if (r === b.dataset.man) { await deleteDoc(presDoc(id, 'm_' + m.id)); delete pres['m_' + m.id]; }
-      else { await marquer(m, b.dataset.man); pres['m_' + m.id] = { reponse: b.dataset.man }; if (b.dataset.man === 'oui') confettis(b); }
-      remplirManuels();
-    })));
-    brancherFormManuel(z.querySelector('.form-manuel'), {}, async (mid, m) => { await marquer({ id: mid, ...m }, 'oui'); remplirManuels(); });
+    const pres = await loadSub(evPath(id).join('/') + '/' + presColl(id)).catch(() => ({}));
+    const liste = Object.entries(pres).filter(([k, p]) => k.startsWith('m_') && p.manuel).map(([k, p]) => ({ k, ...p })).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
+    z.innerHTML = `<div class="enfants-titre">✍️ Danseurs hors appli${liste.length ? ` · ${liste.length}` : ''}</div>
+      <p class="muted" style="margin:0 0 6px">Réservé à la présidence : des danseurs sans compte, ajoutés pour ce rendez-vous seulement. Le moniteur les voit présents dans son mémo.</p>
+      ${liste.map((m) => `<div class="enfant-ligne"><span class="grow">${m.categorie === 'sol' ? '💃' : '🦩'} ${esc(m.nom)}${tagDanseur(m)}</span><button type="button" class="nav-btn" data-man-suppr="${esc(m.k)}" aria-label="Retirer ${esc(m.nom)}">🗑️</button></div>`).join('')}
+      <details class="manuel-ajout"><summary class="btn petit secondaire">➕ Ajouter un danseur hors appli</summary>${formManuel()}</details>`;
+    z.querySelectorAll('[data-man-suppr]').forEach((b) => b.addEventListener('click', () => safe(async () => { await deleteDoc(presDoc(id, b.dataset.manSuppr)); toast('🗑️ Retiré'); remplirManuels(); })));
+    const fo = z.querySelector('.form-manuel');
+    const val = { categorie: 'echasses', sexe: '', niveau: 0 };
+    fo.querySelectorAll('[data-champ]').forEach((g) => g.addEventListener('click', (ev) => {
+      const b = ev.target.closest('.chip'); if (!b) return;
+      const c = g.dataset.champ, v = c === 'niveau' ? Number(b.dataset.v) : b.dataset.v;
+      val[c] = c !== 'categorie' && val[c] === v ? (c === 'niveau' ? 0 : '') : v;
+      g.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', String(x.dataset.v) === String(val[c])));
+    }));
+    fo.addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
+      const nom = fo.nom.value.trim(); if (!nom) return;
+      const k = 'm_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      await setDoc(presDoc(id, k), { reponse: 'oui', categorie: val.categorie, nom, sexe: val.sexe, niveau: val.niveau, manuel: true, le: serverTimestamp() });
+      toast('Danseur ajouté'); confettis(fo.querySelector('button[type=submit]')); remplirManuels();
+    }); });
   }
 }
 async function screenDanseursInfo() {
@@ -1902,29 +1879,14 @@ async function screenDanseursInfo() {
     if (r.includes('echasses') || r.includes('sol')) gens.push({ k: m.id, nom: m.nom || '?', cat: r.includes('echasses') ? 'echasses' : 'sol' });
     (m.enfants || []).forEach((en) => gens.push({ k: m.id + '__' + en.id, nom: en.prenom + ' 👶', cat: en.categorie === 'echasses' ? 'echasses' : 'sol' }));
   });
-  const manuels = await chargerManuels(true);
-  manuels.forEach((m) => gens.push({ k: 'm_' + m.id, nom: m.nom || '?', cat: m.categorie === 'sol' ? 'sol' : 'echasses', manuel: m }));
   gens.sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
-  const outilsManuel = (g) => (g.manuel && isPresidence() ? `<span class="di-man"><span class="muted">✍️ hors appli</span><button type="button" class="nav-btn" data-man-edit="${esc(g.manuel.id)}" aria-label="Modifier">✏️</button><button type="button" class="nav-btn" data-man-suppr="${esc(g.manuel.id)}" aria-label="Retirer">🗑️</button></span>` : g.manuel ? ' <span class="muted">✍️</span>' : '');
-  const ligne = (g) => { const i = infos[g.k] || {}; return `<div class="di-ligne" data-k="${esc(g.k)}"><b class="grow">${esc(g.nom)}${outilsManuel(g)}</b>
+  const ligne = (g) => { const i = infos[g.k] || {}; return `<div class="di-ligne" data-k="${esc(g.k)}"><b class="grow">${esc(g.nom)}</b>
       <span class="chips">${[['g', '👦 Garçon'], ['f', '👧 Fille']].map(([v, l]) => `<button type="button" class="chip ${i.sexe === v ? 'on' : ''}" data-di="sexe" data-v="${v}">${l}</button>`).join('')}</span>
       <span class="chips">${NIVEAUX.map(([v, e, l]) => `<button type="button" class="chip ${Number(i.niveau) === v ? 'on' : ''}" data-di="niveau" data-v="${v}" title="${l}">${e} ${l}</button>`).join('')}</span></div>`; };
   const bloc = (c, t) => { const l = gens.filter((g) => g.cat === c); return l.length ? `<section class="bloc"><h3 class="bloc-titre">${t} (${l.length})</h3><div class="di-liste">${l.map(ligne).join('')}</div></section>` : ''; };
   layout('Mes danseurs', `<nav class="fil" aria-label="Fil d’Ariane"><a href="#entraineur">🎯 Moniteur</a> › Garçon / fille et niveau</nav>
     ${pageHead('Espace moniteur', '👦👧', 'Garçon / fille et niveau', 'Touchez pour régler. Dans le mémo, chaque danseur affiche 👦 ou 👧 (pour les tenues) et son niveau 🌱 ⭐ 🏆 ; les plus expérimentés sont proposés en premier pour les placements.')}
-    ${isPresidence() ? `<section class="bloc"><details class="manuel-ajout"><summary class="btn petit secondaire">➕ Ajouter un danseur hors appli</summary><p class="muted">Pour un danseur qui n’a pas de compte. Vous le marquez ensuite présent sur chaque sortie ou entraînement.</p>${formManuel()}</details></section>` : ''}
     ${bloc('echasses', '🦩 Échassiers')}${bloc('sol', '💃 Danseurs au sol')}${gens.length ? '' : '<div class="vide">Aucun danseur pour l’instant.</div>'}`, { back: true });
-  const fa = document.querySelector('.bloc .form-manuel');
-  if (fa) brancherFormManuel(fa, {}, () => screenDanseursInfo());
-  document.querySelectorAll('[data-man-edit]').forEach((b) => b.addEventListener('click', () => {
-    const m = manuels.find((x) => x.id === b.dataset.manEdit); if (!m) return;
-    fenetre('✏️ ' + m.nom, formManuel(m));
-    brancherFormManuel(document.querySelector('.fenetre .form-manuel'), m, () => { fermerFenetre(); screenDanseursInfo(); });
-  }));
-  document.querySelectorAll('[data-man-suppr]').forEach((b) => b.addEventListener('click', () => {
-    const m = manuels.find((x) => x.id === b.dataset.manSuppr); if (!m || !confirm(`Retirer « ${m.nom} » de la liste ? Ses présences déjà notées restent.`)) return;
-    safe(async () => { await Promise.all([deleteDoc(doc(db, 'danseursManuels', m.id)), deleteDoc(doc(db, 'danseursInfo', 'm_' + m.id))]); toast('🗑️ Retiré'); screenDanseursInfo(); });
-  }));
   document.querySelectorAll('[data-di]').forEach((b) => b.addEventListener('click', () => safe(async () => {
     const l = b.closest('.di-ligne'), k = l.dataset.k, champ = b.dataset.di, v = champ === 'niveau' ? Number(b.dataset.v) : b.dataset.v;
     const i = { ...(infos[k] || {}) }, enleve = i[champ] === v;
@@ -1981,6 +1943,7 @@ async function screenMemo(id) {
   else { const s = await getDoc(doc(db, 'evenements', id)); if (s.exists()) e = { id, ...s.data() }; }
   if (!e) { layout('Introuvable', '<p>Ce rendez-vous n’existe plus.</p>', { back: true }); return; }
   const [pres, m, membres, infos] = await Promise.all([loadSub(evPath(id).join('/') + '/' + presColl(id)), getDoc(memoDoc(id)), loadMembres().catch(() => []), chargerInfosDanseurs()]);
+  Object.entries(pres).forEach(([uid, p]) => { if (p.manuel) infos[uid] = { sexe: p.sexe || '', niveau: Number(p.niveau) || 0 }; });
   const tagD = (uid) => tagDanseur(infos[uid]);
   // Échasses ou sol d'après le rôle actuel du membre (rôles Danseur échasses / Danseuse au sol), sinon d'après sa réponse.
   const rolesDe = Object.fromEntries(membres.map((x) => [x.id, x.roles || []]));
