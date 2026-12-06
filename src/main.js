@@ -1825,8 +1825,16 @@ function filesHtml(x, nom, emo) {
   if (!f) return '';
   return `<div class="files files-${f.n}">${f.files.map((fl, i) => `<div class="file"><div class="file-t">File ${i + 1}</div><div class="file-meneur">🚩 ${fl.meneur ? `${emo(fl.meneur)} ${esc(nom(fl.meneur))}` : '<i>meneur à choisir</i>'}</div>${fl.suite.map((u, k) => `<div class="file-suiv"><span>${k + 1}</span>${emo(u)} ${esc(nom(u))}</div>`).join('') || '<div class="muted">personne derrière</div>'}</div>`).join('')}</div>${f.sans.length ? `<p class="muted" style="margin:0">À répartir : ${f.sans.map((u) => esc(nom(u))).join(', ')}</p>` : ''}`;
 }
-async function screenEntraineur() {
+async function screenEntraineur(param) {
   if (!isEntraineur()) { location.hash = '#accueil'; return; }
+  // Participation des membres aussi pour le moniteur (demande de Rémi), sur sa propre page.
+  if (param === 'participation') {
+    layout('Participation', `<nav class="fil" aria-label="Fil d’Ariane"><a href="#entraineur">🎯 Moniteur</a> › Participation</nav>
+      ${pageHead('Espace moniteur', '📊', 'Participation des membres', 'Qui est venu aux entraînements, aux sorties et aux autres rendez-vous de la saison. Le podium récompense les plus fidèles !')}
+      ${carteParticipation()}`, { back: true });
+    remplirParticipation();
+    return;
+  }
   const now = new Date(Date.now() - 6 * 3600e3), fin = new Date(Date.now() + 75 * 86400e3);
   // Entraînements et sorties de l'appli, plus les rendez-vous des agendas Google ouverts aux danseurs ou aux moniteurs.
   // Seulement les sorties et les entraînements (demande de Rémi) : pas les événements, y compris ceux des agendas Google reliés.
@@ -1844,6 +1852,7 @@ async function screenEntraineur() {
   const liste = evts.slice(0, 30), prets = liste.filter((e) => etatMemo(memos[e.id])[0] === 'pret').length;
   layout('Moniteur', `
     ${pageHead('Espace moniteur', '🎯', 'Mémo des danses', 'Touchez un rendez-vous, ajoutez vos danses, puis touchez les prénoms pour placer les danseurs présents.')}
+    <a class="coach-part" href="#entraineur/participation"><span class="cp-ico" aria-hidden="true">📊</span><span class="grow"><b>Participation des membres</b><small>Qui vient le plus ? Podium 🥇🥈🥉 et présences de la saison</small></span><span class="cp-fleche" aria-hidden="true">→</span></a>
     ${liste.length ? `<div class="coach-score"><span class="cs-ico" aria-hidden="true">${prets === liste.length ? '🏆' : prets ? '💪' : '🎯'}</span><div class="grow"><b>${prets} mémo${prets > 1 ? 's' : ''} prêt${prets > 1 ? 's' : ''} sur ${liste.length}</b><div class="bar"><div style="width:${Math.round((prets / liste.length) * 100)}%"></div></div></div></div>` : ''}
     <div class="liste">${liste.map((e, idx) => {
       const d = toDate(e.debut), m = memos[e.id], n = (m && m.danses || []).length, [ek, el] = etatMemo(m), c = nbCat[e.id] || {};
@@ -2354,7 +2363,7 @@ let partSaison = null, partDonnees = null, partMinuteur = null;
 const debutSaison = (d = new Date()) => new Date(d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1, 8, 1);
 const libSaison = (d) => `${d.getFullYear()}-${d.getFullYear() + 1}`;
 function carteParticipation() {
-  return `<section class="bloc part-carte" id="participation"><div class="row between wrap"><h3 class="bloc-titre">📊 Participation des membres</h3><span class="row" style="gap:6px"><button class="btn petit secondaire" type="button" data-action="part-maj" aria-label="Actualiser">↻</button><button class="btn petit secondaire" type="button" data-action="part-csv">⬇️ Fichier tableur</button><button class="btn petit" type="button" data-action="part-extraire">📤 Extraire dans Google Sheets</button></span></div><div id="part-sheet" class="muted"></div><div id="part-corps"><p class="muted">Calcul en cours…</p></div></section>`;
+  return `<section class="bloc part-carte" id="participation"><div class="row between wrap"><h3 class="bloc-titre">📊 Participation des membres</h3><span class="row" style="gap:6px"><button class="btn petit secondaire" type="button" data-action="part-maj" aria-label="Actualiser">↻</button><button class="btn petit secondaire" type="button" data-action="part-csv">⬇️ Fichier tableur</button>${isPresidence() ? '<button class="btn petit" type="button" data-action="part-extraire">📤 Extraire dans Google Sheets</button>' : ''}</span></div><div id="part-sheet" class="muted"></div><div id="part-corps"><p class="muted">Calcul en cours…</p></div></section>`;
 }
 async function calcParticipation(debut) {
   const fin = new Date(debut.getFullYear() + 1, 8, 1), now = new Date();
@@ -2438,7 +2447,7 @@ async function remplirParticipation(force) {
   if (!b2) return;
   const arch = ((partArchives && partArchives.liste) || []).filter((a) => a.saison === libSaison(partSaison));
   const vide = !partDonnees.liste.length;
-  b2.innerHTML = tete + (arch.length && vide ? htmlArchives(arch) : htmlParticipation(partDonnees) + (arch.length ? htmlArchives(arch) : '')) + `<p class="muted" style="margin:6px 0 0">Mis à jour à ${fmtHeure(partDonnees.maj)} · se met à jour tout seul toutes les 2 minutes.</p>` + reglagesArchives();
+  b2.innerHTML = tete + (arch.length && vide ? htmlArchives(arch) : htmlParticipation(partDonnees) + (arch.length ? htmlArchives(arch) : '')) + `<p class="muted" style="margin:6px 0 0">Mis à jour à ${fmtHeure(partDonnees.maj)} · se met à jour tout seul toutes les 2 minutes.</p>` + (isPresidence() ? reglagesArchives() : '');
   clearTimeout(partMinuteur);
   partMinuteur = setTimeout(() => { if (document.getElementById('part-corps')) remplirParticipation(true); }, 120e3);
 }
@@ -3855,7 +3864,7 @@ async function render() {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), evenements: screenEvenements, projet: () => screenProjet(param), editer: () => screenEditer(param),
       membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, echasses: () => screenEchasses(param), costumes: () => screenInventaire('costumes', param), 'costumes-garcon': () => screenInventaire('costumesGarcon', param), vetements: () => screenVetements(param), analyse: screenAnalyse, tresorerie: screenTresorerie, profil: screenProfil,
-      entraineur: screenEntraineur, convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
+      entraineur: () => screenEntraineur(param), convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };
     if (seq !== renderSeq) return;
     await (screens[route] || screenAccueil)();
