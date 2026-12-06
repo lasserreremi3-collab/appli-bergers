@@ -30,7 +30,9 @@ service cloud.firestore {
     function isEntraineur() { return isPresidence() || hasRole('entraineur'); }
     function voitTout() { return isBureau() || (isActive() && myRoles().hasAny(['echasses', 'sol', 'entraineur'])); }
     // Parent : répond pour ses enfants (sans compte), sous l'identifiant <uid du parent>__<id de l'enfant>.
-    function pourMoi(uid) { return request.auth.uid == uid || (hasRole('parent') && uid.matches(request.auth.uid + '__[A-Za-z0-9]{1,20}')); }
+    function pourMoi(uid) { return request.auth.uid == uid || (hasRole('parent') && uid.matches(request.auth.uid + '__[A-Za-z0-9]{1,20}')) || horsAppli(uid); }
+    // Danseurs hors appli (sans compte) : la présidence répond pour eux, documents m_<id>.
+    function horsAppli(uid) { return isPresidence() && uid.matches('m_[A-Za-z0-9]{1,30}'); }
     function myCommissions() { return hasDoc() ? me().get('commissions', []) : []; }
     function canAgenda(t) {
       return t in ['sortie', 'entrainement', 'evenement'] && (isSecretariat() || (t == 'entrainement' && hasRole('entraineur')));
@@ -371,6 +373,15 @@ service cloud.firestore {
       allow read: if voitTout();
       allow write: if isEntraineur() && request.resource.data.keys().hasOnly(['sexe', 'niveau', 'le'])
         && request.resource.data.sexe in ['', 'g', 'f'] && request.resource.data.niveau in [0, 1, 2, 3];
+      allow delete: if isPresidence() && id.matches('m_.*');
+    }
+    // Danseurs hors appli ajoutés par la présidence (demande de Rémi, 6 déc.).
+    match /danseursManuels/{id} {
+      allow read: if voitTout();
+      allow delete: if isPresidence();
+      allow create, update: if isPresidence() && request.resource.data.keys().hasOnly(['nom', 'categorie', 'le'])
+        && request.resource.data.nom is string && request.resource.data.nom.size() > 0 && request.resource.data.nom.size() <= 60
+        && request.resource.data.categorie in ['echasses', 'sol'];
     }
     match /presidence/{id} {
       allow read, write: if isPresidence();

@@ -1315,3 +1315,7 @@ button.vet-paye { cursor: pointer; }
 .di-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border: 2px solid #d9e8f5; border-radius: 14px; background: #fff; }
 .di-ligne .grow { min-width: 120px; }
 @media (max-width: 420px) { .di-ligne .grow { flex-basis: 100%; } }
+/* Danseurs hors appli (ajoutés par la présidence) */
+.di-man{display:inline-flex;align-items:center;gap:4px;margin-left:8px;font-weight:600;font-size:13px;vertical-align:middle}
+.manuel-ajout{margin-top:8px}.manuel-ajout>summary{list-style:none;display:inline-flex}.manuel-ajout>summary::-webkit-details-marker{display:none}
+.manuel-ajout .form-manuel{margin-top:10px}

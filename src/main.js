@@ -144,6 +144,7 @@ function fenetre(titre, contenu) {
   document.body.appendChild(f);
   document.body.classList.add('fenetre-ouverte');
   remplirEnfants();
+  remplirManuels();
 }
 function fermerFenetre() {
   document.querySelectorAll('.fenetre-fond').forEach((x) => x.remove());
@@ -167,7 +168,7 @@ function resumeEvt(e) {
     </div>
     ${e.description ? `<p class="resume-desc">${esc(e.description.length > 280 ? e.description.slice(0, 280) + '…' : e.description)}</p>` : ''}
     ${peutRepondre(e) ? `<span class="muted">Ma présence</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}` : ''}
-    ${zoneEnfants(e)}
+    ${zoneEnfants(e)}${zoneManuels(e)}
     <div class="row wrap"><a class="btn petit" href="#evenement/${esc(e.id)}">Voir la fiche${(e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 ? ' et répondre' : ''} →</a>${canAgenda(e.type) ? `<a class="btn petit secondaire" href="#editer/${esc(e.id)}">✏️ Modifier</a><button class="btn petit danger" data-action="del-event" data-id="${esc(e.id)}">🗑️ Supprimer</button>` : ''}${boutonMusiciens(e)}</div>
   </div>`;
 }
@@ -330,7 +331,7 @@ function resumeExt(e) {
     <div class="kv"><span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>${e.lieu ? `<span>📍 Lieu</span><span>${esc(e.lieu)}</span>` : ''}</div>
     ${e.description ? `<p class="resume-desc">${esc(e.description)}</p>` : ''}
     ${peutRepondre(e) ? `<span class="muted">Ma présence</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}` : ''}
-    ${zoneEnfants(e)}
+    ${zoneEnfants(e)}${zoneManuels(e)}
     ${isBureau() || isEntraineur() ? `<div class="ext-reps muted" data-ext="${esc(e.id)}">Chargement des réponses…</div>` : ''}
     ${e.modifiable ? `<div class="row wrap"><button class="btn petit secondaire" data-action="ext-editer" data-id="${esc(e.id)}">✏️ Modifier</button><button class="btn petit danger" data-action="ext-suppr" data-id="${esc(e.id)}">🗑️ Supprimer</button></div>` : ''}
     ${estProjet(e) ? `<a class="btn petit secondaire" href="#projet/${encodeURIComponent(e.id)}">📋 Tâches de l’organisation</a>` : ''}
@@ -825,6 +826,7 @@ async function screenEvenement(id) {
       </div>${verrouille(e) ? `<p class="vet-info">${MSG_VERROU}</p>` : estSortie(e) && toDate(e.debut) > new Date() ? `<p class="muted" style="margin:6px 0 0">⏳ Vous pouvez répondre ou changer d’avis jusqu’au ${esc(new Date(toDate(e.debut).getTime() - VERROU_MS).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))}.</p>` : ''}${!avecDanseurs && (isBureau() || isEntraineur()) ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
         <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}</div>` : ''}
     ${mesEnfants().length ? `<div class="card">${zoneEnfants(e)}</div>` : ''}
+    ${zoneManuels(e) ? `<div class="card">${zoneManuels(e)}</div>` : ''}
     ${memo && ((memo.danses || []).length || memo.note) ? `<div class="card memo-vue"><strong class="card-titre">🎯 Programme du moniteur</strong>${memo.note ? `<p style="margin:0;white-space:pre-line">${esc(memo.note)}</p>` : ''}
       ${(memo.danses || []).map((d, i) => `<div class="memo-danse"><b>${i + 1}. ${esc(d.nom)}${d.genre === 'echasses' ? ' · 🦩 Échasses' : d.genre === 'sol' ? ' · 💃 Au sol' : ''}</b>${d.notes ? `<span class="muted">${esc(d.notes)}</span>` : ''}${formationHtml(d, (u) => (pres[u] && pres[u].nom) || (d.noms && d.noms[u]) || '?', (u) => ((pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂')) || ((d.danseurs || []).length ? `<span class="memo-noms">${(d.danseurs || []).map((u) => `<span class="chip-nom">${(pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂'} ${esc((pres[u] && pres[u].nom) || (d.noms && d.noms[u]) || '?')}</span>`).join('')}</span>` : '')}</div>`).join('')}</div>` : ''}
     ${avecDanseurs ? `<div class="card">
@@ -845,6 +847,7 @@ async function screenEvenement(id) {
     </div>` : ''}
     <div id="orga-zone"></div>
   `, { back: true });
+  remplirManuels();
   remplirOrga(e);
 }
 // ---------- Événements façon Folk'ondres : cartes J-xx, puis page de l'événement avec ses tâches (demande de Rémi) ----------
@@ -1832,6 +1835,65 @@ async function chargerInfosDanseurs() {
   return sn ? Object.fromEntries(sn.docs.map((d) => [d.id, d.data()])) : {};
 }
 const tagDanseur = (i) => { if (!i) return ''; const n = NIVEAUX.find(([k]) => k === Number(i.niveau)); const t = (i.sexe === 'g' ? '👦' : i.sexe === 'f' ? '👧' : '') + (n ? n[1] : ''); return t ? ` <span class="tag-danseur" title="${i.sexe === 'g' ? 'Garçon' : i.sexe === 'f' ? 'Fille' : ''}${n ? ' · ' + n[2] : ''}">${t}</span>` : ''; };
+// Danseurs hors appli (demande de Rémi, 6 déc.) : la présidence ajoute elle-même des danseurs qui n'ont pas de compte,
+// avec échasses ou sol, tenue garçon ou fille et niveau, puis les marque présents sur les sorties et entraînements.
+// danseursManuels/<id> {nom, categorie} ; garçon/fille et niveau dans danseursInfo/m_<id> (comme les autres danseurs) ;
+// présence dans presences (ou reponses) /m_<id> {reponse, categorie, nom, manuel: true}.
+const zoneManuels = (e) => (isPresidence() && e && e.id && estSortie(e) ? `<div class="manuels-zone" data-ev="${esc(e.id)}"></div>` : '');
+let manuelsCache = null;
+async function chargerManuels(force) {
+  if (!manuelsCache || force) {
+    const [sn, infos] = await Promise.all([getDocs(collection(db, 'danseursManuels')).catch(() => null), chargerInfosDanseurs()]);
+    manuelsCache = (sn ? sn.docs.map((d) => ({ id: d.id, ...d.data(), ...(infos['m_' + d.id] || {}) })) : []).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
+  }
+  return manuelsCache;
+}
+const formManuel = (m = {}) => `<form class="form-manuel vue-col">
+    <label class="field">Prénom et nom<input name="nom" required maxlength="60" value="${esc(m.nom || '')}" placeholder="ex. Léa Martin"></label>
+    <div class="chips" data-champ="categorie">${[['echasses', '🦩 Échasses'], ['sol', '💃 Au sol']].map(([v, l]) => `<button type="button" class="chip ${(m.categorie || 'echasses') === v ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
+    <div class="chips" data-champ="sexe">${[['g', '👦 Tenue garçon'], ['f', '👧 Tenue fille']].map(([v, l]) => `<button type="button" class="chip ${m.sexe === v ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
+    <div class="chips" data-champ="niveau">${NIVEAUX.map(([v, e, l]) => `<button type="button" class="chip ${Number(m.niveau) === v ? 'on' : ''}" data-v="${v}">${e} ${l}</button>`).join('')}</div>
+    <button class="btn petit" type="submit">${m.id ? '💾 Enregistrer' : '➕ Ajouter ce danseur'}</button></form>`;
+// Branche un formulaire : chips à choix unique, puis enregistrement. Rend l'id du danseur.
+function brancherFormManuel(fo, m, apres) {
+  const val = { categorie: m.categorie || 'echasses', sexe: m.sexe || '', niveau: Number(m.niveau) || 0 };
+  fo.querySelectorAll('[data-champ]').forEach((g) => g.addEventListener('click', (ev) => {
+    const b = ev.target.closest('.chip'); if (!b) return;
+    const c = g.dataset.champ, v = c === 'niveau' ? Number(b.dataset.v) : b.dataset.v;
+    val[c] = c !== 'categorie' && val[c] === v ? (c === 'niveau' ? 0 : '') : v;
+    g.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', String(x.dataset.v) === String(val[c])));
+  }));
+  fo.addEventListener('submit', (ev) => { ev.preventDefault(); safe(async () => {
+    const nom = fo.nom.value.trim(); if (!nom) return;
+    const ref = m.id ? doc(db, 'danseursManuels', m.id) : doc(collection(db, 'danseursManuels'));
+    await Promise.all([setDoc(ref, { nom, categorie: val.categorie, le: serverTimestamp() }), setDoc(doc(db, 'danseursInfo', 'm_' + ref.id), { sexe: val.sexe, niveau: val.niveau, le: serverTimestamp() })]);
+    await chargerManuels(true);
+    toast(m.id ? 'Enregistré' : 'Danseur ajouté');
+    if (apres) await apres(ref.id, { nom, categorie: val.categorie });
+  }); });
+}
+async function remplirManuels() {
+  for (const z of document.querySelectorAll('.manuels-zone')) {
+    const id = z.dataset.ev;
+    const [liste, pres] = await Promise.all([chargerManuels(), loadSub(evPath(id).join('/') + '/' + presColl(id)).catch(() => ({}))]);
+    const ligne = (m) => { const r = (pres['m_' + m.id] || {}).reponse; return `<div class="enfant-ligne"><span class="grow">${m.categorie === 'sol' ? '💃' : '🦩'} ${esc(m.nom)}${tagDanseur(m)}</span><div class="pres-rapide" role="group" aria-label="${esc(m.nom)}"><button class="pr pr-oui ${r === 'oui' ? 'on' : ''}" data-man="oui" data-m="${esc(m.id)}" aria-label="Présent">✅</button><button class="pr pr-non ${r === 'non' ? 'on' : ''}" data-man="non" data-m="${esc(m.id)}" aria-label="Absent">❌</button></div></div>`; };
+    const nb = liste.filter((m) => (pres['m_' + m.id] || {}).reponse === 'oui').length;
+    z.innerHTML = `<div class="enfants-titre">✍️ Danseurs hors appli${nb ? ` · ${nb} présent${nb > 1 ? 's' : ''}` : ''}</div>
+      <p class="muted" style="margin:0 0 6px">Réservé à la présidence : des danseurs sans compte, comptés pour le moniteur.</p>
+      ${liste.map(ligne).join('') || '<p class="muted" style="margin:0">Personne pour l’instant.</p>'}
+      <details class="manuel-ajout"><summary class="btn petit secondaire">➕ Ajouter un danseur hors appli</summary>${formManuel()}</details>
+      ${liste.length ? '<a class="lien-drive" href="#entraineur/danseurs">✏️ Modifier ou retirer ces danseurs →</a>' : ''}`;
+    const marquer = (m, rep) => setDoc(presDoc(id, 'm_' + m.id), { reponse: rep, categorie: m.categorie === 'sol' ? 'sol' : 'echasses', nom: m.nom, manuel: true, le: serverTimestamp() });
+    z.querySelectorAll('[data-man]').forEach((b) => b.addEventListener('click', () => safe(async () => {
+      const m = liste.find((x) => x.id === b.dataset.m); if (!m) return;
+      const r = (pres['m_' + m.id] || {}).reponse;
+      if (r === b.dataset.man) { await deleteDoc(presDoc(id, 'm_' + m.id)); delete pres['m_' + m.id]; }
+      else { await marquer(m, b.dataset.man); pres['m_' + m.id] = { reponse: b.dataset.man }; if (b.dataset.man === 'oui') confettis(b); }
+      remplirManuels();
+    })));
+    brancherFormManuel(z.querySelector('.form-manuel'), {}, async (mid, m) => { await marquer({ id: mid, ...m }, 'oui'); remplirManuels(); });
+  }
+}
 async function screenDanseursInfo() {
   const [membres, infos] = await Promise.all([loadMembres().catch(() => []), chargerInfosDanseurs()]);
   const gens = [];
@@ -1840,14 +1902,29 @@ async function screenDanseursInfo() {
     if (r.includes('echasses') || r.includes('sol')) gens.push({ k: m.id, nom: m.nom || '?', cat: r.includes('echasses') ? 'echasses' : 'sol' });
     (m.enfants || []).forEach((en) => gens.push({ k: m.id + '__' + en.id, nom: en.prenom + ' 👶', cat: en.categorie === 'echasses' ? 'echasses' : 'sol' }));
   });
+  const manuels = await chargerManuels(true);
+  manuels.forEach((m) => gens.push({ k: 'm_' + m.id, nom: m.nom || '?', cat: m.categorie === 'sol' ? 'sol' : 'echasses', manuel: m }));
   gens.sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
-  const ligne = (g) => { const i = infos[g.k] || {}; return `<div class="di-ligne" data-k="${esc(g.k)}"><b class="grow">${esc(g.nom)}</b>
+  const outilsManuel = (g) => (g.manuel && isPresidence() ? `<span class="di-man"><span class="muted">✍️ hors appli</span><button type="button" class="nav-btn" data-man-edit="${esc(g.manuel.id)}" aria-label="Modifier">✏️</button><button type="button" class="nav-btn" data-man-suppr="${esc(g.manuel.id)}" aria-label="Retirer">🗑️</button></span>` : g.manuel ? ' <span class="muted">✍️</span>' : '');
+  const ligne = (g) => { const i = infos[g.k] || {}; return `<div class="di-ligne" data-k="${esc(g.k)}"><b class="grow">${esc(g.nom)}${outilsManuel(g)}</b>
       <span class="chips">${[['g', '👦 Garçon'], ['f', '👧 Fille']].map(([v, l]) => `<button type="button" class="chip ${i.sexe === v ? 'on' : ''}" data-di="sexe" data-v="${v}">${l}</button>`).join('')}</span>
       <span class="chips">${NIVEAUX.map(([v, e, l]) => `<button type="button" class="chip ${Number(i.niveau) === v ? 'on' : ''}" data-di="niveau" data-v="${v}" title="${l}">${e} ${l}</button>`).join('')}</span></div>`; };
   const bloc = (c, t) => { const l = gens.filter((g) => g.cat === c); return l.length ? `<section class="bloc"><h3 class="bloc-titre">${t} (${l.length})</h3><div class="di-liste">${l.map(ligne).join('')}</div></section>` : ''; };
   layout('Mes danseurs', `<nav class="fil" aria-label="Fil d’Ariane"><a href="#entraineur">🎯 Moniteur</a> › Garçon / fille et niveau</nav>
     ${pageHead('Espace moniteur', '👦👧', 'Garçon / fille et niveau', 'Touchez pour régler. Dans le mémo, chaque danseur affiche 👦 ou 👧 (pour les tenues) et son niveau 🌱 ⭐ 🏆 ; les plus expérimentés sont proposés en premier pour les placements.')}
+    ${isPresidence() ? `<section class="bloc"><details class="manuel-ajout"><summary class="btn petit secondaire">➕ Ajouter un danseur hors appli</summary><p class="muted">Pour un danseur qui n’a pas de compte. Vous le marquez ensuite présent sur chaque sortie ou entraînement.</p>${formManuel()}</details></section>` : ''}
     ${bloc('echasses', '🦩 Échassiers')}${bloc('sol', '💃 Danseurs au sol')}${gens.length ? '' : '<div class="vide">Aucun danseur pour l’instant.</div>'}`, { back: true });
+  const fa = document.querySelector('.bloc .form-manuel');
+  if (fa) brancherFormManuel(fa, {}, () => screenDanseursInfo());
+  document.querySelectorAll('[data-man-edit]').forEach((b) => b.addEventListener('click', () => {
+    const m = manuels.find((x) => x.id === b.dataset.manEdit); if (!m) return;
+    fenetre('✏️ ' + m.nom, formManuel(m));
+    brancherFormManuel(document.querySelector('.fenetre .form-manuel'), m, () => { fermerFenetre(); screenDanseursInfo(); });
+  }));
+  document.querySelectorAll('[data-man-suppr]').forEach((b) => b.addEventListener('click', () => {
+    const m = manuels.find((x) => x.id === b.dataset.manSuppr); if (!m || !confirm(`Retirer « ${m.nom} » de la liste ? Ses présences déjà notées restent.`)) return;
+    safe(async () => { await Promise.all([deleteDoc(doc(db, 'danseursManuels', m.id)), deleteDoc(doc(db, 'danseursInfo', 'm_' + m.id))]); toast('🗑️ Retiré'); screenDanseursInfo(); });
+  }));
   document.querySelectorAll('[data-di]').forEach((b) => b.addEventListener('click', () => safe(async () => {
     const l = b.closest('.di-ligne'), k = l.dataset.k, champ = b.dataset.di, v = champ === 'niveau' ? Number(b.dataset.v) : b.dataset.v;
     const i = { ...(infos[k] || {}) }, enleve = i[champ] === v;

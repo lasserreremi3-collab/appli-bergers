@@ -411,3 +411,16 @@ test('garçon / fille et niveau : le moniteur règle, les danseurs lisent', asyn
   await assertFails(setDoc(doc(as('danseur'), 'danseursInfo', 'danseur'), { sexe: 'g', niveau: 3 }));
   await assertSucceeds(getDoc(doc(as('danseur'), 'danseursInfo', 'x')));
 });
+
+test('danseurs hors appli : la présidence les ajoute et les marque présents, même 2 jours avant', async () => {
+  await assertSucceeds(setDoc(doc(as('presidente'), 'danseursManuels', 'abc'), { nom: 'Léa Martin', categorie: 'echasses' }));
+  await assertSucceeds(setDoc(doc(as('presidente'), 'danseursInfo', 'm_abc'), { sexe: 'f', niveau: 2 }));
+  await assertFails(setDoc(doc(as('presidente'), 'danseursManuels', 'abd'), { nom: 'X', categorie: 'roi' }));
+  await assertFails(setDoc(doc(as('danseur'), 'danseursManuels', 'abe'), { nom: 'Y', categorie: 'sol' }));
+  await assertSucceeds(getDoc(doc(as('danseur'), 'danseursManuels', 'abc')));
+  await assertSucceeds(setDoc(doc(as('presidente'), 'evenements', 'eProche', 'presences', 'm_abc'), { reponse: 'oui', categorie: 'echasses', nom: 'Léa Martin', manuel: true }));
+  await assertFails(setDoc(doc(as('danseur'), 'evenements', 'e1', 'presences', 'm_abc'), { reponse: 'non', categorie: 'echasses' }));
+  await assertSucceeds(deleteDoc(doc(as('presidente'), 'danseursInfo', 'm_abc')));
+  await assertFails(deleteDoc(doc(as('presidente'), 'danseursInfo', 'danseur')));
+  await assertSucceeds(deleteDoc(doc(as('presidente'), 'danseursManuels', 'abc')));
+});
