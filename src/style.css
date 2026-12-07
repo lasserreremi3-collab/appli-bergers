@@ -765,7 +765,7 @@ body { background-image: radial-gradient(rgba(47, 134, 198, .09) 1.2px, transpar
 .file-t { font-size: 11.5px; font-weight: 900; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; }
 .file-meneur { font-weight: 900; color: #fff; background: linear-gradient(120deg, var(--bleu), var(--bleu-vif)); border-radius: 10px; padding: 3px 10px; align-self: stretch; }
 .file-suiv { display: flex; align-items: center; gap: 6px; padding-left: 14px; border-left: 3px solid var(--bleu-clair); font-size: 14px; }
-.file-suiv span { font-size: 11px; font-weight: 900; color: var(--gris); min-width: 14px; }
+.file-suiv > span:first-child { font-size: 11px; font-weight: 900; color: var(--gris); min-width: 14px; }
 .file-choix { gap: 8px; flex-wrap: wrap; }
 .fiche-print .file { border: 1px solid #999; break-inside: avoid; }
 .fiche-print .file-meneur { color: #000; background: #eee; }
@@ -1322,3 +1322,7 @@ button.vet-paye { cursor: pointer; }
 
 /* L’attribut hidden doit toujours cacher, même sur un élément en display:flex (recherche des échasses…). */
 [hidden] { display: none !important; }
+.file-suiv .grow { font-size: 14px; font-weight: 600; color: inherit; }
+.file-suiv .ord-btn { width: 30px; height: 30px; min-width: 30px; font-size: 14px; padding: 0; }
+@media (max-width: 520px) { .formation .files-2 { grid-template-columns: 1fr; } }
+.file-suiv .pos-file { width: 52px; min-width: 52px; padding: 4px 6px; border-radius: 10px; border: 2px solid var(--bleu-clair); font-weight: 800; font-size: 14px; background: #fff; }
