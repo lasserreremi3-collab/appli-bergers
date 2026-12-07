@@ -582,6 +582,21 @@ button.tile { border: 1px solid #efe6d3; font: inherit; text-align: left; cursor
   .fiche-print .fp-noms { font-weight: 700; }
   .fiche-print footer { margin-top: 16px; font-size: 9pt; color: #666; }
 }
+/* Même fiche, dessinée hors écran pour fabriquer un vrai fichier PDF (l'impression ne marche pas dans l'appli installée sur téléphone). */
+  .fp-capture h2 { break-after: avoid; }
+.fp-capture section.fp-pres { break-inside: avoid; }
+.fiche-print.fp-capture { display: block; position: absolute; left: -10000px; top: 0; width: 720px; padding: 0 2px; background: #fff; color: #111; font-size: 12pt; font-family: Nunito, Arial, sans-serif; }
+.fp-capture header { display: flex; gap: 14px; align-items: center; border-bottom: 3px solid #1b3a9c; padding-bottom: 10px; margin-bottom: 12px; }
+.fp-capture header img { width: 64px; height: 64px; object-fit: contain; }
+.fp-capture header small { color: #1b3a9c; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; font-size: 9pt; }
+.fp-capture h1 { font-size: 20pt; margin: 2px 0; }
+.fp-capture h2 { font-size: 14pt; margin: 14px 0 6px; color: #1b3a9c; }
+.fp-capture h3 { font-size: 12.5pt; margin: 0 0 3px; }
+.fp-capture p { margin: 3px 0; }
+.fp-capture .pre { white-space: pre-line; }
+.fp-capture .fp-danse { border: 1px solid #ccc; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; break-inside: avoid; }
+.fp-capture .fp-noms { font-weight: 700; }
+.fp-capture footer { margin-top: 16px; font-size: 9pt; color: #666; }
 .rdv-ligne { display: flex; align-items: center; gap: 8px; }
 .rdv-ligne .rdv { flex: 1; min-width: 0; }
 .pres-rapide { display: inline-flex; gap: 4px; flex-shrink: 0; }

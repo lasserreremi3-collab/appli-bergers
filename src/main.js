@@ -1939,6 +1939,44 @@ async function screenEntraineur(param) {
     }).join('') || '<div class="vide">Aucun entraînement ni sortie dans les semaines à venir.</div>'}</div>
   `);
 }
+// Vrai fichier PDF fabriqué dans le téléphone (demande de Rémi, 7 déc.) : window.print() ne fait rien dans l'appli installée
+// (iPhone, Android). La fiche est dessinée hors écran, découpée en pages A4 sans couper une danse, puis proposée à partager ou télécharger.
+async function exporterPdf(el, titre) {
+  toast('⏳ Création du PDF…');
+  const [{ default: h2c }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
+  el.classList.add('fp-capture');
+  await Promise.all([...el.querySelectorAll('img')].map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }))));
+  let canvas, coupes;
+  try {
+    const haut = el.getBoundingClientRect().top;
+    coupes = [...el.querySelectorAll('header, section > h2, .fp-danse, section.fp-pres, section > p, footer')].map((x) => x.getBoundingClientRect().bottom - haut);
+    canvas = await h2c(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
+  } finally { el.classList.remove('fp-capture'); }
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+  const marge = 12, larg = 210 - 2 * marge, hautPage = 297 - 2 * marge;
+  const ech = canvas.width / el.offsetWidth || 2, pxParMm = canvas.width / larg, maxPx = hautPage * pxParMm;
+  const bornes = coupes.map((y) => Math.round(y * ech)).sort((a, b) => a - b);
+  let y = 0, page = 0;
+  while (y < canvas.height - 4) {
+    let fin = Math.min(canvas.height, y + maxPx);
+    if (fin < canvas.height) { const b = bornes.filter((v) => v > y + maxPx * 0.4 && v <= fin).pop(); if (b) fin = b; }
+    const c = document.createElement('canvas'); c.width = canvas.width; c.height = Math.ceil(fin - y);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(canvas, 0, -y);
+    if (page++) pdf.addPage();
+    pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', marge, marge, larg, c.height / pxParMm);
+    y = fin;
+  }
+  const nom = String(titre).replace(/[\\/:*?"<>|]/g, '-') + '.pdf';
+  const fichier = new File([pdf.output('blob')], nom, { type: 'application/pdf' });
+  const url = URL.createObjectURL(fichier);
+  const partage = !!(navigator.canShare && navigator.canShare({ files: [fichier] }));
+  fenetre('📄 PDF prêt', `<div class="vue-col"><p style="margin:0"><b>${esc(nom)}</b></p>
+    ${partage ? '<button class="btn" type="button" id="pdf-partager">📤 Partager ou enregistrer</button>' : ''}
+    <a class="btn ${partage ? 'secondaire' : ''}" href="${url}" download="${esc(nom)}">⬇️ Télécharger le PDF</a>
+    <a class="btn secondaire" href="${url}" target="_blank" rel="noopener">👀 Ouvrir</a></div>`);
+  const bp = document.getElementById('pdf-partager');
+  if (bp) bp.addEventListener('click', () => navigator.share({ files: [fichier], title: titre }).catch(() => {}));
+}
 async function screenMemo(id) {
   if (!isEntraineur()) { location.hash = '#accueil'; return; }
   let e = null;
@@ -2094,9 +2132,7 @@ async function screenMemo(id) {
       <p><b>Absents (${groupe('non').length}) :</b> ${groupe('non').map((g) => esc(g.nom)).join(', ') || '—'}</p></section>
       <footer>Imprimé le ${esc(new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}</footer>`;
     document.body.appendChild(f);
-    const t = document.title;
-    document.title = `Mémo ${e.titre} ${d.toLocaleDateString('fr-FR')}`.replace(/[\\/:*?"<>|]/g, '-');
-    setTimeout(() => { window.print(); document.title = t; }, 150);
+    safe(() => exporterPdf(f, `Mémo ${e.titre} ${d.toLocaleDateString('fr-FR')}`));
   });
   document.getElementById('form-memo').addEventListener('submit', (ev) => {
     ev.preventDefault();
