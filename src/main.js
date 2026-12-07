@@ -1966,7 +1966,8 @@ async function exporterPdf(el, titre, direct) {
     pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', marge, marge, larg, c.height / pxParMm);
     y = fin;
   }
-  const nom = String(titre).replace(/[\\/:*?"<>|]/g, '-') + '.pdf';
+  // Nom simple (sans accents ni espaces) : WhatsApp refuse parfois les autres (Rémi, 7 déc.).
+  const nom = (String(titre).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'memo') + '.pdf';
   const fichier = new File([pdf.output('blob')], nom, { type: 'application/pdf' });
   const url = URL.createObjectURL(fichier);
   // Bouton « ⬇️ » du mémo : téléchargement direct, sans fenêtre (demande de Rémi, 7 déc.).
@@ -1977,7 +1978,12 @@ async function exporterPdf(el, titre, direct) {
     <a class="btn ${partage ? 'secondaire' : ''}" href="${url}" download="${esc(nom)}">⬇️ Télécharger le PDF</a>
     <a class="btn secondaire" href="${url}" target="_blank" rel="noopener">👀 Ouvrir</a></div>`);
   const bp = document.getElementById('pdf-partager');
-  if (bp) bp.addEventListener('click', () => navigator.share({ files: [fichier], title: titre }).catch(() => {}));
+  // Seulement le fichier, sans titre ni texte : avec un texte, WhatsApp n'envoie que le texte ou refuse le partage.
+  if (bp) bp.addEventListener('click', () => navigator.share({ files: [fichier] }).catch((err) => {
+    if (err && err.name === 'AbortError') return;
+    const a = document.createElement('a'); a.href = url; a.download = nom; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 4000);
+    toast('Partage impossible ici : le PDF est téléchargé, envoyez-le depuis WhatsApp (📎 › Document).');
+  }));
 }
 async function screenMemo(id) {
   if (!isEntraineur()) { location.hash = '#accueil'; return; }
