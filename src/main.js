@@ -1941,7 +1941,7 @@ async function screenEntraineur(param) {
 }
 // Vrai fichier PDF fabriqué dans le téléphone (demande de Rémi, 7 déc.) : window.print() ne fait rien dans l'appli installée
 // (iPhone, Android). La fiche est dessinée hors écran, découpée en pages A4 sans couper une danse, puis proposée à partager ou télécharger.
-async function exporterPdf(el, titre) {
+async function exporterPdf(el, titre, direct) {
   toast('⏳ Création du PDF…');
   const [{ default: h2c }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
   el.classList.add('fp-capture');
@@ -1969,6 +1969,8 @@ async function exporterPdf(el, titre) {
   const nom = String(titre).replace(/[\\/:*?"<>|]/g, '-') + '.pdf';
   const fichier = new File([pdf.output('blob')], nom, { type: 'application/pdf' });
   const url = URL.createObjectURL(fichier);
+  // Bouton « ⬇️ » du mémo : téléchargement direct, sans fenêtre (demande de Rémi, 7 déc.).
+  if (direct) { const a = document.createElement('a'); a.href = url; a.download = nom; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 4000); toast('⬇️ PDF téléchargé'); return; }
   const partage = !!(navigator.canShare && navigator.canShare({ files: [fichier] }));
   fenetre('📄 PDF prêt', `<div class="vue-col"><p style="margin:0"><b>${esc(nom)}</b></p>
     ${partage ? '<button class="btn" type="button" id="pdf-partager">📤 Partager ou enregistrer</button>' : ''}
@@ -2028,7 +2030,7 @@ async function screenMemo(id) {
         <div class="row wrap"><input id="memo-nouvelle" class="champ" maxlength="120" placeholder="Nom de la danse (ex. Rondeau)" aria-label="Nom de la danse"><button class="btn petit secondaire" type="button" id="memo-ajout">➕ Ajouter la danse</button></div>
         <div id="memo-connues" class="memo-connues"></div>
       </section>
-      <div class="memo-barre"><span id="memo-sauve" class="memo-sauve">✔ À jour</span><button class="btn" type="submit">💾 Enregistrer</button><button class="btn secondaire" type="button" id="memo-pdf">🖨️ PDF</button></div>
+      <div class="memo-barre"><span id="memo-sauve" class="memo-sauve">✔ À jour</span><button class="btn" type="submit">💾 Enregistrer</button><button class="btn secondaire" type="button" id="memo-pdf" aria-label="Partager le PDF">📤 PDF</button><button class="btn secondaire" type="button" id="memo-dl" aria-label="Télécharger le PDF">⬇️ PDF</button></div>
     </form>
   `, { back: true });
   const zone = document.getElementById('memo-danses');
@@ -2116,7 +2118,7 @@ async function screenMemo(id) {
   document.getElementById('memo-ajout').addEventListener('click', ajouter);
   document.getElementById('memo-nouvelle').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ajouter(); } });
   // Fiche à imprimer ou à enregistrer en PDF (« Enregistrer au format PDF » dans la fenêtre d'impression).
-  document.getElementById('memo-pdf').addEventListener('click', () => {
+  const pdfMemo = (direct) => {
     const note = String(new FormData(document.getElementById('form-memo')).get('note') || '').trim();
     const nom = (u) => (pres[u] && pres[u].nom) || '?';
     document.querySelectorAll('.fiche-print').forEach((x) => x.remove());
@@ -2132,8 +2134,10 @@ async function screenMemo(id) {
       <p><b>Absents (${groupe('non').length}) :</b> ${groupe('non').map((g) => esc(g.nom)).join(', ') || '—'}</p></section>
       <footer>Imprimé le ${esc(new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}</footer>`;
     document.body.appendChild(f);
-    safe(() => exporterPdf(f, `Mémo ${e.titre} ${d.toLocaleDateString('fr-FR')}`));
-  });
+    safe(() => exporterPdf(f, `Mémo ${e.titre} ${d.toLocaleDateString('fr-FR')}`, direct));
+  };
+  document.getElementById('memo-pdf').addEventListener('click', () => pdfMemo(false));
+  document.getElementById('memo-dl').addEventListener('click', () => pdfMemo(true));
   document.getElementById('form-memo').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const note = String(new FormData(ev.target).get('note') || '').trim();

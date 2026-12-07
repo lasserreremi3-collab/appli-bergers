@@ -1341,3 +1341,4 @@ button.vet-paye { cursor: pointer; }
 .file-suiv .ord-btn { width: 30px; height: 30px; min-width: 30px; font-size: 14px; padding: 0; }
 @media (max-width: 520px) { .formation .files-2 { grid-template-columns: 1fr; } }
 .file-suiv .pos-file { width: 52px; min-width: 52px; padding: 4px 6px; border-radius: 10px; border: 2px solid var(--bleu-clair); font-weight: 800; font-size: 14px; background: #fff; }
+@media (max-width: 420px) { .memo-barre { flex-wrap: wrap; } .memo-barre .memo-sauve { flex: 1 0 100%; text-align: center; } .memo-barre .btn { flex: 1 1 auto; } }
