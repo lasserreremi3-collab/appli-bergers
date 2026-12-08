@@ -897,7 +897,7 @@ async function screenEvenements() {
     ${pageHead('Bergers du Seignanx', '🎉', 'Événements Bergers', 'Touchez un événement pour voir ses tâches, le matériel à trouver et la liste de courses. Chacun peut dire « C’est moi ! » ou « Je m’en occupe ».',
       canAgenda('evenement') ? '<div class="row wrap"><a class="btn" href="#editer/nouveau-evenement">➕ Nouvel événement</a></div>' : '')}
     ${(() => { const ids = new Set(l.map((e) => e.id)), act = besoins.filter((b) => ids.has(b.evId) && besoinEtat(b) !== 'trouve'); const nm = act.filter((b) => (b.kind || 'materiel') === 'materiel').length, nc = act.filter((b) => b.kind === 'courses').length;
-      return nm + nc || isPresidence() ? `<div class="bes-tuiles"><div class="bes-tuile${nm ? '' : ' zero'}"><span>🚚</span><b>${nm || '✓'}</b><small>Matériel à trouver</small></div><div class="bes-tuile${nc ? '' : ' zero'}"><span>🛒</span><b>${nc || '✓'}</b><small>Liste de courses</small></div></div>` : ''; })()}
+      return nm + nc || canTreso() ? `<div class="bes-tuiles"><div class="bes-tuile${nm ? '' : ' zero'}"><span>🚚</span><b>${nm || '✓'}</b><small>Matériel à trouver</small></div><div class="bes-tuile${nc ? '' : ' zero'}"><span>🛒</span><b>${nc || '✓'}</b><small>Liste de courses</small></div></div>` : ''; })()}
     ${cartes ? `<div class="projets-grille">${cartes}</div>` : '<div class="vide">🌿 Aucun événement à venir pour le moment.</div>'}`);
 }
 
@@ -913,6 +913,8 @@ async function loadBesoins(evId) {
   const s = await getDocs(evId ? query(collection(db, 'besoins'), where('evId', '==', evId)) : collection(db, 'besoins')).catch(() => ({ docs: [] }));
   return s.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
+// Trésorière : peut aussi ajouter et gérer le matériel (pas la liste de courses), demande de Rémi (8 déc.).
+const gereBes = (kind) => isPresidence() || (kind === 'materiel' && canTreso());
 function blocBesoins(kind, liste) {
   const K = BES[kind], moi = state.user.uid, ordre = { afaire: 0, encours: 1, trouve: 2 };
   const l = liste.filter((x) => (x.kind || 'materiel') === kind).sort((a, b) => ordre[besoinEtat(a)] - ordre[besoinEtat(b)] || String(a.nom).localeCompare(String(b.nom), 'fr'));
@@ -920,15 +922,15 @@ function blocBesoins(kind, liste) {
   const ligne = (x) => {
     const et = besoinEtat(x), [lib, coul] = K.st[et], tk = Object.entries(x.takers || {}), mien = (x.takers || {})[moi];
     return `<div class="bes-ligne bes-${et}">
-      <div class="bes-haut"><span class="bes-st ${coul}">${lib}</span><b class="grow">${esc(x.nom)}${x.qte ? ` <span class="bes-qte">× ${esc(x.qte)}</span>` : ''}</b>${isPresidence() ? `<button class="lien" data-bes-edit="${esc(x.id)}" aria-label="Modifier">✎</button>` : ''}</div>
+      <div class="bes-haut"><span class="bes-st ${coul}">${lib}</span><b class="grow">${esc(x.nom)}${x.qte ? ` <span class="bes-qte">× ${esc(x.qte)}</span>` : ''}</b>${gereBes(kind) ? `<button class="lien" data-bes-edit="${esc(x.id)}" aria-label="Modifier">✎</button>` : ''}</div>
       ${x.magasin ? `<div class="muted">🏪 ${esc(x.magasin)}</div>` : ''}${x.note ? `<div class="muted">📝 ${esc(x.note)}</div>` : ''}
       ${tk.length ? `<div class="tc-chips">${tk.map(([u, t]) => `<span class="chip-pers${u === moi ? ' moi' : ''}">${t.statut === 'trouve' ? '✅' : '🙋'} ${esc(t.nom || '?')}${t.ou ? ` · 📍 ${esc(t.ou)}` : ''}</span>`).join('')}</div>` : ''}
       <div class="bes-actions">${!mien ? (et === 'trouve' ? '' : `<button class="chip-moi" data-bes-moi="${esc(x.id)}">🙋 Je m’en occupe</button>`)
         : `${mien.statut !== 'trouve' ? `<button class="btn petit" data-bes-ok="${esc(x.id)}">✅ ${K.st.trouve[0]}</button>` : `<button class="lien" data-bes-moi="${esc(x.id)}">↺ Pas encore ${K.fini}</button>`}<button class="lien" data-bes-retirer="${esc(x.id)}">Me retirer</button>`}</div>
     </div>`;
   };
-  return `<section class="bloc bes-bloc bes-${kind}"><div class="row between wrap"><h3 class="bloc-titre">${K.titre}</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${l.length ? (reste ? `${reste} ${kind === 'courses' ? 'à acheter' : 'à trouver'}` : '🎉 Tout est ' + K.fini) : 'Vide'}</span>${isPresidence() ? `<button class="btn petit" data-bes-ajout="${kind}">${K.ajout}</button>` : ''}</div></div>
-    ${l.length ? `<div class="bes-liste">${l.map(ligne).join('')}</div>` : `<div class="vide">${kind === 'courses' ? '🛒 Rien sur la liste pour l’instant.' : '🚚 Aucun besoin en matériel pour l’instant.'}${isPresidence() ? ` Ajoutez-en avec « ${K.ajout} ».` : ''}</div>`}</section>`;
+  return `<section class="bloc bes-bloc bes-${kind}"><div class="row between wrap"><h3 class="bloc-titre">${K.titre}</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${l.length ? (reste ? `${reste} ${kind === 'courses' ? 'à acheter' : 'à trouver'}` : '🎉 Tout est ' + K.fini) : 'Vide'}</span>${gereBes(kind) ? `<button class="btn petit" data-bes-ajout="${kind}">${K.ajout}</button>` : ''}</div></div>
+    ${l.length ? `<div class="bes-liste">${l.map(ligne).join('')}</div>` : `<div class="vide">${kind === 'courses' ? '🛒 Rien sur la liste pour l’instant.' : '🚚 Aucun besoin en matériel pour l’instant.'}${gereBes(kind) ? ` Ajoutez-en avec « ${K.ajout} ».` : ''}</div>`}</section>`;
 }
 function formBesoin(kind, evId, x) {
   const K = BES[kind];
@@ -1455,6 +1457,8 @@ async function screenBureau(param) {
 // tresoOps = opérations saisies ici, écrites dans le fichier par la synchro (scripts/sync-tresorerie.mjs).
 const TRESO_URL = 'https://docs.google.com/spreadsheets/d/170bCBLbvTwqTGwxJo5B262G9wlWGMpCGWpBpT8CAPVs/edit?gid=716504125';
 const canTreso = () => isPresidence() || hasRole('tresoriere');
+// Matériel, réparations, échasses et commission couture / costumes : présidence et trésorerie (demande de Rémi, 8 déc.).
+const gereMat = () => canTreso();
 const treso = { data: null, ops: [], unsub: [], tab: 'ops', q: '', ev: '', bud: '', cpt: '', sens: '', cle: '' };
 const plier = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const trNum = (v) => { if (typeof v === 'number') return v; const n = Number(String(v ?? '').replace(/\s|€/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
@@ -1709,18 +1713,18 @@ async function remplirReparations(comm) {
   const ordre = { afaire: 0, encours: 1, repare: 2 }, moi = state.user.uid;
   l.sort((a, b) => (a.statut === 'repare') - (b.statut === 'repare') || (b.urgence === 'urgent') - (a.urgence === 'urgent') || ordre[a.statut || 'afaire'] - ordre[b.statut || 'afaire'] || String(a.echeance || '9').localeCompare(String(b.echeance || '9')));
   const actives = l.filter((x) => x.statut !== 'repare'), finies = l.filter((x) => x.statut === 'repare');
-  const peut = isPresidence() || mesCommissions().includes(comm.id);
+  const peut = gereMat() || mesCommissions().includes(comm.id);
   const carte = (x) => { const st = REP_ST[x.statut || 'afaire'] || REP_ST.afaire, notes = x.notes || [];
     return `<div class="rep-carte rep-${esc(x.statut || 'afaire')}${x.urgence === 'urgent' && x.statut !== 'repare' ? ' urgent' : ''}">
-      <div class="bes-haut"><span class="bes-st ${st[1]}">${st[0]}</span>${x.urgence === 'urgent' && x.statut !== 'repare' ? '<span class="bes-st rouge">🚨 Urgent</span>' : ''}<b class="grow">${esc(x.objet)}</b>${isPresidence() ? `<button class="lien" data-rep-edit="${esc(x.id)}" aria-label="Modifier">✎</button>` : ''}</div>
+      <div class="bes-haut"><span class="bes-st ${st[1]}">${st[0]}</span>${x.urgence === 'urgent' && x.statut !== 'repare' ? '<span class="bes-st rouge">🚨 Urgent</span>' : ''}<b class="grow">${esc(x.objet)}</b>${gereMat() ? `<button class="lien" data-rep-edit="${esc(x.id)}" aria-label="Modifier">✎</button>` : ''}</div>
       ${x.detail ? `<div>🔧 ${esc(x.detail)}</div>` : ''}
       <div class="muted rep-meta">${x.echeance ? `📅 Pour le ${esc(new Date(x.echeance + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }))} · ` : ''}Demandé par ${esc(x.parNom || 'la présidence')}${x.quiNom ? ` · 🙋 ${esc(x.quiNom)} s’en occupe` : ''}</div>
       ${notes.length ? `<div class="rep-notes">${notes.map((n) => `<div><b>${esc(n.nom)}</b> : ${esc(n.txt)} <span class="muted">${esc(n.le ? new Date(n.le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '')}</span></div>`).join('')}</div>` : ''}
       ${peut ? `<div class="bes-actions">${x.statut === 'repare' ? `<button class="lien" data-rep-st="${esc(x.id)}" data-v="encours">↺ Pas encore réparé</button>`
         : `${x.qui !== moi ? `<button class="chip-moi" data-rep-moi="${esc(x.id)}">🙋 Je m’en occupe</button>` : ''}<button class="btn petit" data-rep-st="${esc(x.id)}" data-v="repare">✅ Réparé</button>`}<button class="lien" data-rep-note="${esc(x.id)}">💬 Ajouter un mot</button></div>` : ''}
     </div>`; };
-  box.innerHTML = `<section class="bloc rep-bloc"><div class="row between wrap"><h3 class="bloc-titre">🛠️ Fiche de liaison : réparations</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${actives.length ? `${actives.length} à réparer` : '🎉 Rien à réparer'}</span>${isPresidence() ? '<button class="btn petit" data-rep-ajout>➕ Signaler une réparation</button>' : ''}</div></div>
-    ${actives.length ? `<div class="bes-liste">${actives.map(carte).join('')}</div>` : `<div class="vide">🛠️ Aucune réparation en attente.${isPresidence() ? ' Ajoutez-en avec « ➕ Signaler une réparation ».' : ''}</div>`}
+  box.innerHTML = `<section class="bloc rep-bloc"><div class="row between wrap"><h3 class="bloc-titre">🛠️ Fiche de liaison : réparations</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${actives.length ? `${actives.length} à réparer` : '🎉 Rien à réparer'}</span>${gereMat() ? '<button class="btn petit" data-rep-ajout>➕ Signaler une réparation</button>' : ''}</div></div>
+    ${actives.length ? `<div class="bes-liste">${actives.map(carte).join('')}</div>` : `<div class="vide">🛠️ Aucune réparation en attente.${gereMat() ? ' Ajoutez-en avec « ➕ Signaler une réparation ».' : ''}</div>`}
     ${finies.length ? `<details class="rep-finies"${repVoirFinies ? ' open' : ''}><summary>✅ Réparations terminées (${finies.length})</summary><div class="bes-liste">${finies.map(carte).join('')}</div></details>` : ''}</section>`;
   const parId = Object.fromEntries(l.map((x) => [x.id, x])), ref = (id) => doc(db, 'reparations', id), nomMoi = () => String((state.profil && state.profil.nom) || '').slice(0, 80);
   const encore = () => remplirReparations(comm);
@@ -3573,15 +3577,15 @@ async function screenInventaire(kind, commId) {
   ech = echParK[kind]; K = INV_UI[kind];
   if (!(isBureau() || mesCommissions().includes(commId))) { location.hash = '#commissions'; return; }
   abonnerEch();
-  const conf = ech.conf, d = ech.data, peut = isPresidence() || mesCommissions().includes(commId);
+  const conf = ech.conf, d = ech.data, peut = gereMat() || mesCommissions().includes(commId);
   const fil = `<nav class="fil" aria-label="Fil d’Ariane"><a href="#commissions">🧩 Commissions</a> › <a href="#commissions/${esc(commId)}">${K.comm}</a> › ${K.page}</nav>`;
   if (!conf || !d) { layout(K.page, `${fil}<div class="vide">⏳ Chargement…</div>`, { back: true }); return; }
   const lien = conf.lien || d.lienUtilise || '';
   // Les costumes : la commission est retenue à la première visite de la présidence (pour donner l'accès à ses membres).
-  if ((kind === 'costumes' || kind === 'costumesGarcon') && isPresidence() && !conf.comm && !(echParK.costumes.conf || {}).comm) setDoc(doc(db, 'costumes', 'conf'), { comm: commId }, { merge: true }).catch(() => {});
+  if ((kind === 'costumes' || kind === 'costumesGarcon') && canTreso() && !conf.comm && !(echParK.costumes.conf || {}).comm) setDoc(doc(db, 'costumes', 'conf'), { comm: commId }, { merge: true }).catch(() => {});
   const lu = d.at ? new Date(d.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const tete = choixCostume(kind, commId) + pageHead('Commission ' + K.comm, K.emoji, K.titre, K.intro + ' Le fichier Google Sheets et l’appli se mettent à jour l’un l’autre en 5 minutes au plus.',
-    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)}</span>` : ''}${lien && isPresidence() ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a><button class="btn secondaire petit" id="ech-reglage">⚙️ Lien</button>` : ''}</div>`);
+    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)}</span>` : ''}${lien && (isPresidence() || (kind !== 'echasses' && canTreso())) ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a><button class="btn secondaire petit" id="ech-reglage">⚙️ Lien</button>` : ''}</div>`);
   const reglage = () => `<section class="bloc adh-reglage"><h3 class="bloc-titre">🔗 Relier le fichier des ${K.plur}</h3><ol class="adh-etapes">
       <li>Dans le fichier Google Sheets, bouton <b>Partager</b>, ajoutez en <b>Éditeur</b> :<br><code class="adh-sa">${COMPTE_SERVICE}</code> <button type="button" class="btn petit secondaire" data-action="adh-copier">📋 Copier</button></li>
       <li>Collez ici le lien du fichier (avec le bon onglet ouvert) :</li></ol>

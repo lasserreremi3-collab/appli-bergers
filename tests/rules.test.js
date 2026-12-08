@@ -418,3 +418,14 @@ test('danseurs hors appli : la présidence les ajoute sur un rendez-vous, même 
   await assertFails(setDoc(doc(as('danseur'), 'evenements', 'e1', 'presences', 'm_abd'), { reponse: 'oui', categorie: 'echasses', manuel: true }));
   await assertSucceeds(deleteDoc(doc(as('presidente'), 'evenements', 'eProche', 'presences', 'm_abc')));
 });
+
+test('trésorière : matériel, réparations, échasses et costumes', async () => {
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'besoins', 'bt1'), { kind: 'materiel', nom: 'Sono', evId: 'e1', takers: {} }));
+  await assertFails(setDoc(doc(as('tresoriere'), 'besoins', 'bt2'), { kind: 'courses', nom: 'Pain', evId: 'e1', takers: {} }));
+  await assertSucceeds(deleteDoc(doc(as('tresoriere'), 'besoins', 'bt1')));
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'reparations', 'rt1'), { comm: 'c1', objet: 'Robe', statut: 'afaire' }));
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'costumes', 'conf'), { comm: 'c1' }));
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'costumesOps', 'ot1'), { kind: 'add', vals: ['1'], by: 'tresoriere', status: 'pending' }));
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'echassesOps', 'ot2'), { kind: 'add', vals: ['1'], by: 'tresoriere', status: 'pending' }));
+  await assertFails(setDoc(doc(as('membre'), 'reparations', 'rt2'), { comm: 'c1', objet: 'X' }));
+});
