@@ -913,8 +913,8 @@ async function loadBesoins(evId) {
   const s = await getDocs(evId ? query(collection(db, 'besoins'), where('evId', '==', evId)) : collection(db, 'besoins')).catch(() => ({ docs: [] }));
   return s.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
-// Trésorière : peut aussi ajouter et gérer le matériel (pas la liste de courses), demande de Rémi (8 déc.).
-const gereBes = (kind) => isPresidence() || (kind === 'materiel' && canTreso());
+// Trésorière : peut aussi ajouter et gérer le matériel et la liste de courses, demande de Rémi (8 déc.).
+const gereBes = () => canTreso();
 function blocBesoins(kind, liste) {
   const K = BES[kind], moi = state.user.uid, ordre = { afaire: 0, encours: 1, trouve: 2 };
   const l = liste.filter((x) => (x.kind || 'materiel') === kind).sort((a, b) => ordre[besoinEtat(a)] - ordre[besoinEtat(b)] || String(a.nom).localeCompare(String(b.nom), 'fr'));

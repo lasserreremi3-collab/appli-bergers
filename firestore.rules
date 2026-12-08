@@ -156,9 +156,9 @@ service cloud.firestore {
     // Matériel et liste de courses des événements (demande de Rémi) : la présidence gère, chacun peut s'en occuper.
     match /besoins/{id} {
       allow read: if isActive();
-      allow create: if (isPresidence() || (canTreso() && request.resource.data.kind == 'materiel')) && request.resource.data.kind in ['materiel', 'courses'] && request.resource.data.nom is string && request.resource.data.nom.size() <= 120;
-      allow delete: if isPresidence() || (canTreso() && resource.data.get('kind', 'materiel') == 'materiel');
-      allow update: if isPresidence() || (canTreso() && resource.data.get('kind', 'materiel') == 'materiel' && request.resource.data.kind == 'materiel') || (isActive()
+      allow create: if canTreso() && request.resource.data.kind in ['materiel', 'courses'] && request.resource.data.nom is string && request.resource.data.nom.size() <= 120;
+      allow delete: if canTreso();
+      allow update: if canTreso() || (isActive()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['takers'])
         && request.resource.data.takers.diff(resource.data.takers).affectedKeys().hasOnly([request.auth.uid]));
     }

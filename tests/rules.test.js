@@ -421,7 +421,7 @@ test('danseurs hors appli : la présidence les ajoute sur un rendez-vous, même 
 
 test('trésorière : matériel, réparations, échasses et costumes', async () => {
   await assertSucceeds(setDoc(doc(as('tresoriere'), 'besoins', 'bt1'), { kind: 'materiel', nom: 'Sono', evId: 'e1', takers: {} }));
-  await assertFails(setDoc(doc(as('tresoriere'), 'besoins', 'bt2'), { kind: 'courses', nom: 'Pain', evId: 'e1', takers: {} }));
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'besoins', 'bt2'), { kind: 'courses', nom: 'Pain', evId: 'e1', takers: {} }));
   await assertSucceeds(deleteDoc(doc(as('tresoriere'), 'besoins', 'bt1')));
   await assertSucceeds(setDoc(doc(as('tresoriere'), 'reparations', 'rt1'), { comm: 'c1', objet: 'Robe', statut: 'afaire' }));
   await assertSucceeds(setDoc(doc(as('tresoriere'), 'costumes', 'conf'), { comm: 'c1' }));
