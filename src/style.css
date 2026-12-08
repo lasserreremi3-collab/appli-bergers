@@ -1342,3 +1342,12 @@ button.vet-paye { cursor: pointer; }
 @media (max-width: 520px) { .formation .files-2 { grid-template-columns: 1fr; } }
 .file-suiv .pos-file { width: 52px; min-width: 52px; padding: 4px 6px; border-radius: 10px; border: 2px solid var(--bleu-clair); font-weight: 800; font-size: 14px; background: #fff; }
 @media (max-width: 420px) { .memo-barre { flex-wrap: wrap; } .memo-barre .memo-sauve { flex: 1 0 100%; text-align: center; } .memo-barre .btn { flex: 1 1 auto; } }
+/* Mémo : danse prête repliée sur son nom (soufflet) */
+.memo-danse.replie { padding: 0; border-left-color: var(--vert); }
+.md-plie { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; }
+.md-plie .grow { display: flex; flex-direction: column; min-width: 0; }
+.md-plie .grow b { font-size: 16px; overflow-wrap: anywhere; }
+.md-plie small { color: var(--gris); font-weight: 700; }
+.md-ok { font-size: 12px; font-weight: 800; color: #145c3c; background: #e3f6ec; border-radius: 999px; padding: 3px 8px; white-space: nowrap; }
+.md-chev { font-size: 18px; color: var(--bleu); }
+.md-replier { align-self: flex-end; border: 0; background: #e3f6ec; color: #145c3c; font-weight: 800; font-size: 12.5px; border-radius: 999px; padding: 5px 10px; cursor: pointer; }
