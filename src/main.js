@@ -2123,7 +2123,9 @@ async function screenMemo(id) {
     else if (btn.dataset.u) { const l = danses[i].danseurs, u = btn.dataset.u; danses[i].danseurs = l.includes(u) ? l.filter((x) => x !== u) : [...l, u]; }
     else if (btn.dataset.g) { const x = danses[i]; x.genre = btn.dataset.g; if (x.genre !== 'tous') x.danseurs = x.danseurs.filter((u) => (pres[u] || {}).categorie === x.genre); }
     else if (btn.dataset.f !== undefined) cible(danses[i], btn.dataset.grp).meneurs = Number(btn.dataset.f);
-    else if (btn.dataset.fi !== undefined) { const c = cible(danses[i], btn.dataset.grp), u = btn.dataset.fu; c.file = { ...(c.file || {}), [u]: Number(btn.dataset.fi) }; danses[i].danseurs = [...danses[i].danseurs.filter((v) => v !== u), u]; }
+    else if (btn.dataset.fi !== undefined) { const c = cible(danses[i], btn.dataset.grp), u = btn.dataset.fu, f = Number(btn.dataset.fi); c.file = { ...(c.file || {}) };
+      // Recliquer sur la file déjà choisie (bouton vert) retire le danseur de cette file (demande d'une monitrice, 11 déc.).
+      if (c.file[u] === f) delete c.file[u]; else { c.file[u] = f; danses[i].danseurs = [...danses[i].danseurs.filter((v) => v !== u), u]; } }
     // Ordre dans une file = ordre dans la liste des danseurs de la danse : on échange avec le voisin de la même file.
     else if (btn.dataset.ord !== undefined) { const l = [...danses[i].danseurs], a = l.indexOf(btn.dataset.ou), b2 = l.indexOf(btn.dataset.ov); if (a >= 0 && b2 >= 0) { [l[a], l[b2]] = [l[b2], l[a]]; danses[i].danseurs = l; } }
     else if (btn.dataset.m === 'suppr') danses.splice(i, 1);
