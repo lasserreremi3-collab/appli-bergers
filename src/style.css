@@ -1372,3 +1372,10 @@ button.vet-paye { cursor: pointer; }
 .files-3 { grid-template-columns: 1fr 1fr 1fr; }
 @media (max-width: 520px) { .memo-danse .files-3 { grid-template-columns: 1fr; } }
 .file-choix { flex-wrap: wrap; gap: 4px; }
+/* Couple meneur : le meneur garde son bandeau bleu avec la couleur du couple sur le côté */
+.file-meneur.cpl { background: linear-gradient(120deg, var(--bleu), var(--bleu-vif)); border-left: 6px solid #e5677b; display: flex; align-items: center; gap: 6px; }
+.file-meneur.cpl .cpl-n { color: #fff; }
+.fiche-print .file-meneur.cpl .cpl-n, .fp-capture .file-meneur.cpl .cpl-n { color: #6b4a5a; }
+.fp-capture .file-meneur.cpl { background: #fde2e4; color: #111; }
+.fp-capture .files-1 .file.fcpl > .file-meneur { grid-column: auto; }
+.fiche-print .file-meneur.cpl { background: #fde2e4; color: #111; }
