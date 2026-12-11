@@ -1379,3 +1379,5 @@ button.vet-paye { cursor: pointer; }
 .fp-capture .file-meneur.cpl { background: #fde2e4; color: #111; }
 .fp-capture .files-1 .file.fcpl > .file-meneur { grid-column: auto; }
 .fiche-print .file-meneur.cpl { background: #fde2e4; color: #111; }
+.md-ok.pas, .md-replier.pas { background: #fff1cc; color: #8a5a00; }
+.memo-danse.replie.afinir { border-left-color: #d9a400; }
