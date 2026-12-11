@@ -1820,18 +1820,23 @@ function filesDe(x) {
 }
 // Danse « Les deux » (mixte) : une formation par groupe, x.formations = { sol: {...}, echasses: {...} } (demande de Rémi).
 const GROUPES_DANSE = [['sol', '💃 Au sol'], ['echasses', '🦩 Échasses']];
-const vueGroupe = (x, g, catDe) => { const f = (x.formations || {})[g] || {}; return { meneurs: f.meneurs || 0, tetes: f.tetes || [], file: f.file || {}, danseurs: catDe ? (x.danseurs || []).filter((u) => catDe(u) === g) : (f.danseurs || []) }; };
+const vueGroupe = (x, g, catDe) => { const f = (x.formations || {})[g] || {}; return { couple: !!x.couple, meneurs: f.meneurs || 0, tetes: f.tetes || [], file: f.file || {}, danseurs: catDe ? (x.danseurs || []).filter((u) => catDe(u) === g) : (f.danseurs || []) }; };
+// Danse en couple (demande de Rémi, 11 déc.) : dans chaque file (ou la liste sans meneur), les danseurs 1-2, 3-4… forment un couple,
+// affiché dans une même couleur (appli et PDF). On choisit les couples avec la place de chacun dans la file.
+const cplCls = (x, k) => (x.couple ? ` cpl cpl-${Math.floor(k / 2) % 6}` : '');
+const cplTag = (x, k) => (x.couple && k % 2 === 0 ? `<span class="cpl-n">💞 ${Math.floor(k / 2) + 1}</span>` : '');
+const couplesHtml = (ids, nom, emo) => `<div class="file cpl-liste">${ids.map((u, k) => `<div class="file-suiv cpl cpl-${Math.floor(k / 2) % 6}"><span>${k + 1}</span><span class="grow">${emo(u)} ${esc(nom(u))}</span>${k % 2 === 0 ? `<span class="cpl-n">💞 ${Math.floor(k / 2) + 1}</span>` : ''}</div>`).join('')}</div>`;
 function formationHtml(x, nom, emo) {
   if (x.genre === 'tous' && x.formations) {
-    return GROUPES_DANSE.map(([g, t]) => { const v = vueGroupe(x, g); return filesDe(v) ? `<div class="files-grp"><b>${t}</b>${filesHtml(v, nom, emo)}</div>` : ''; }).join('');
+    return GROUPES_DANSE.map(([g, t]) => { const v = vueGroupe(x, g); return filesDe(v) ? `<div class="files-grp"><b>${t}</b>${filesHtml(v, nom, emo)}</div>` : v.couple && v.danseurs.length ? `<div class="files-grp"><b>${t}</b>${couplesHtml(v.danseurs, nom, emo)}</div>` : ''; }).join('');
   }
-  return filesDe(x) ? filesHtml(x, nom, emo) : '';
+  return filesDe(x) ? filesHtml(x, nom, emo) : x.couple && (x.danseurs || []).length ? couplesHtml(x.danseurs, nom, emo) : '';
 }
 // edit : dans le mémo, flèches ↑ ↓ pour changer l'ordre derrière le meneur (demande de Rémi, 7 déc.) ; grp = groupe de la danse mixte.
 function filesHtml(x, nom, emo, edit, grp = '') {
   const f = filesDe(x);
   if (!f) return '';
-  return `<div class="files files-${f.n}">${f.files.map((fl, i) => `<div class="file"><div class="file-t">File ${i + 1}</div><div class="file-meneur">🚩 ${fl.meneur ? `${emo(fl.meneur)} ${esc(nom(fl.meneur))}` : '<i>meneur à choisir</i>'}</div>${fl.suite.map((u, k, l) => `<div class="file-suiv">${edit ? `<select class="pos-file" data-pos="${esc(u)}" data-liste="${esc(l.join(','))}" data-grp="${grp}" aria-label="Place dans la file">${l.map((_, j) => `<option value="${j}" ${j === k ? 'selected' : ''}>${j + 1}</option>`).join('')}</select>` : `<span>${k + 1}</span>`}<span class="grow">${emo(u)} ${esc(nom(u))}</span>${edit ? `<button type="button" class="nav-btn ord-btn" data-ord="-1" data-ou="${esc(u)}" data-ov="${esc(l[k - 1] || '')}" data-grp="${grp}" aria-label="Monter" ${k ? '' : 'disabled'}>↑</button><button type="button" class="nav-btn ord-btn" data-ord="1" data-ou="${esc(u)}" data-ov="${esc(l[k + 1] || '')}" data-grp="${grp}" aria-label="Descendre" ${k < l.length - 1 ? '' : 'disabled'}>↓</button>` : ''}</div>`).join('') || '<div class="muted">personne derrière</div>'}</div>`).join('')}</div>${f.sans.length ? `<p class="muted" style="margin:0">À répartir : ${f.sans.map((u) => esc(nom(u))).join(', ')}</p>` : ''}`;
+  return `<div class="files files-${f.n}">${f.files.map((fl, i) => `<div class="file"><div class="file-t">File ${i + 1}</div><div class="file-meneur">🚩 ${fl.meneur ? `${emo(fl.meneur)} ${esc(nom(fl.meneur))}` : '<i>meneur à choisir</i>'}</div>${fl.suite.map((u, k, l) => `<div class="file-suiv${cplCls(x, k)}">${edit ? `<select class="pos-file" data-pos="${esc(u)}" data-liste="${esc(l.join(','))}" data-grp="${grp}" aria-label="Place dans la file">${l.map((_, j) => `<option value="${j}" ${j === k ? 'selected' : ''}>${j + 1}</option>`).join('')}</select>` : `<span>${k + 1}</span>`}<span class="grow">${emo(u)} ${esc(nom(u))}</span>${cplTag(x, k)}${edit ? `<button type="button" class="nav-btn ord-btn" data-ord="-1" data-ou="${esc(u)}" data-ov="${esc(l[k - 1] || '')}" data-grp="${grp}" aria-label="Monter" ${k ? '' : 'disabled'}>↑</button><button type="button" class="nav-btn ord-btn" data-ord="1" data-ou="${esc(u)}" data-ov="${esc(l[k + 1] || '')}" data-grp="${grp}" aria-label="Descendre" ${k < l.length - 1 ? '' : 'disabled'}>↓</button>` : ''}</div>`).join('') || '<div class="muted">personne derrière</div>'}</div>`).join('')}</div>${f.sans.length ? `<p class="muted" style="margin:0">À répartir : ${f.sans.map((u) => esc(nom(u))).join(', ')}</p>` : ''}`;
 }
 // Garçon / fille (pour la tenue) et niveau de chaque danseur (demande de Rémi), réglés par le moniteur : danseursInfo/<uid ou uid__enfant>.
 // « Intermédiaire » ajouté ensuite (Rémi, 6 déc.) : valeur 1.5 pour ne pas changer les niveaux déjà donnés.
@@ -2009,7 +2014,7 @@ async function screenMemo(id) {
   Object.values(pres).forEach((p) => { if (p.enfant || /\(enfant de /.test(p.nom || '')) p.nom = String(p.nom || '').replace(/\s*\(enfant de [^)]*\)\s*$/, ''); });
   Object.entries(pres).forEach(([uid, p]) => { const r = rolesDe[uid]; if (r) p.categorie = r.includes('echasses') ? 'echasses' : r.includes('sol') ? 'sol' : r.includes('musicien') ? 'musicien' : 'autre'; });
   const memo = m.exists() ? m.data() : { note: '', danses: [] };
-  let danses = (memo.danses || []).map((x) => ({ nom: x.nom || '', notes: x.notes || '', danseurs: [...(x.danseurs || [])], genre: x.genre || '', meneurs: Number(x.meneurs) || 0, tetes: [...(x.tetes || [])], file: { ...(x.file || {}) }, formations: JSON.parse(JSON.stringify(x.formations || {})) }));
+  let danses = (memo.danses || []).map((x) => ({ couple: !!x.couple, nom: x.nom || '', notes: x.notes || '', danseurs: [...(x.danseurs || [])], genre: x.genre || '', meneurs: Number(x.meneurs) || 0, tetes: [...(x.tetes || [])], file: { ...(x.file || {}) }, formations: JSON.parse(JSON.stringify(x.formations || {})) }));
   // Seuls les danseurs, musiciens et enfants comptent : un membre sans ces rôles (ex. compte des Bergers) n'apparaît pas (demande de Rémi).
   const gens = Object.entries(pres).filter(([uid, p]) => !(rolesDe[uid] && p.categorie === 'autre')).map(([uid, p]) => ({ uid, ...p })).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'));
   const groupe = (rep) => gens.filter((g) => g.reponse === rep);
@@ -2066,6 +2071,7 @@ async function screenMemo(id) {
       ${n ? `<div class="grid2">${[0, 1].slice(0, n).map((i) => `<label class="field">🚩 Meneur de la file ${i + 1}<select data-tete="${i}" data-grp="${grp}"><option value="">— choisir —</option>${x.danseurs.map((u) => `<option value="${esc(u)}" ${f.files[i].meneur === u ? 'selected' : ''}>${emoDe(u)} ${esc(nomDe(u))}${emoNiveau((infos[u] || {}).niveau) ? ' ' + emoNiveau((infos[u] || {}).niveau) : ''}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
       ${n === 2 && reste.length ? `<span class="muted">Qui va derrière quel meneur ?</span>${reste.map((u) => `<div class="row between file-choix"><span>${emoDe(u)} ${esc(nomDe(u))}</span><span class="chips">${[0, 1].map((i) => `<button type="button" class="chip ${(x.file || {})[u] === i ? 'on' : ''}" data-fi="${i}" data-fu="${esc(u)}" data-grp="${grp}">File ${i + 1}${f.files[i].meneur ? ' · ' + esc(nomDe(f.files[i].meneur).split(' ')[0]) : ''}</button>`).join('')}</span></div>`).join('')}` : ''}
       ${n ? filesHtml(x, nomDe, emoDe, true, grp) : ''}
+      ${!n && x.couple && x.danseurs.length ? couplesHtml(x.danseurs, nomDe, emoDe) + '<span class="muted">Sans meneur, les couples suivent l’ordre où vous avez touché les prénoms.</span>' : ''}
       ${n ? '<span class="muted">Dans une file, l’ordre suit l’ordre où vous les mettez dans la file. Choisissez la place de chacun avec le numéro ou les flèches ↑ ↓.</span>' : ''}</div>`;
   };
   // Soufflet (demande de Rémi, 8 déc.) : une danse prête (nom + danseurs placés + meneurs choisis) se replie sur son nom.
@@ -2080,6 +2086,7 @@ async function screenMemo(id) {
         <button type="button" class="nav-btn" data-m="haut" aria-label="Monter" ${i ? '' : 'disabled'}>↑</button><button type="button" class="nav-btn" data-m="bas" aria-label="Descendre" ${i < danses.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="nav-btn" data-m="suppr" aria-label="Retirer la danse">✕</button></div>
       <input class="champ" data-k="notes" value="${esc(x.notes)}" maxlength="300" placeholder="Notes (formation, musique, nombre de danseurs…)" aria-label="Notes">
       <div class="chips genre-danse">${[['echasses', '🦩 Échasses'], ['sol', '💃 Au sol'], ['tous', '🦩💃 Les deux']].map(([k, l]) => `<button type="button" class="chip ${x.genre === k ? 'on' : ''}" data-g="${k}">${l}</button>`).join('')}</div>
+      <div class="chips"><button type="button" class="chip ${x.couple ? 'on' : ''}" data-couple="1">💞 ${x.couple ? 'Danse en couple ✓' : 'Danse en couple'}</button>${x.couple ? '<span class="muted">Dans chaque file, les places 1-2, 3-4… forment un couple, de la même couleur.</span>' : ''}</div>
       ${!x.genre && !x.danseurs.length ? '<span class="muted">👆 Choisissez d’abord échasses ou sol : seules les bonnes personnes seront proposées.</span>' : `<span class="row wrap" style="gap:6px"><button type="button" class="chip chip-vite" data-tout="1">✨ Tous les présents</button>${x.danseurs.length ? '<button type="button" class="chip chip-vite" data-tout="0">↺ Personne</button>' : ''}</span><span class="muted">Placer les danseurs : ${CATS.map(([k, t]) => { const n = x.danseurs.filter((u) => deCat(candidats.filter((g) => g.uid === u), k).length).length; return n ? `${t.split(' ')[0]} ${n}` : ''; }).filter(Boolean).join(' · ') || 'personne pour l’instant'}</span>
       ${parCat(candidats.filter((g) => !x.genre || x.genre === 'tous' || g.categorie === x.genre || x.danseurs.includes(g.uid)), (g) => `<button type="button" class="chip ${x.danseurs.includes(g.uid) ? 'on' : ''} ${g.reponse === 'peut' ? 'peut' : ''}" data-u="${esc(g.uid)}">${esc(g.nom)}${tagD(g.uid)}</button>`) || '<span class="muted">Personne de ce groupe n’a encore répondu présent.</span>'}`}
       ${x.danseurs.length ? (x.genre === 'tous' ? formationMixte(x) : formation(x)) : ''}
@@ -2123,6 +2130,7 @@ async function screenMemo(id) {
   zone.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-i]'); if (!b) return;
     const i = Number(b.dataset.i), btn = ev.target.closest('button'); if (!btn) return;
+    if (btn.dataset.couple) { danses[i].couple = !danses[i].couple; marquer(true); redessiner(); return; }
     if (btn.dataset.m === 'plier') { danses[i].ouvert = !danses[i].ouvert; dessiner(); return; }
     if (btn.dataset.tout !== undefined) { const x = danses[i]; x.danseurs = btn.dataset.tout === '1' ? [...new Set([...x.danseurs, ...candidats.filter((g) => !x.genre || x.genre === 'tous' || g.categorie === x.genre).map((g) => g.uid)])] : []; if (btn.dataset.tout === '1') confettis(btn); }
     else if (btn.dataset.u) { const l = danses[i].danseurs, u = btn.dataset.u; danses[i].danseurs = l.includes(u) ? l.filter((x) => x !== u) : [...l, u]; }
@@ -2166,7 +2174,7 @@ async function screenMemo(id) {
     ev.preventDefault();
     const note = String(new FormData(ev.target).get('note') || '').trim();
     const noms = Object.fromEntries(gens.map((g) => [g.uid, g.nom || '']));
-    const propre = danses.filter((x) => x.nom.trim()).slice(0, 40).map((x) => ({ nom: x.nom.trim(), notes: x.notes.trim(), danseurs: x.danseurs, genre: ['echasses', 'sol', 'tous'].includes(x.genre) ? x.genre : '', noms: Object.fromEntries(x.danseurs.map((u) => [u, noms[u] || ''])), meneurs: Math.min(2, Number(x.meneurs) || 0), tetes: (x.tetes || []).slice(0, 2).map((u) => (x.danseurs.includes(u) ? u : '')), file: Object.fromEntries(Object.entries(x.file || {}).filter(([u]) => x.danseurs.includes(u))), formations: formationsSauvees(x) }));
+    const propre = danses.filter((x) => x.nom.trim()).slice(0, 40).map((x) => ({ couple: !!x.couple, nom: x.nom.trim(), notes: x.notes.trim(), danseurs: x.danseurs, genre: ['echasses', 'sol', 'tous'].includes(x.genre) ? x.genre : '', noms: Object.fromEntries(x.danseurs.map((u) => [u, noms[u] || ''])), meneurs: Math.min(2, Number(x.meneurs) || 0), tetes: (x.tetes || []).slice(0, 2).map((u) => (x.danseurs.includes(u) ? u : '')), file: Object.fromEntries(Object.entries(x.file || {}).filter(([u]) => x.danseurs.includes(u))), formations: formationsSauvees(x) }));
     safe(async () => {
       await setDoc(memoDoc(id), { note, danses: propre, modifieLe: serverTimestamp(), par: (state.profil && state.profil.nom) || '' });
       retenir(propre.map((x) => x.nom)); marquer(false); etapes(); dessinerConnues();

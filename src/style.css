@@ -1357,3 +1357,14 @@ button.vet-paye { cursor: pointer; }
 .fp-capture .files-1 .file { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; row-gap: 2px; }
 .fp-capture .files-1 .file > .file-t, .fp-capture .files-1 .file > .file-meneur, .fp-capture .files-1 .file > .muted { grid-column: 1 / -1; }
 .fp-capture .file-suiv { font-size: 13px; }
+/* Couples (danse en couple) : une couleur par couple, dans l'appli et le PDF */
+.file-suiv.cpl { border-left-width: 6px; border-radius: 6px; padding-top: 1px; padding-bottom: 1px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.cpl-0 { background: #fde2e4; border-left-color: #e5677b !important; }
+.cpl-1 { background: #dff3e4; border-left-color: #3fa767 !important; }
+.cpl-2 { background: #e2ecfd; border-left-color: #4a7fe0 !important; }
+.cpl-3 { background: #fff1cc; border-left-color: #d9a400 !important; }
+.cpl-4 { background: #efe3fb; border-left-color: #9a5fd6 !important; }
+.cpl-5 { background: #ffe5d4; border-left-color: #e57a33 !important; }
+.cpl-n { font-size: 11px; font-weight: 800; color: #6b4a5a; white-space: nowrap; margin-left: auto; }
+.cpl-liste { display: flex; flex-direction: column; gap: 3px; }
+.fp-capture .files-1 .file.cpl-liste, .fp-capture .cpl-liste { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; row-gap: 2px; }
