@@ -1368,3 +1368,7 @@ button.vet-paye { cursor: pointer; }
 .cpl-n { font-size: 11px; font-weight: 800; color: #6b4a5a; white-space: nowrap; margin-left: auto; }
 .cpl-liste { display: flex; flex-direction: column; gap: 3px; }
 .fp-capture .files-1 .file.cpl-liste, .fp-capture .cpl-liste { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; row-gap: 2px; }
+/* 3 meneurs · 3 files */
+.files-3 { grid-template-columns: 1fr 1fr 1fr; }
+@media (max-width: 520px) { .memo-danse .files-3 { grid-template-columns: 1fr; } }
+.file-choix { flex-wrap: wrap; gap: 4px; }

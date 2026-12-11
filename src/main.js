@@ -1808,15 +1808,17 @@ async function screenCommissions(param) {
 // ---------- Moniteur : mémo des danses et placement des présents ----------
 // Formation d'une danse (demande de Rémi) : 0, 1 ou 2 meneurs ; chaque meneur a sa file, le moniteur choisit qui va derrière qui.
 // Champs d'une danse : meneurs (0|1|2), tetes [uid, uid], file { uid: 0|1 } ; l'ordre dans une file suit l'ordre de sélection.
+// 3e meneur ajouté le 11 déc. (Rémi) : jusqu'à 3 files.
+const MAX_MENEURS = 3;
 function filesDe(x) {
-  const n = Math.min(2, Number(x.meneurs) || 0);
+  const n = Math.min(MAX_MENEURS, Number(x.meneurs) || 0);
   if (!n) return null;
   const ds = x.danseurs || [];
-  const tetes = [0, 1].slice(0, n).map((i) => ((x.tetes || [])[i] && ds.includes(x.tetes[i]) ? x.tetes[i] : ''));
+  const tetes = [0, 1, 2].slice(0, n).map((i) => ((x.tetes || [])[i] && ds.includes(x.tetes[i]) ? x.tetes[i] : ''));
   const reste = ds.filter((u) => !tetes.includes(u));
   const fi = (u) => (x.file || {})[u];
   const files = tetes.map((t, i) => ({ meneur: t, suite: n === 1 ? reste : reste.filter((u) => fi(u) === i) }));
-  return { n, files, sans: n === 1 ? [] : reste.filter((u) => fi(u) !== 0 && fi(u) !== 1) };
+  return { n, files, sans: n === 1 ? [] : reste.filter((u) => !(fi(u) >= 0 && fi(u) < n)) };
 }
 // Danse « Les deux » (mixte) : une formation par groupe, x.formations = { sol: {...}, echasses: {...} } (demande de Rémi).
 const GROUPES_DANSE = [['sol', '💃 Au sol'], ['echasses', '🦩 Échasses']];
@@ -2061,15 +2063,15 @@ async function screenMemo(id) {
   const emoDe = (u) => cat(pres[u] || {});
   const catLive = (u) => (pres[u] || {}).categorie;
   // Formations des danses mixtes, avec la liste des danseurs de chaque groupe (pour la fiche et l'impression).
-  const formationsSauvees = (x) => (x.genre === 'tous' ? Object.fromEntries(GROUPES_DANSE.map(([g]) => { const v = vueGroupe(x, g, catLive); return [g, { meneurs: Math.min(2, Number(v.meneurs) || 0), tetes: v.tetes.slice(0, 2).map((u) => (v.danseurs.includes(u) ? u : '')), file: Object.fromEntries(Object.entries(v.file).filter(([u]) => v.danseurs.includes(u))), danseurs: v.danseurs }]; })) : null);
+  const formationsSauvees = (x) => (x.genre === 'tous' ? Object.fromEntries(GROUPES_DANSE.map(([g]) => { const v = vueGroupe(x, g, catLive); return [g, { meneurs: Math.min(MAX_MENEURS, Number(v.meneurs) || 0), tetes: v.tetes.slice(0, MAX_MENEURS).map((u) => (v.danseurs.includes(u) ? u : '')), file: Object.fromEntries(Object.entries(v.file).filter(([u]) => v.danseurs.includes(u))), danseurs: v.danseurs }]; })) : null);
   const formationMixte = (x) => GROUPES_DANSE.map(([g, t]) => { const v = vueGroupe(x, g, catLive); return v.danseurs.length ? `<div class="files-grp"><b>${t}</b>${formation(v, g)}</div>` : ''; }).join('');
   const formation = (x, grp = '') => {
     const f = filesDe(x), n = f ? f.n : 0;
     const reste = x.danseurs.filter((u) => !(x.tetes || []).slice(0, n).includes(u));
     return `<div class="formation"><span class="muted">Formation :</span>
-      <div class="chips">${[[0, 'Sans meneur'], [1, '🚩 1 meneur · 1 file'], [2, '🚩🚩 2 meneurs · 2 files']].map(([k, l]) => `<button type="button" class="chip ${n === k ? 'on' : ''}" data-f="${k}" data-grp="${grp}">${l}</button>`).join('')}</div>
-      ${n ? `<div class="grid2">${[0, 1].slice(0, n).map((i) => `<label class="field">🚩 Meneur de la file ${i + 1}<select data-tete="${i}" data-grp="${grp}"><option value="">— choisir —</option>${x.danseurs.map((u) => `<option value="${esc(u)}" ${f.files[i].meneur === u ? 'selected' : ''}>${emoDe(u)} ${esc(nomDe(u))}${emoNiveau((infos[u] || {}).niveau) ? ' ' + emoNiveau((infos[u] || {}).niveau) : ''}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
-      ${n === 2 && reste.length ? `<span class="muted">Qui va derrière quel meneur ?</span>${reste.map((u) => `<div class="row between file-choix"><span>${emoDe(u)} ${esc(nomDe(u))}</span><span class="chips">${[0, 1].map((i) => `<button type="button" class="chip ${(x.file || {})[u] === i ? 'on' : ''}" data-fi="${i}" data-fu="${esc(u)}" data-grp="${grp}">File ${i + 1}${f.files[i].meneur ? ' · ' + esc(nomDe(f.files[i].meneur).split(' ')[0]) : ''}</button>`).join('')}</span></div>`).join('')}` : ''}
+      <div class="chips">${[[0, 'Sans meneur'], [1, '🚩 1 meneur · 1 file'], [2, '🚩🚩 2 meneurs · 2 files'], [3, '🚩🚩🚩 3 meneurs · 3 files']].map(([k, l]) => `<button type="button" class="chip ${n === k ? 'on' : ''}" data-f="${k}" data-grp="${grp}">${l}</button>`).join('')}</div>
+      ${n ? `<div class="grid2">${[0, 1, 2].slice(0, n).map((i) => `<label class="field">🚩 Meneur de la file ${i + 1}<select data-tete="${i}" data-grp="${grp}"><option value="">— choisir —</option>${x.danseurs.map((u) => `<option value="${esc(u)}" ${f.files[i].meneur === u ? 'selected' : ''}>${emoDe(u)} ${esc(nomDe(u))}${emoNiveau((infos[u] || {}).niveau) ? ' ' + emoNiveau((infos[u] || {}).niveau) : ''}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
+      ${n >= 2 && reste.length ? `<span class="muted">Qui va derrière quel meneur ?</span>${reste.map((u) => `<div class="row between file-choix"><span>${emoDe(u)} ${esc(nomDe(u))}</span><span class="chips">${[0, 1, 2].slice(0, n).map((i) => `<button type="button" class="chip ${(x.file || {})[u] === i ? 'on' : ''}" data-fi="${i}" data-fu="${esc(u)}" data-grp="${grp}">File ${i + 1}${f.files[i].meneur ? ' · ' + esc(nomDe(f.files[i].meneur).split(' ')[0]) : ''}</button>`).join('')}</span></div>`).join('')}` : ''}
       ${n ? filesHtml(x, nomDe, emoDe, true, grp) : ''}
       ${!n && x.couple && x.danseurs.length ? couplesHtml(x.danseurs, nomDe, emoDe) + '<span class="muted">Sans meneur, les couples suivent l’ordre où vous avez touché les prénoms.</span>' : ''}
       ${n ? '<span class="muted">Dans une file, l’ordre suit l’ordre où vous les mettez dans la file. Choisissez la place de chacun avec le numéro ou les flèches ↑ ↓.</span>' : ''}</div>`;
@@ -2124,7 +2126,7 @@ async function screenMemo(id) {
     }
     if (ev.target.dataset.tete === undefined) return;
     const x = cible(danses[Number(b.dataset.i)], ev.target.dataset.grp), k = Number(ev.target.dataset.tete), v = ev.target.value;
-    const t = [...(x.tetes || [])]; t[k] = v; if (v && t[1 - k] === v) t[1 - k] = '';
+    const t = [...(x.tetes || [])]; t.forEach((w, j) => { if (v && j !== k && w === v) t[j] = ''; }); t[k] = v;
     x.tetes = t; marquer(true); redessiner();
   });
   zone.addEventListener('click', (ev) => {
@@ -2174,7 +2176,7 @@ async function screenMemo(id) {
     ev.preventDefault();
     const note = String(new FormData(ev.target).get('note') || '').trim();
     const noms = Object.fromEntries(gens.map((g) => [g.uid, g.nom || '']));
-    const propre = danses.filter((x) => x.nom.trim()).slice(0, 40).map((x) => ({ couple: !!x.couple, nom: x.nom.trim(), notes: x.notes.trim(), danseurs: x.danseurs, genre: ['echasses', 'sol', 'tous'].includes(x.genre) ? x.genre : '', noms: Object.fromEntries(x.danseurs.map((u) => [u, noms[u] || ''])), meneurs: Math.min(2, Number(x.meneurs) || 0), tetes: (x.tetes || []).slice(0, 2).map((u) => (x.danseurs.includes(u) ? u : '')), file: Object.fromEntries(Object.entries(x.file || {}).filter(([u]) => x.danseurs.includes(u))), formations: formationsSauvees(x) }));
+    const propre = danses.filter((x) => x.nom.trim()).slice(0, 40).map((x) => ({ couple: !!x.couple, nom: x.nom.trim(), notes: x.notes.trim(), danseurs: x.danseurs, genre: ['echasses', 'sol', 'tous'].includes(x.genre) ? x.genre : '', noms: Object.fromEntries(x.danseurs.map((u) => [u, noms[u] || ''])), meneurs: Math.min(MAX_MENEURS, Number(x.meneurs) || 0), tetes: (x.tetes || []).slice(0, MAX_MENEURS).map((u) => (x.danseurs.includes(u) ? u : '')), file: Object.fromEntries(Object.entries(x.file || {}).filter(([u]) => x.danseurs.includes(u))), formations: formationsSauvees(x) }));
     safe(async () => {
       await setDoc(memoDoc(id), { note, danses: propre, modifieLe: serverTimestamp(), par: (state.profil && state.profil.nom) || '' });
       retenir(propre.map((x) => x.nom)); marquer(false); etapes(); dessinerConnues();
