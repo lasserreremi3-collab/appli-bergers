@@ -1950,26 +1950,31 @@ async function exporterPdf(el, titre, direct) {
   const [{ default: h2c }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
   el.classList.add('fp-capture');
   await Promise.all([...el.querySelectorAll('img')].map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }))));
-  let canvas, coupes;
-  try {
-    const haut = el.getBoundingClientRect().top;
-    coupes = [...el.querySelectorAll('header, section > h2, .fp-danse, section.fp-pres, section > p, footer')].map((x) => x.getBoundingClientRect().bottom - haut);
-    canvas = await h2c(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
-  } finally { el.classList.remove('fp-capture'); }
+  // Chaque bloc (en-tête, titre, danse, présences…) est dessiné à part puis posé sur la page A4 :
+  // une danse n'est jamais coupée entre deux pages (Rémi, 11 déc.), et les petites images évitent l'erreur
+  // de mémoire des tablettes avec une seule très grande image.
+  const blocs = [];
+  [...el.children].forEach((x) => { if (x.tagName === 'SECTION' && !x.classList.contains('fp-pres')) blocs.push(...x.children); else blocs.push(x); });
   const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-  const marge = 12, larg = 210 - 2 * marge, hautPage = 297 - 2 * marge;
-  const ech = canvas.width / el.offsetWidth || 2, pxParMm = canvas.width / larg, maxPx = hautPage * pxParMm;
-  const bornes = coupes.map((y) => Math.round(y * ech)).sort((a, b) => a - b);
-  let y = 0, page = 0;
-  while (y < canvas.height - 4) {
-    let fin = Math.min(canvas.height, y + maxPx);
-    if (fin < canvas.height) { const b = bornes.filter((v) => v > y + maxPx * 0.4 && v <= fin).pop(); if (b) fin = b; }
-    const c = document.createElement('canvas'); c.width = canvas.width; c.height = Math.ceil(fin - y);
-    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(canvas, 0, -y);
-    if (page++) pdf.addPage();
-    pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', marge, marge, larg, c.height / pxParMm);
-    y = fin;
-  }
+  const marge = 12, larg = 210 - 2 * marge, bas = 297 - marge, ecart = 2.5;
+  const mmParPx = larg / el.offsetWidth;
+  try {
+    const images = [];
+    for (const x of blocs) {
+      if (!x.offsetHeight) continue;
+      const c = await h2c(x, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, width: el.offsetWidth, windowWidth: el.offsetWidth });
+      images.push({ titre: x.tagName === 'H2', data: c.toDataURL('image/jpeg', 0.9), h: x.offsetHeight * mmParPx, w: Math.min(larg, x.offsetWidth * mmParPx) });
+    }
+    let y = marge;
+    images.forEach((im, k) => {
+      // Un titre de partie reste avec le bloc qui le suit.
+      const besoin = im.titre && images[k + 1] ? im.h + ecart + Math.min(images[k + 1].h, bas - marge - im.h - ecart) : im.h;
+      if (y > marge && y + besoin > bas) { pdf.addPage(); y = marge; }
+      const h = Math.min(im.h, bas - marge), w = im.h > h ? im.w * h / im.h : im.w;
+      pdf.addImage(im.data, 'JPEG', marge, y, w, h);
+      y += h + ecart;
+    });
+  } finally { el.classList.remove('fp-capture'); }
   // Nom simple (sans accents ni espaces) : WhatsApp refuse parfois les autres (Rémi, 7 déc.).
   const nom = (String(titre).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'memo') + '.pdf';
   const fichier = new File([pdf.output('blob')], nom, { type: 'application/pdf' });
@@ -2153,7 +2158,7 @@ async function screenMemo(id) {
       <p><b>Absents (${groupe('non').length}) :</b> ${groupe('non').map((g) => esc(g.nom)).join(', ') || '—'}</p></section>
       <footer>Imprimé le ${esc(new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }))}</footer>`;
     document.body.appendChild(f);
-    safe(() => exporterPdf(f, `Mémo ${e.titre} ${d.toLocaleDateString('fr-FR')}`, direct));
+    exporterPdf(f, `Mémo ${e.titre} ${d.toLocaleDateString('fr-FR')}`, direct).catch((err) => { console.error(err); toast('⚠️ Le PDF n’a pas pu être créé sur cet appareil (' + ((err && err.message) || 'erreur') + '). Essayez « 📤 PDF » ou un téléphone.'); });
   };
   document.getElementById('memo-pdf').addEventListener('click', () => pdfMemo(false));
   document.getElementById('memo-dl').addEventListener('click', () => pdfMemo(true));

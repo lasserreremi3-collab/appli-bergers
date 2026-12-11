@@ -1351,3 +1351,9 @@ button.vet-paye { cursor: pointer; }
 .md-ok { font-size: 12px; font-weight: 800; color: #145c3c; background: #e3f6ec; border-radius: 999px; padding: 3px 8px; white-space: nowrap; }
 .md-chev { font-size: 18px; color: var(--bleu); }
 .md-replier { align-self: flex-end; border: 0; background: #e3f6ec; color: #145c3c; font-weight: 800; font-size: 12.5px; border-radius: 999px; padding: 5px 10px; cursor: pointer; }
+/* PDF du mémo plus compact : environ 4 danses par page A4 (Rémi, 11 déc.). File unique : suiveurs sur 2 colonnes. */
+.fiche-print.fp-capture { width: 820px; }
+.fp-capture .fp-danse { padding: 6px 10px; margin-bottom: 6px; }
+.fp-capture .files-1 .file { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; row-gap: 2px; }
+.fp-capture .files-1 .file > .file-t, .fp-capture .files-1 .file > .file-meneur, .fp-capture .files-1 .file > .muted { grid-column: 1 / -1; }
+.fp-capture .file-suiv { font-size: 13px; }
