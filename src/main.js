@@ -859,6 +859,9 @@ const libStatut = (s) => (STATUTS.find((x) => x[0] === s) || STATUTS[0])[1];
 const gensDe = (t) => (Array.isArray(t.gens) ? t.gens : t.qui ? [t.qui] : []);
 const nomDe = (t, u) => (t.noms && t.noms[u]) || (t.qui === u ? t.quiNom : '') || '?';
 const estProjet = (e) => typeDe(e) === 'evenement';
+// Jour, horaires et nombre de bénévoles voulus (Rémi, 15 déc.) : jour 'AAAA-MM-JJ', hDebut / hFin 'HH:MM', besoin (0 = pas de limite).
+const complet = (t) => !!t.besoin && gensDe(t).length >= t.besoin;
+const horaireTache = (t) => (t.hDebut ? (t.hFin ? `🕒 ${t.hDebut.replace(':', 'h')} – ${t.hFin.replace(':', 'h')}` : `🕒 à partir de ${t.hDebut.replace(':', 'h')}`) : '');
 const peutTache = (t) => isSecretariat() || gensDe(t).includes(state.user.uid) || t.responsable === state.user.uid;
 function etatProjet(e) {
   const d = toDate(e.debut), f = toDate(e.fin) || d, now = new Date();
@@ -983,20 +986,21 @@ async function screenProjet(id) {
   const membres = isSecretariat() ? (await loadMembres().catch(() => [])).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr')) : [];
   const moi = state.user.uid, st = etatProjet(e), type = typeDe(e) || 'evenement';
   const faites = taches.filter((t) => t.statut === 'fait').length;
-  const filtres = [['toutes', 'Toutes', () => true], ['libres', 'À prendre', (t) => !gensDe(t).length && t.statut !== 'fait'], ['miennes', 'Les miennes', (t) => gensDe(t).includes(moi) || t.responsable === moi], ['faites', 'Faites', (t) => t.statut === 'fait']];
+  const filtres = [['toutes', 'Toutes', () => true], ['libres', 'À prendre', (t) => t.statut !== 'fait' && (t.besoin ? !complet(t) : !gensDe(t).length)], ['miennes', 'Les miennes', (t) => gensDe(t).includes(moi) || t.responsable === moi], ['faites', 'Faites', (t) => t.statut === 'fait']];
   if (!filtres.some((f) => f[0] === projetFiltre)) projetFiltre = 'toutes';
-  const vis = taches.filter(filtres.find((f) => f[0] === projetFiltre)[2]).sort((a, b) => String(a.echeance || '9999').localeCompare(String(b.echeance || '9999')) || String(a.titre).localeCompare(String(b.titre), 'fr'));
+  const jourT = (t) => t.jour || t.echeance || '';
+  const vis = taches.filter(filtres.find((f) => f[0] === projetFiltre)[2]).sort((a, b) => String(jourT(a) || '9999').localeCompare(String(jourT(b) || '9999')) || String(a.hDebut || '99').localeCompare(String(b.hDebut || '99')) || String(a.titre).localeCompare(String(b.titre), 'fr'));
   const groupes = [];
-  vis.forEach((t) => { const k = t.echeance || ''; let g = groupes.find((x) => x.k === k); if (!g) groupes.push(g = { k, l: [] }); g.l.push(t); });
+  vis.forEach((t) => { const k = jourT(t); let g = groupes.find((x) => x.k === k); if (!g) groupes.push(g = { k, l: [] }); g.l.push(t); });
   const auj = isoJour(new Date());
   const carteTache = (t) => {
     const gens = gensDe(t), jeSuis = gens.includes(moi), fait = t.statut === 'fait', droit = peutTache(t);
     return `<div class="tache-carte${fait ? ' fait' : ''}">
       <div class="tc-ligne">${droit ? `<button class="tc-case${fait ? ' on' : ''}" data-action="tache-fait" data-id="${esc(t.id)}" aria-label="${fait ? 'Remettre à faire' : 'Marquer comme faite'}">${fait ? '✔' : ''}</button>` : `<span class="tc-case${fait ? ' on' : ''}" aria-hidden="true">${fait ? '✔' : ''}</span>`}
-        <div class="grow"><b class="tc-titre">${esc(t.titre)}</b>${t.note ? `<div class="muted">📝 ${esc(t.note)}</div>` : ''}${t.statut === 'en_cours' ? '<span class="chip-nom">🔧 En cours</span>' : ''}${t.echeance && !fait && t.echeance < auj ? ' <span class="retard">⚠️ en retard</span>' : ''}</div></div>
+        <div class="grow"><b class="tc-titre">${esc(t.titre)}</b>${horaireTache(t) || t.besoin ? `<div class="tc-infos">${horaireTache(t) ? `<span>${horaireTache(t)}</span>` : ''}${t.besoin ? `<span class="tc-places${complet(t) ? ' plein' : ''}">🙋 ${gens.length} / ${t.besoin} bénévole${t.besoin > 1 ? 's' : ''}${complet(t) ? ' · complet' : ` · ${t.besoin - gens.length} place${t.besoin - gens.length > 1 ? 's' : ''}`}</span>` : ''}</div>` : ''}${t.note ? `<div class="muted">📝 ${esc(t.note)}</div>` : ''}${t.statut === 'en_cours' ? '<span class="chip-nom">🔧 En cours</span>' : ''}${t.echeance && !fait && t.echeance < auj ? ' <span class="retard">⚠️ en retard</span>' : ''}</div></div>
       <div class="tc-chips">${t.responsableNom ? `<span class="chip-resp">👤 Responsable : ${esc(t.responsableNom)}</span>` : ''}
         ${gens.map((u) => `<span class="chip-pers${u === moi ? ' moi' : ''}">${esc(nomDe(t, u))}${u === moi || isSecretariat() ? `<button data-action="tache-retirer" data-id="${esc(t.id)}" data-u="${esc(u)}" aria-label="Retirer">×</button>` : ''}</span>`).join('')}
-        ${fait ? '<span class="chip-fait">✔ Fait</span>' : jeSuis ? '' : `<button class="chip-moi" data-action="tache-moi" data-id="${esc(t.id)}">⭐ C’est moi !</button>`}</div>
+        ${fait ? '<span class="chip-fait">✔ Fait</span>' : jeSuis ? '' : complet(t) ? '<span class="chip-fait">✔ Complet</span>' : `<button class="chip-moi" data-action="tache-moi" data-id="${esc(t.id)}">${t.besoin ? '🙋 Je m’inscris' : '⭐ C’est moi !'}</button>`}</div>
       <div class="tc-actions">${jeSuis ? `<button class="lien" data-action="tache-retirer" data-id="${esc(t.id)}" data-u="${esc(moi)}">Me retirer</button>` : ''}${droit && !fait ? `<button class="lien" data-action="tache-cours" data-id="${esc(t.id)}">${t.statut === 'en_cours' ? '⏳ Remettre à faire' : '🔧 En cours'}</button>` : ''}${isSecretariat() ? `<button class="lien" data-action="tache-ajout-pers" data-id="${esc(t.id)}">+ Ajouter</button><button class="lien" data-action="tache-form" data-id="${esc(t.id)}">✎ Modifier</button>` : ''}</div>
     </div>`;
   };
@@ -1036,7 +1040,9 @@ function formTache(t) {
   const resp = t && t.responsable;
   fenetre(t ? '✎ Modifier la tâche' : '➕ Nouvelle tâche', `<form id="form-tache" class="vue-col">
     <label class="field">Tâche<input name="titre" required maxlength="140" value="${esc(t ? t.titre : '')}" placeholder="ex. Réserver le car"></label>
-    <label class="field">À faire avant le<input type="date" name="echeance" value="${esc(t ? t.echeance || '' : '')}"></label>
+    <label class="field">Jour<input type="date" name="jour" value="${esc(t ? t.jour || t.echeance || '' : '')}"></label>
+    <div class="grid2"><label class="field">De<input type="time" name="hDebut" value="${esc(t ? t.hDebut || '' : '')}"></label><label class="field">À<input type="time" name="hFin" value="${esc(t ? t.hFin || '' : '')}"></label></div>
+    <label class="field">Bénévoles nécessaires<input type="number" name="besoin" min="0" max="30" inputmode="numeric" value="${esc(t && t.besoin ? t.besoin : '')}" placeholder="ex. 4 (vide = pas de limite)"></label>
     <label class="field">Responsable (facultatif)<select name="responsable"><option value="">Personne</option>${(membres || []).map((m) => `<option value="${esc(m.id)}" ${resp === m.id ? 'selected' : ''}>${esc(m.nom)}</option>`).join('')}</select></label>
     ${t ? '' : `<label class="field">Attribuer tout de suite à (facultatif)<select name="qui"><option value="">Personne : chacun pourra dire « C’est moi ! »</option>${(membres || []).map((m) => `<option value="${esc(m.id)}">${esc(m.nom)}</option>`).join('')}</select></label>`}
     <label class="field">Précision<input name="note" maxlength="300" value="${esc(t ? t.note || '' : '')}"></label>
@@ -1045,7 +1051,7 @@ function formTache(t) {
     ev.preventDefault();
     const v = Object.fromEntries(new FormData(ev.target).entries()), e = resumes.projet.e;
     const r = (membres || []).find((m) => m.id === v.responsable), q = (membres || []).find((m) => m.id === v.qui);
-    const champs = { titre: v.titre.trim(), echeance: v.echeance || '', note: (v.note || '').trim(), responsable: r ? r.id : '', responsableNom: r ? r.nom || '' : '', majLe: serverTimestamp() };
+    const champs = { titre: v.titre.trim(), jour: v.jour || '', echeance: v.jour || '', hDebut: v.hDebut || '', hFin: v.hFin || '', besoin: Math.max(0, Math.min(30, parseInt(v.besoin, 10) || 0)), note: (v.note || '').trim(), responsable: r ? r.id : '', responsableNom: r ? r.nom || '' : '', majLe: serverTimestamp() };
     if (!champs.titre) return;
     safe(async () => {
       if (t) await updateDoc(doc(db, 'taches', t.id), champs);
@@ -1068,7 +1074,7 @@ function exporterTaches() {
   const { e, taches } = resumes.projet || {};
   if (!e) return;
   const cel = (x) => { const v = String(x ?? ''); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const lignes = [['Tâche', 'À faire avant le', 'Responsable', 'Qui s’en occupe', 'État', 'Précision']].concat(taches.slice().sort((a, b) => String(a.echeance || '9').localeCompare(String(b.echeance || '9'))).map((t) => [t.titre, t.echeance ? new Date(t.echeance + 'T12:00:00').toLocaleDateString('fr-FR') : '', t.responsableNom || '', gensDe(t).map((u) => nomDe(t, u)).join(', '), libStatut(t.statut).replace(/^\S+ /, ''), t.note || '']));
+  const lignes = [['Tâche', 'Jour', 'Horaires', 'Bénévoles', 'Responsable', 'Qui s’en occupe', 'État', 'Précision']].concat(taches.slice().sort((a, b) => String(a.jour || a.echeance || '9').localeCompare(String(b.jour || b.echeance || '9')) || String(a.hDebut || '99').localeCompare(String(b.hDebut || '99'))).map((t) => [t.titre, (t.jour || t.echeance) ? new Date((t.jour || t.echeance) + 'T12:00:00').toLocaleDateString('fr-FR') : '', t.hDebut ? t.hDebut + (t.hFin ? ' - ' + t.hFin : '') : '', t.besoin ? gensDe(t).length + ' / ' + t.besoin : String(gensDe(t).length), t.responsableNom || '', gensDe(t).map((u) => nomDe(t, u)).join(', '), libStatut(t.statut).replace(/^\S+ /, ''), t.note || '']));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + lignes.map((l) => l.map(cel).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   a.download = `Tâches ${String(e.titre || 'événement').replace(/[\\/:*?"<>|]/g, '')}.csv`;
@@ -1827,7 +1833,8 @@ const vueGroupe = (x, g, catDe) => { const f = (x.formations || {})[g] || {}; re
 // affiché dans une même couleur (appli et PDF). On choisit les couples avec la place de chacun dans la file.
 const cplCls = (x, k) => (x.couple ? ` cpl cpl-${Math.floor(k / 2) % 6}` : '');
 const cplTag = (x, k) => (x.couple && k % 2 === 0 ? `<span class="cpl-n">💞 ${Math.floor(k / 2) + 1}</span>` : '');
-// Dans une file, le couple de tête est le couple meneur : le meneur + la place 1 (Rémi, 11 déc.), puis 2-3, 4-5…
+// Le meneur compte comme n° 1 de sa file, le premier derrière lui est le n° 2 (Rémi, 15 déc.).
+// Dans une file, le couple de tête est le couple meneur : le meneur + le n° 2 (Rémi, 11 déc.), puis 2-3, 4-5…
 const cplClsF = (x, k) => (x.couple ? ` cpl cpl-${Math.floor((k + 1) / 2) % 6}` : '');
 const cplTagF = (x, k) => (x.couple && k % 2 === 1 ? `<span class="cpl-n">💞 ${Math.floor((k + 1) / 2) + 1}</span>` : '');
 const couplesHtml = (ids, nom, emo) => `<div class="file cpl-liste">${ids.map((u, k) => `<div class="file-suiv cpl cpl-${Math.floor(k / 2) % 6}"><span>${k + 1}</span><span class="grow">${emo(u)} ${esc(nom(u))}</span>${k % 2 === 0 ? `<span class="cpl-n">💞 ${Math.floor(k / 2) + 1}</span>` : ''}</div>`).join('')}</div>`;
@@ -1841,7 +1848,7 @@ function formationHtml(x, nom, emo) {
 function filesHtml(x, nom, emo, edit, grp = '') {
   const f = filesDe(x);
   if (!f) return '';
-  return `<div class="files files-${f.n}">${f.files.map((fl, i) => `<div class="file${x.couple ? ' fcpl' : ''}"><div class="file-t">File ${i + 1}</div><div class="file-meneur${x.couple ? ' cpl cpl-0' : ''}">🚩 ${fl.meneur ? `${emo(fl.meneur)} ${esc(nom(fl.meneur))}` : '<i>meneur à choisir</i>'}${x.couple ? '<span class="cpl-n">💞 Couple meneur</span>' : ''}</div>${fl.suite.map((u, k, l) => `<div class="file-suiv${cplClsF(x, k)}">${edit ? `<select class="pos-file" data-pos="${esc(u)}" data-liste="${esc(l.join(','))}" data-grp="${grp}" aria-label="Place dans la file">${l.map((_, j) => `<option value="${j}" ${j === k ? 'selected' : ''}>${j + 1}</option>`).join('')}</select>` : `<span>${k + 1}</span>`}<span class="grow">${emo(u)} ${esc(nom(u))}</span>${cplTagF(x, k)}${edit ? `<button type="button" class="nav-btn ord-btn" data-ord="-1" data-ou="${esc(u)}" data-ov="${esc(l[k - 1] || '')}" data-grp="${grp}" aria-label="Monter" ${k ? '' : 'disabled'}>↑</button><button type="button" class="nav-btn ord-btn" data-ord="1" data-ou="${esc(u)}" data-ov="${esc(l[k + 1] || '')}" data-grp="${grp}" aria-label="Descendre" ${k < l.length - 1 ? '' : 'disabled'}>↓</button>` : ''}</div>`).join('') || '<div class="muted">personne derrière</div>'}</div>`).join('')}</div>${f.sans.length ? `<p class="muted" style="margin:0">À répartir : ${f.sans.map((u) => esc(nom(u))).join(', ')}</p>` : ''}`;
+  return `<div class="files files-${f.n}">${f.files.map((fl, i) => `<div class="file${x.couple ? ' fcpl' : ''}"><div class="file-t">File ${i + 1}</div><div class="file-meneur${x.couple ? ' cpl cpl-0' : ''}"><span class="men-n">1</span>🚩 ${fl.meneur ? `${emo(fl.meneur)} ${esc(nom(fl.meneur))}` : '<i>meneur à choisir</i>'}${x.couple ? '<span class="cpl-n">💞 Couple meneur</span>' : ''}</div>${fl.suite.map((u, k, l) => `<div class="file-suiv${cplClsF(x, k)}">${edit ? `<select class="pos-file" data-pos="${esc(u)}" data-liste="${esc(l.join(','))}" data-grp="${grp}" aria-label="Place dans la file">${l.map((_, j) => `<option value="${j}" ${j === k ? 'selected' : ''}>${j + 2}</option>`).join('')}</select>` : `<span>${k + 2}</span>`}<span class="grow">${emo(u)} ${esc(nom(u))}</span>${cplTagF(x, k)}${edit ? `<button type="button" class="nav-btn ord-btn" data-ord="-1" data-ou="${esc(u)}" data-ov="${esc(l[k - 1] || '')}" data-grp="${grp}" aria-label="Monter" ${k ? '' : 'disabled'}>↑</button><button type="button" class="nav-btn ord-btn" data-ord="1" data-ou="${esc(u)}" data-ov="${esc(l[k + 1] || '')}" data-grp="${grp}" aria-label="Descendre" ${k < l.length - 1 ? '' : 'disabled'}>↓</button>` : ''}</div>`).join('') || '<div class="muted">personne derrière</div>'}</div>`).join('')}</div>${f.sans.length ? `<p class="muted" style="margin:0">À répartir : ${f.sans.map((u) => esc(nom(u))).join(', ')}</p>` : ''}`;
 }
 // Garçon / fille (pour la tenue) et niveau de chaque danseur (demande de Rémi), réglés par le moniteur : danseursInfo/<uid ou uid__enfant>.
 // « Intermédiaire » ajouté ensuite (Rémi, 6 déc.) : valeur 1.5 pour ne pas changer les niveaux déjà donnés.
@@ -2091,7 +2098,7 @@ async function screenMemo(id) {
         <button type="button" class="nav-btn" data-m="haut" aria-label="Monter" ${i ? '' : 'disabled'}>↑</button><button type="button" class="nav-btn" data-m="bas" aria-label="Descendre" ${i < danses.length - 1 ? '' : 'disabled'}>↓</button><button type="button" class="nav-btn" data-m="suppr" aria-label="Retirer la danse">✕</button></div>
       <input class="champ" data-k="notes" value="${esc(x.notes)}" maxlength="300" placeholder="Notes (formation, musique, nombre de danseurs…)" aria-label="Notes">
       <div class="chips genre-danse">${[['echasses', '🦩 Échasses'], ['sol', '💃 Au sol'], ['tous', '🦩💃 Les deux']].map(([k, l]) => `<button type="button" class="chip ${x.genre === k ? 'on' : ''}" data-g="${k}">${l}</button>`).join('')}</div>
-      <div class="chips"><button type="button" class="chip ${x.couple ? 'on' : ''}" data-couple="1">💞 ${x.couple ? 'Danse en couple ✓' : 'Danse en couple'}</button>${x.couple ? '<span class="muted">Dans chaque file, le meneur et la place 1 forment le couple meneur, puis les places 2-3, 4-5… forment les couples suivants, chacun dans sa couleur.</span>' : ''}</div>
+      <div class="chips"><button type="button" class="chip ${x.couple ? 'on' : ''}" data-couple="1">💞 ${x.couple ? 'Danse en couple ✓' : 'Danse en couple'}</button>${x.couple ? '<span class="muted">Dans chaque file, le meneur (n° 1) et le n° 2 forment le couple meneur, puis 3-4, 5-6… forment les couples suivants, chacun dans sa couleur.</span>' : ''}</div>
       ${!x.genre && !x.danseurs.length ? '<span class="muted">👆 Choisissez d’abord échasses ou sol : seules les bonnes personnes seront proposées.</span>' : `<span class="row wrap" style="gap:6px"><button type="button" class="chip chip-vite" data-tout="1">✨ Tous les présents</button>${x.danseurs.length ? '<button type="button" class="chip chip-vite" data-tout="0">↺ Personne</button>' : ''}</span><span class="muted">Placer les danseurs : ${CATS.map(([k, t]) => { const n = x.danseurs.filter((u) => deCat(candidats.filter((g) => g.uid === u), k).length).length; return n ? `${t.split(' ')[0]} ${n}` : ''; }).filter(Boolean).join(' · ') || 'personne pour l’instant'}</span>
       ${parCat(candidats.filter((g) => !x.genre || x.genre === 'tous' || g.categorie === x.genre || x.danseurs.includes(g.uid)), (g) => `<button type="button" class="chip ${x.danseurs.includes(g.uid) ? 'on' : ''} ${g.reponse === 'peut' ? 'peut' : ''}" data-u="${esc(g.uid)}">${esc(g.nom)}${tagD(g.uid)}</button>`) || '<span class="muted">Personne de ce groupe n’a encore répondu présent.</span>'}`}
       ${x.danseurs.length ? (x.genre === 'tous' ? formationMixte(x) : formation(x)) : ''}
@@ -3865,7 +3872,7 @@ const actions = {
   'tache-filtre': (el) => { projetFiltre = el.dataset.k; render(); },
   'tache-form': (el) => formTache(el.dataset.id ? tacheParId(el.dataset.id) : null),
   'tache-export': () => exporterTaches(),
-  'tache-moi': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; confettis(el); await majGens(t, state.user.uid, (state.profil && state.profil.nom) || '', true); toast('⭐ Merci, la tâche est pour vous !'); render(); }),
+  'tache-moi': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; if (complet(t)) { toast('Désolé, c’est complet.'); return; } confettis(el); await majGens(t, state.user.uid, (state.profil && state.profil.nom) || '', true); toast('⭐ Merci, la tâche est pour vous !'); render(); }),
   'tache-retirer': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; await majGens(t, el.dataset.u, '', false); render(); }),
   'tache-fait': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; const fait = t.statut !== 'fait'; if (fait) confettis(el); await updateDoc(doc(db, 'taches', t.id), { statut: fait ? 'fait' : 'a_faire', majLe: serverTimestamp() }); render(); }),
   'tache-cours': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; await updateDoc(doc(db, 'taches', t.id), { statut: t.statut === 'en_cours' ? 'a_faire' : 'en_cours', majLe: serverTimestamp() }); render(); }),

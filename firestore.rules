@@ -344,6 +344,8 @@ service cloud.firestore {
         // Tout membre validé peut dire « C'est moi ! » ou se retirer : il ne change que sa propre place.
         || (isActive() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['gens', 'noms', 'parSoi', 'majLe'])
           && gensApres() is list && gensApres().size() <= 30
+          // Nombre de bénévoles voulus : on ne peut plus s'inscrire quand c'est complet (se retirer reste possible).
+          && (resource.data.get('besoin', 0) == 0 || gensApres().size() <= resource.data.get('besoin', 0) || gensApres().size() < gensAvant().size())
           && gensApres().toSet().difference(gensAvant().toSet()).union(gensAvant().toSet().difference(gensApres().toSet())).hasOnly([request.auth.uid])
           && request.resource.data.get('noms', {}).diff(resource.data.get('noms', {})).affectedKeys().hasOnly([request.auth.uid])
           && request.resource.data.get('parSoi', []).toSet().difference(resource.data.get('parSoi', []).toSet()).hasOnly([request.auth.uid]))

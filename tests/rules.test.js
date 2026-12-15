@@ -429,3 +429,10 @@ test('trésorière : matériel, réparations, échasses et costumes', async () =
   await assertSucceeds(setDoc(doc(as('tresoriere'), 'echassesOps', 'ot2'), { kind: 'add', vals: ['1'], by: 'tresoriere', status: 'pending' }));
   await assertFails(setDoc(doc(as('membre'), 'reparations', 'rt2'), { comm: 'c1', objet: 'X' }));
 });
+
+test('tâches : plus d’inscription quand le nombre de bénévoles est atteint', async () => {
+  await assertSucceeds(setDoc(doc(as('secretaire'), 'taches', 'tb'), { evId: 'e9', titre: 'Buvette', statut: 'a_faire', besoin: 1, gens: ['danseur'], noms: { danseur: 'D' }, parSoi: [] }));
+  await assertFails(updateDoc(doc(as('membre'), 'taches', 'tb'), { gens: ['danseur', 'membre'], noms: { danseur: 'D', membre: 'M' } }));
+  await assertSucceeds(updateDoc(doc(as('danseur'), 'taches', 'tb'), { gens: [], noms: {} }));
+  await assertSucceeds(updateDoc(doc(as('membre'), 'taches', 'tb'), { gens: ['membre'], noms: { membre: 'M' } }));
+});
