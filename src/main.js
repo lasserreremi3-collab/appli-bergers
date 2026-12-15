@@ -1967,30 +1967,42 @@ async function exporterPdf(el, titre, direct) {
   const [{ default: h2c }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
   el.classList.add('fp-capture');
   await Promise.all([...el.querySelectorAll('img')].map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }))));
-  // Chaque bloc (en-tête, titre, danse, présences…) est dessiné à part puis posé sur la page A4 :
-  // une danse n'est jamais coupée entre deux pages (Rémi, 11 déc.), et les petites images évitent l'erreur
-  // de mémoire des tablettes avec une seule très grande image.
+  // Mise en page d'abord (positions des blocs), puis UNE image par page A4 : une danse n'est jamais coupée (Rémi, 11 déc.),
+  // les images restent petites (tablettes) et il n'y a que quelques passages de html2canvas (iPhone/iPad lents, 15 déc.).
   const blocs = [];
   [...el.children].forEach((x) => { if (x.tagName === 'SECTION' && !x.classList.contains('fp-pres')) blocs.push(...x.children); else blocs.push(x); });
   const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-  const marge = 12, larg = 210 - 2 * marge, bas = 297 - marge, ecart = 2.5;
-  const mmParPx = larg / el.offsetWidth;
+  const marge = 12, larg = 210 - 2 * marge, hautMm = 297 - 2 * marge;
+  const pxParMm = el.offsetWidth / larg, hautPx = hautMm * pxParMm;
   try {
-    const images = [];
-    for (const x of blocs) {
-      if (!x.offsetHeight) continue;
-      const c = await h2c(x, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, width: el.offsetWidth, windowWidth: el.offsetWidth });
-      images.push({ titre: x.tagName === 'H2', data: c.toDataURL('image/jpeg', 0.9), h: x.offsetHeight * mmParPx, w: Math.min(larg, x.offsetWidth * mmParPx) });
-    }
-    let y = marge;
-    images.forEach((im, k) => {
-      // Un titre de partie reste avec le bloc qui le suit.
-      const besoin = im.titre && images[k + 1] ? im.h + ecart + Math.min(images[k + 1].h, bas - marge - im.h - ecart) : im.h;
-      if (y > marge && y + besoin > bas) { pdf.addPage(); y = marge; }
-      const h = Math.min(im.h, bas - marge), w = im.h > h ? im.w * h / im.h : im.w;
-      pdf.addImage(im.data, 'JPEG', marge, y, w, h);
-      y += h + ecart;
+    const vis = blocs.filter((x) => x.offsetHeight), r0 = el.getBoundingClientRect();
+    const pos = vis.map((x) => { const r = x.getBoundingClientRect(); return { top: r.top - r0.top, bas: r.bottom - r0.top, titre: x.tagName === 'H2' }; });
+    const pages = [];
+    let debut = 0, cur = [];
+    pos.forEach((p, k) => {
+      const suite = p.titre && pos[k + 1] ? pos[k + 1].bas : p.bas; // un titre reste avec le bloc suivant
+      if (cur.length && suite - debut > hautPx) { pages.push(cur); cur = []; debut = p.top; }
+      cur.push(k);
     });
+    if (cur.length) pages.push(cur);
+    const echelle = Math.min(2, Math.max(1.5, window.devicePixelRatio || 2));
+    for (const [n, idx] of pages.entries()) {
+      // Copie de la fiche avec seulement les blocs de cette page ; on ne recopie pas le reste de l'appli (bien plus rapide sur iPhone/iPad).
+      const copie = el.cloneNode(true);
+      const blocsCopie = [];
+      [...copie.children].forEach((x) => { if (x.tagName === 'SECTION' && !x.classList.contains('fp-pres')) blocsCopie.push(...x.children); else blocsCopie.push(x); });
+      const garder = new Set(idx.map((k) => blocs.indexOf(vis[k])));
+      blocsCopie.forEach((x, k) => { if (!garder.has(k)) x.remove(); });
+      [...copie.querySelectorAll('section')].forEach((x) => { if (!x.children.length) x.remove(); });
+      document.body.appendChild(copie);
+      try {
+        const c = await h2c(copie, { scale: echelle, backgroundColor: '#ffffff', useCORS: true, logging: false, ignoreElements: (x) => document.body.contains(x) && x !== document.body && !x.contains(copie) && !copie.contains(x) });
+        const hMm = Math.min(hautMm, c.height / echelle / pxParMm);
+        if (n) pdf.addPage();
+        pdf.addImage(c.toDataURL('image/jpeg', 0.9), 'JPEG', marge, marge, larg, hMm);
+        c.width = c.height = 0;
+      } finally { copie.remove(); }
+    }
   } finally { el.classList.remove('fp-capture'); }
   // Nom simple (sans accents ni espaces) : WhatsApp refuse parfois les autres (Rémi, 7 déc.).
   const nom = (String(titre).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'memo') + '.pdf';
