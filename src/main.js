@@ -2061,7 +2061,13 @@ async function screenMemo(id) {
     <div id="memo-etapes" class="memo-etapes"></div>
     ${blocMusiciens}
     <section class="bloc"><h3 class="bloc-titre">🙋 Réponses des danseurs</h3>
-      <div class="memo-rep"><b>✅ Présents (${groupe('oui').length})</b>${(() => { const ech = groupe('oui').filter((g) => g.categorie === 'echasses'), gg = ech.filter((g) => (infos[g.uid] || {}).sexe === 'g').length, ff = ech.filter((g) => (infos[g.uid] || {}).sexe === 'f').length; return gg || ff ? `<div class="memo-tenues">🦩 Tenues échasses : <b>👦 ${gg} garçon${gg > 1 ? 's' : ''}</b> · <b>👧 ${ff} fille${ff > 1 ? 's' : ''}</b>${ech.length - gg - ff ? ` · ${ech.length - gg - ff} à renseigner` : ''}</div>` : ''; })()}${parCat(groupe('oui'), (g) => `<span class="chip-nom">${esc(g.nom)}${tagD(g.uid)}</span>`) || '<span class="muted">personne pour l’instant</span>'}</div>
+      <div class="memo-rep"><b>✅ Présents (${groupe('oui').length})</b>${(() => { const ech = groupe('oui').filter((g) => g.categorie === 'echasses'), gg = ech.filter((g) => (infos[g.uid] || {}).sexe === 'g').length, ff = ech.filter((g) => (infos[g.uid] || {}).sexe === 'f').length; return gg || ff ? `<div class="memo-tenues">🦩 Tenues échasses : <b>👦 ${gg} garçon${gg > 1 ? 's' : ''}</b> · <b>👧 ${ff} fille${ff > 1 ? 's' : ''}</b>${ech.length - gg - ff ? ` · ${ech.length - gg - ff} à renseigner` : ''}</div>` : ''; })()}${(() => {
+        // Récap par niveau (Rémi, 16 déc.), comme celui des tenues : danseurs présents (échasses et sol).
+        const ds = groupe('oui').filter((g) => ['echasses', 'sol'].includes(g.categorie));
+        const parNiv = [...NIVEAUX].reverse().map(([v, e, l]) => [e, l, ds.filter((g) => Number((infos[g.uid] || {}).niveau) === v).length]).filter((x) => x[2]);
+        const sans = ds.length - parNiv.reduce((a, x) => a + x[2], 0);
+        return parNiv.length ? `<div class="memo-tenues">⭐ Niveaux : ${parNiv.map(([e, l, n]) => `<b>${e} ${n} ${l.toLowerCase()}${n > 1 ? 's' : ''}</b>`).join(' · ')}${sans ? ` · ${sans} à renseigner` : ''}</div>` : '';
+      })()}${parCat(groupe('oui'), (g) => `<span class="chip-nom">${esc(g.nom)}${tagD(g.uid)}</span>`) || '<span class="muted">personne pour l’instant</span>'}</div>
       <div class="memo-rep"><b>❌ Absents (${groupe('non').length})</b><span>${groupe('non').map((g) => `<span class="chip-nom non">${esc(g.nom)}</span>`).join('') || '<span class="muted">personne</span>'}</span></div>
       <a class="lien-drive" href="#entraineur/danseurs">👦👧 ⭐ Garçon / fille et niveau des danseurs →</a>
     </section>
