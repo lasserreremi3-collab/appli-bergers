@@ -464,6 +464,14 @@ async function loadSub(path) {
   snap.docs.forEach((d) => { out[d.id] = d.data(); });
   return out;
 }
+// Nom à jour (Rémi, 16 déc.) : une réponse garde le nom du moment où la personne a répondu ;
+// on affiche le nom actuel de sa fiche membre (et le prénom actuel de l'enfant).
+function nomsAJour(pres, membres) {
+  (membres || []).forEach((m) => {
+    if (pres[m.id] && m.nom) pres[m.id].nom = m.nom;
+    (m.enfants || []).forEach((en) => { const p = pres[m.id + '__' + en.id]; if (p && en.prenom) p.nom = en.prenom + (p.enfant && !p.manuel ? ' (enfant de ' + (m.nom || '') + ')' : ''); });
+  });
+}
 async function loadMembres() {
   const snap = await getDocs(query(collection(db, 'users'), where('statut', '==', 'actif')));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -799,6 +807,7 @@ async function screenEvenement(id) {
   const musOui = oui.filter((p) => p.categorie === 'musicien');
   const mine = pres[state.user.uid];
   const memo = (e.type !== 'evenement' && voitTout()) ? await getDoc(doc(db, 'evenements', id, 'memo', 'main')).then((x) => (x.exists() ? x.data() : null)).catch(() => null) : null;
+  if (memo || isBureau() || isEntraineur()) nomsAJour(pres, await loadMembres().catch(() => []));
   const avecDanseurs = (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0;
   const pct = (n, b) => (b ? Math.min(100, Math.round((n / b) * 100)) : 0);
   const taches = e.taches || [];
@@ -2033,6 +2042,7 @@ async function screenMemo(id) {
   Object.entries(pres).forEach(([uid, p]) => { if (p.manuel) infos[uid] = { sexe: p.sexe || '', niveau: Number(p.niveau) || 0 }; });
   const tagD = (uid) => tagDanseur(infos[uid]);
   // Échasses ou sol d'après le rôle actuel du membre (rôles Danseur échasses / Danseuse au sol), sinon d'après sa réponse.
+  nomsAJour(pres, membres);
   const rolesDe = Object.fromEntries(membres.map((x) => [x.id, x.roles || []]));
   // Enfants inscrits : seulement leur prénom pour le moniteur (demande de Rémi), sans « enfant de … ».
   Object.values(pres).forEach((p) => { if (p.enfant || /\(enfant de /.test(p.nom || '')) p.nom = String(p.nom || '').replace(/\s*\(enfant de [^)]*\)\s*$/, ''); });
