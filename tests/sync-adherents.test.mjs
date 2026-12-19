@@ -9,7 +9,7 @@ let feuille = [
   ['Dupont', 'Marie', 'Échasses', '0601'],
   ['Martin', 'Paul', 'Sol', '0602']
 ];
-let excel = false;
+let excel = false, refus = 0, lectures = 0;
 const dupliques = [];
 const lettre = (s) => [...s].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
 function ecrire(range, values) {
@@ -24,6 +24,8 @@ const server = http.createServer(async (req, res) => {
   const json = body ? JSON.parse(body) : {};
   let out = {};
   const p = decodeURIComponent(u.pathname);
+  if (refus > 0) { refus--; res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Quota exceeded for quota metric Read requests' } })); return; }
+  if (req.method === 'GET') lectures++;
   if (excel) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'This operation is not supported for this document' } })); return; }
   if (p.endsWith(':clear')) feuille = feuille.slice(0, 2);
   else if (p.includes('/values/')) out.values = p.includes('Listes') ? [['Échasses'], ['Sol'], ['Les deux']] : feuille;
@@ -38,6 +40,7 @@ const server = http.createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, r));
 process.env.SHEETS_API_BASE = `http://127.0.0.1:${server.address().port}`;
 process.env.SHEETS_FAKE_TOKEN = 'test';
+process.env.SHEETS_ATTENTE_MS = '5';
 process.env.FIREBASE_PROJECT = 'demo-bergers';
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
 const A = await import('../scripts/sync-adherents.mjs');
@@ -109,6 +112,17 @@ test('lit le fichier, ajoute, coche la cotisation (colonne créée) et supprime'
   assert.equal(feuille.length, 4);
   assert.equal(feuille[3][0], "'=Durand");
   assert.equal(feuille[2][4], '');
+
+  // Quota Google (429) : une seule lecture du fichier pour toutes les demandes, attente puis nouvel essai,
+  // et les demandes déjà refusées pour quota sont refaites.
+  await db.collection('adherentsOps').add({ kind: 'cotis', row: 3, expect: 'Dupont|Marie|Échasses|0601', payee: true, at: '6', status: 'erreur', error: 'Google Sheets 429 : Quota exceeded for quota metric Read requests per minute per user' });
+  for (let i = 0; i < 5; i++) await db.collection('adherentsOps').add({ kind: 'cotis', row: 3, expect: 'Dupont|Marie|Échasses|0601', payee: i % 2 === 0, at: '7' + i, status: 'pending' });
+  lectures = 0; refus = 2;
+  r = await A.synchroniserAdherents();
+  assert.equal(r.faites, 6); assert.equal(r.erreurs, 0);
+  assert.equal(feuille[2][4], 'Oui');
+  assert.ok(lectures <= 7, 'lectures : ' + lectures);
+  assert.equal((await db.collection('adherentsOps').where('status', '==', 'erreur').get()).size, 1);
 
   // Changement de saison : nouvel onglet copié de l'ancien, lignes des membres vidées.
   await db.collection('adherents').doc('fichier').update({ saisonOnglet: { lienId: 'AAAAAAAAAAAAAAAAAAAAAAAA', saison: '2000-2001', sheetId: 9 } });

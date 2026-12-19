@@ -25,13 +25,17 @@ async function token() {
   return jeton;
 }
 let ID = '';
-async function api(chemin, { method = 'GET', body } = {}) {
+const dormir = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// Google limite le nombre de lectures / écritures par minute : sur un refus 429, on attend puis on réessaie.
+async function api(chemin, opts = {}, essai = 0) {
+  const { method = 'GET', body } = opts;
   const r = await fetch(BASE + '/' + ID + chemin, {
     method, headers: { Authorization: 'Bearer ' + (await token()), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const m = (j.error && j.error.message) || '';
+    if ((r.status === 429 || r.status >= 500) && essai < 4) { await dormir(Number(process.env.SHEETS_ATTENTE_MS ?? 20000) * (essai + 1)); return api(chemin, opts, essai + 1); }
     if (/not supported for this document/i.test(m)) throw new Error('Le fichier est encore au format Excel : ouvrez-le puis Fichier › Enregistrer au format Google Sheets, et collez le lien du nouveau fichier.');
     if (r.status === 403) throw new Error('Le fichier n’est pas partagé avec l’appli (en Éditeur).');
     if (r.status === 404) throw new Error('Fichier introuvable : vérifiez le lien.');
@@ -135,12 +139,15 @@ export function valeurCotis(payee, valeursColonne, estCase) {
   return plus;
 }
 
+// Le fichier est lu une seule fois pour toutes les demandes (avant : 2 lectures par demande → quota Google dépassé).
+// Après chaque écriture, la copie en mémoire est mise à jour comme le fichier.
 async function appliquer(op, ctx) {
   const { onglet, sheetId } = ctx;
-  const rows = await lireTout(onglet);
-  const hdr = ligneEntete(rows), entetes = rows[hdr] || [];
+  if (!ctx.rows) { ctx.rows = await lireTout(onglet); ctx.hdr = ligneEntete(ctx.rows); ctx.cases = (await listes(onglet, ctx.hdr)).cases; }
+  const { rows, hdr, cases } = ctx;
+  if (!rows[hdr]) rows[hdr] = [];
+  const entetes = rows[hdr];
   let cc = colonneCotis(entetes);
-  const { cases } = await listes(onglet, hdr);
   const verifier = () => {
     const n = Number(op.row);
     if (!Number.isInteger(n) || n <= hdr + 1 || n > rows.length) throw new Error('ligne introuvable');
@@ -154,11 +161,14 @@ async function appliquer(op, ctx) {
     let n = hdr + 2; rows.forEach((r, i) => { if (i > hdr && !vide(r)) n = i + 2; });
     while (vals.length && vals[vals.length - 1] === '') vals.pop();
     await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data: [{ range: `'${onglet}'!A${n}:${colonne(Math.max(vals.length - 1, 0))}${n}`, values: [vals] }] } });
+    while (rows.length < n) rows.push([]);
+    rows[n - 1] = vals.map((v) => (v === 'TRUE' || v === 'FALSE' ? v : String(v).replace(/^'/, '')));
     return n;
   }
   if (op.kind === 'delete') {
     const n = verifier();
     await api(':batchUpdate', { method: 'POST', body: { requests: [{ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: n - 1, endIndex: n } } }] } });
+    rows.splice(n - 1, 1);
     return n;
   }
   if (op.kind === 'cotis') {
@@ -168,8 +178,11 @@ async function appliquer(op, ctx) {
       cc = entetes.length; while (cc > 0 && !t(entetes[cc - 1])) cc--;
       data.push({ range: `'${onglet}'!${colonne(cc)}${hdr + 1}`, values: [['Cotisation ' + saison()]] });
     }
-    data.push({ range: `'${onglet}'!${colonne(cc)}${n}`, values: [[valeurCotis(!!op.payee, rows.slice(hdr + 1).map((r) => r[cc]), cases.includes(cc))]] });
+    const v = valeurCotis(!!op.payee, rows.slice(hdr + 1).map((r) => r[cc]), cases.includes(cc));
+    data.push({ range: `'${onglet}'!${colonne(cc)}${n}`, values: [[v]] });
     await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data } });
+    if (data.length > 1) entetes[cc] = 'Cotisation ' + saison();
+    const r = rows[n - 1]; while (r.length <= cc) r.push(''); r[cc] = v;
     return n;
   }
   throw new Error('type de demande inconnu');
@@ -188,6 +201,12 @@ export async function synchroniserAdherents() {
   if (choix.creer) { p = await creerOngletSaison(choix.creer.source, choix.creer.nom, saison()); cree = true; }
   if (!p) throw new Error('Le fichier n’a pas d’onglet.');
   const ctx = { onglet: p.title, sheetId: p.sheetId };
+  // Demandes refusées à cause du quota Google (429) ces 7 derniers jours : remises en attente pour être refaites.
+  const ilYa = Date.now() - 7 * 864e5;
+  for (const d of (await db.collection('adherentsOps').where('status', '==', 'erreur').get()).docs) {
+    const x = d.data();
+    if (/\b429\b|quota/i.test(String(x.error || '')) && (!x.faitLe || x.faitLe.toMillis() > ilYa)) await d.ref.update({ status: 'pending', error: null });
+  }
   const enAttente = (await db.collection('adherentsOps').where('status', '==', 'pending').get()).docs
     .sort((a, b) => String(a.data().at).localeCompare(String(b.data().at)));
   let faites = 0;
