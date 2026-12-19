@@ -35,7 +35,7 @@ async function api(chemin, opts = {}, essai = 0) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const m = (j.error && j.error.message) || '';
-    if ((r.status === 429 || r.status >= 500) && essai < 4) { await dormir(Number(process.env.SHEETS_ATTENTE_MS ?? 20000) * (essai + 1)); return api(chemin, opts, essai + 1); }
+    if ((r.status === 429 || r.status >= 500) && essai < 3) { await dormir(Number(process.env.SHEETS_ATTENTE_MS ?? 15000) * (essai + 1)); return api(chemin, opts, essai + 1); }
     if (/not supported for this document/i.test(m)) throw new Error('Le fichier est encore au format Excel : ouvrez-le puis Fichier › Enregistrer au format Google Sheets, et collez le lien du nouveau fichier.');
     if (r.status === 403) throw new Error('Le fichier n’est pas partagé avec l’appli (en Éditeur).');
     if (r.status === 404) throw new Error('Fichier introuvable : vérifiez le lien.');
