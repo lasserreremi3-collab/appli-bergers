@@ -29,7 +29,7 @@ export function concernes(cible, users) {
   if (cible.genre === 'tous') return actifs;
   if (cible.genre === 'uid') return actifs.filter((u) => u.id === cible.uid);
   if (cible.genre === 'musiciens') return actifs.filter((u) => a(u, ['musicien']));
-  if (cible.genre === 'danse') return actifs.filter((u) => a(u, ['echasses', 'sol', 'entraineur', ...PRESIDENCE]));
+  if (cible.genre === 'danse') return actifs.filter((u) => a(u, [...(cible.danse ? [cible.danse] : ['echasses', 'sol']), 'entraineur', ...PRESIDENCE]));
   if (cible.genre === 'roles') {
     const rs = cible.roles || [];
     if (rs.includes('tous') || rs.includes('membre')) return actifs;
@@ -37,6 +37,13 @@ export function concernes(cible, users) {
       || rs.some((c) => c.startsWith('commission:') && (u.commissions || []).includes(c.slice(11))));
   }
   return [];
+}
+// Danseurs concernés (Rémi, 20 déc.) : 'echasses', 'sol' ou '' (les deux) ; d'après le titre pour les agendas reliés.
+export function danseDe(e, titre) {
+  if (e && (e.danse === 'echasses' || e.danse === 'sol')) return e.danse;
+  if (titre == null) return '';
+  const ech = /[ée]chass/i.test(titre), sol = /\bsol\b/i.test(titre);
+  return ech && !sol ? 'echasses' : sol && !ech ? 'sol' : '';
 }
 // Type d'un agenda relié (comme dans l'appli) : choisi par la présidence, sinon deviné d'après son nom.
 const genreNom = (n) => (/entra[iî]n/i.test(n || '') ? 'entrainement' : /sortie/i.test(n || '') ? 'sortie' : /[ée]v[èéeê]n/i.test(n || '') ? 'evenement' : '');
@@ -80,7 +87,7 @@ export async function main() {
     garderApp.add(d.id);
     const corps = [e.titre || 'Rendez-vous', quand(debut, e.journee), e.lieu].filter(Boolean).join(' · ');
     const lien = `${APPLI}/#evenement/${d.id}`;
-    if (!vus.app.has(d.id)) aEnvoyer.push({ cible: { genre: e.type === 'evenement' ? 'tous' : 'danse' }, titre: TITRES[e.type] || '📅 Nouveau rendez-vous', corps, lien, tag: d.id });
+    if (!vus.app.has(d.id)) aEnvoyer.push({ cible: { genre: e.type === 'evenement' ? 'tous' : 'danse', danse: danseDe(e) }, titre: TITRES[e.type] || '📅 Nouveau rendez-vous', corps, lien, tag: d.id });
     if (e.besoinMusiciens) { garderMus.add(d.id); if (!vus.mus.has(d.id)) aEnvoyer.push({ cible: { genre: 'musiciens' }, titre: '🎵 On a besoin de musiciens', corps, lien, tag: 'm-' + d.id }); }
   }
   // Rappel 3 jours avant (demande de Rémi) : sorties et entraînements, aux danseurs (et parents) qui n'ont pas encore répondu.
@@ -95,7 +102,7 @@ export async function main() {
     if (vus.rap.has(d.id)) continue;
     const reps = new Set((await d.ref.collection('presences').get()).docs.filter((x) => ['oui', 'non'].includes(x.data().reponse)).map((x) => x.id));
     const ferme = new Date(debut.getTime() - 2 * 86400e3);
-    rappels.push({ id: d.id, reps, pour: () => true, titre: (e.type === 'sortie' ? '🚌' : '👟') + ' Vous venez ? Pensez à répondre', corps: [e.titre || 'Rendez-vous', quand(debut, e.journee), 'réponses fermées le ' + quand(ferme)].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${d.id}`, tag: 'rap-' + d.id });
+    rappels.push({ id: d.id, reps, danse: danseDe(e), pour: () => true, titre: (e.type === 'sortie' ? '🚌' : '👟') + ' Vous venez ? Pensez à répondre', corps: [e.titre || 'Rendez-vous', quand(debut, e.journee), 'réponses fermées le ' + quand(ferme)].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${d.id}`, tag: 'rap-' + d.id });
   }
   // Mêmes rappels pour les sorties et entraînements des autres agendas Google reliés (demande de Rémi : « de tous les agendas »).
   const liste = Object.fromEntries((((await db.doc('config/agendasListe').get()).data() || {}).liste || []).map((x) => [x.key, x]));
@@ -113,7 +120,7 @@ export async function main() {
       if (vus.rap.has('x-' + id)) continue;
       const reps = new Set((await db.collection('agendasPres').doc(id).collection('reponses').get()).docs.filter((y) => ['oui', 'non'].includes(y.data().reponse)).map((y) => y.id));
       const ferme = new Date(debut.getTime() - 2 * 86400e3);
-      rappels.push({ id, reps, pour: (u) => voitAgendaU(u, roles), titre: (genre === 'sortie' ? '🚌' : '👟') + ' Vous venez ? Pensez à répondre', corps: [x.t || 'Rendez-vous', quand(debut, x.j), 'réponses fermées le ' + quand(ferme, x.j)].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${encodeURIComponent('x~' + c.id + '~' + x.i)}`, tag: 'rap-x-' + id });
+      rappels.push({ id, reps, danse: danseDe(null, x.t || ''), pour: (u) => voitAgendaU(u, roles), titre: (genre === 'sortie' ? '🚌' : '👟') + ' Vous venez ? Pensez à répondre', corps: [x.t || 'Rendez-vous', quand(debut, x.j), 'réponses fermées le ' + quand(ferme, x.j)].filter(Boolean).join(' · '), lien: `${APPLI}/#evenement/${encodeURIComponent('x~' + c.id + '~' + x.i)}`, tag: 'rap-x-' + id });
     }
   }
   // Convocations.
@@ -162,8 +169,8 @@ export async function main() {
     const users = (await db.collection('users').get()).docs.map((x) => ({ id: x.id, ...x.data() })).filter((u) => u.statut === 'actif');
     for (const rp of rappels) for (const u of users) {
       if (!rp.pour(u)) continue;
-      const danseur = a(u, ['echasses', 'sol']) && !rp.reps.has(u.id);
-      const enfants = a(u, ['parent']) && (u.enfants || []).some((en) => !rp.reps.has(u.id + '__' + en.id));
+      const danseur = a(u, rp.danse ? [rp.danse] : ['echasses', 'sol']) && !rp.reps.has(u.id);
+      const enfants = a(u, ['parent']) && (u.enfants || []).some((en) => (!rp.danse || (en.categorie || 'sol') === rp.danse) && !rp.reps.has(u.id + '__' + en.id));
       if (danseur || enfants) aEnvoyer.push({ cible: { genre: 'uid', uid: u.id }, titre: rp.titre, corps: rp.corps, lien: rp.lien, tag: rp.tag, rappel: true });
     }
   }

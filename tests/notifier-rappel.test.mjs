@@ -15,14 +15,15 @@ test('rappel 3 jours avant : seulement ceux qui n’ont pas répondu, une seule 
   const db = getFirestore();
   const dans = (h) => Timestamp.fromMillis(Date.now() + h * 3600e3);
   await db.doc('evenements/r1').set({ type: 'sortie', titre: 'Fête', debut: dans(60) });
+  await db.doc('evenements/r3').set({ type: 'entrainement', titre: 'Sol', debut: dans(60), danse: 'sol' });
   await db.doc('evenements/r2').set({ type: 'entrainement', titre: 'Ent', debut: dans(100) });
   await db.doc('evenements/r1/presences/a').set({ reponse: 'oui' });
   await db.doc('users/a').set({ statut: 'actif', roles: ['sol'] });
   await db.doc('users/b').set({ statut: 'actif', roles: ['echasses'] });
-  await db.doc('users/p').set({ statut: 'actif', roles: ['parent'], enfants: [{ id: 'k', prenom: 'Lo' }] });
+  await db.doc('users/p').set({ statut: 'actif', roles: ['parent'], enfants: [{ id: 'k', prenom: 'Lo', categorie: 'echasses' }] });
   await db.doc('users/m').set({ statut: 'actif', roles: ['membre'] });
   for (const u of ['a', 'b', 'p', 'm']) await db.doc('notifJetons/j' + u).set({ uid: u, jeton: 'tok-' + u });
-  await db.doc('notifsEtat/main').set({ app: ['r1', 'r2'], reu: [], ext: [], mus: [], tac: [] });
+  await db.doc('notifsEtat/main').set({ app: ['r1', 'r2', 'r3'], reu: [], ext: [], mus: [], tac: [] });
   const jj = new Date(Date.now() + 60 * 3600e3).toISOString();
   await db.doc('config/agendasListe').set({ liste: [{ key: 'ag1', nom: 'Sorties échasses', genre: '' }] });
   await db.doc('agendasEvts/ag1').set({ nom: 'Sorties échasses', roles: ['echasses'], evts: [{ i: 'g1', d: jj, t: 'Carnaval' }] });
@@ -32,6 +33,9 @@ test('rappel 3 jours avant : seulement ceux qui n’ont pas répondu, une seule 
   const r = recus.filter((m) => m.webpush.data.tag === 'rap-r1').map((m) => m.token).sort();
   assert.deepEqual(r, ['tok-b', 'tok-p']);
   assert.equal(recus.filter((m) => m.webpush.data.tag === 'rap-r2').length, 0);
+  // Entraînement « sol uniquement » : ni l'échassier ni le parent d'un enfant échassier ne sont relancés.
+  assert.deepEqual(recus.filter((m) => m.webpush.data.tag === 'rap-r3').map((m) => m.token).sort(), ['tok-a']);
+  assert.equal(N.danseDe(null, 'Entraînement sol'), 'sol'); assert.equal(N.danseDe(null, 'Échasses et sol'), '');
   recus.length = 0; await N.main();
   assert.equal(recus.filter((m) => m.webpush.data.tag === 'rap-r1').length, 0);
 });

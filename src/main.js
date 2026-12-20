@@ -93,7 +93,8 @@ async function remplirEnfants() {
   const zones = [...document.querySelectorAll('.enfants-zone:not([data-ok])')];
   for (const z of zones) {
     z.dataset.ok = '1';
-    const id = z.dataset.ev, l = mesEnfants();
+    const id = z.dataset.ev, ev0 = evtDe(id), l = mesEnfants().filter((en) => concerneDanse(ev0, en.categorie));
+    if (!l.length) { z.innerHTML = ''; continue; }
     const reps = await Promise.all(l.map((en) => getDoc(presDoc(id, cleEnfant(en))).then((x) => (x.exists() ? x.data() : null)).catch(() => null)));
     // Répondre pour toute la famille en un clic (demande de Rémi) : le parent (s'il est concerné) et tous ses enfants.
     const moi = z.dataset.moi === '1', nb = l.length + (moi ? 1 : 0);
@@ -106,10 +107,26 @@ async function remplirEnfants() {
 // pour que le moniteur puisse les placer dans les danses (demande de Rémi, 4 déc.).
 // doitRepondre : ceux qu'on relance (« ✋ À répondre », rappels). peutRepondre : tout le monde peut s'inscrire ;
 // sur une sortie ou un entraînement, un simple membre vient en accompagnant et n'apparaît pas dans le mémo du moniteur (Rémi, 20 déc.).
+// Danseurs concernés par une sortie / un entraînement (Rémi, 20 déc.) : 'echasses', 'sol' ou '' (les deux).
+// Choisi à la création ; pour les agendas Google reliés, deviné d'après le titre (« échasses », « sol »).
+const danseDe = (e) => {
+  if (!e) return '';
+  if (e.danse === 'echasses' || e.danse === 'sol') return e.danse;
+  if (!e.externe) return '';
+  const t = String(e.titre || ''), ech = /[ée]chass/i.test(t), sol = /\bsol\b/i.test(t);
+  return ech && !sol ? 'echasses' : sol && !ech ? 'sol' : '';
+};
+const DANSE_LIB = { echasses: '🦩 Échasses uniquement', sol: '💃 Sol uniquement' };
+const pillDanse = (e) => (danseDe(e) ? `<span class="pill t-danse">${DANSE_LIB[danseDe(e)]}</span>` : '');
+const concerneDanse = (e, cat) => !danseDe(e) || danseDe(e) === cat;
 const doitRepondre = (e) => {
   const t = e.externe ? genreExt(e) : e.type;
-  return !['entrainement', 'sortie'].includes(t) || isDanseur() || (isMusicien() && !!e.besoinMusiciens);
+  if (!['entrainement', 'sortie'].includes(t)) return true;
+  const d = danseDe(e);
+  return (d ? hasRole(d) : isDanseur()) || (isMusicien() && !!e.besoinMusiciens);
 };
+// Catégorie enregistrée avec ma réponse : la danse du rendez-vous si je la pratique.
+const maCat = (e) => { const d = danseDe(e); return d && hasRole(d) ? d : d && isDanseur() ? 'accompagnant' : dancerCat() || 'membre'; };
 const peutRepondre = () => true;
 const enAccompagnant = (e) => !doitRepondre(e);
 const MSG_ACCOMP = '<small class="muted accomp">🤝 Vous venez en accompagnant : vous n’êtes pas placé(e) dans les danses du moniteur.</small>';
@@ -163,7 +180,7 @@ window.addEventListener('hashchange', fermerFenetre);
 function resumeEvt(e) {
   const d = toDate(e.debut), fin = toDate(e.fin);
   return `<div class="resume">
-    <span class="row wrap" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${pillMusiciens(e)}${compteRebours(d)}</span>
+    <span class="row wrap" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${pillMusiciens(e)}${pillDanse(e)}${compteRebours(d)}</span>
     <h3>${esc(e.titre)}</h3>
     <div class="kv">
       <span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>
@@ -331,7 +348,7 @@ const libType = (e) => (e.externe ? `📅 ${esc(e.agenda)}` : `${TYPE_EMOJI[e.ty
 function resumeExt(e) {
   const d = toDate(e.debut), fin = toDate(e.fin);
   return `<div class="resume">
-    <span class="row wrap" style="gap:6px"><span class="pill t-externe${brille(e)}"${extStyle(e)}>📅 ${esc(e.agenda)}</span>${pillMusiciens(e)}${compteRebours(d)}</span>
+    <span class="row wrap" style="gap:6px"><span class="pill t-externe${brille(e)}"${extStyle(e)}>📅 ${esc(e.agenda)}</span>${pillMusiciens(e)}${pillDanse(e)}${compteRebours(d)}</span>
     <h3>${esc(e.titre)}</h3>
     <div class="kv"><span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>${e.lieu ? `<span>📍 Lieu</span><span>${esc(e.lieu)}</span>` : ''}</div>
     ${e.description ? `<p class="resume-desc">${esc(e.description)}</p>` : ''}
@@ -821,7 +838,7 @@ async function screenEvenement(id) {
 
   layout(TYPES[e.type] || 'Événement', `
     <div class="card detail e-${esc(e.type)}">
-      <span class="row wrap" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${pillMusiciens({ ...e, id })}${compteRebours(d)}</span>
+      <span class="row wrap" style="gap:6px"><span class="pill t-${esc(e.type)}${brille(e)}">${TYPE_EMOJI[e.type] || ''} ${esc(TYPES[e.type] || e.type)}</span>${pillMusiciens({ ...e, id })}${pillDanse(e)}${compteRebours(d)}</span>
       <h2 style="font-size:24px">${esc(e.titre)}</h2>
       <div class="kv">
         <span>📅 Date</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin ? ' à ' + fmtHeure(fin) : '')}</span>
@@ -1136,6 +1153,7 @@ async function screenEditer(id) {
       <label class="field">Lieu<input name="lieu" maxlength="200" value="${esc(e.lieu)}"></label>
       <label class="field">Rendez-vous<input name="rdv" maxlength="200" value="${esc(e.rdv)}" placeholder="Ex. 14h au local"></label>
       <label class="field">Tenue<input name="tenue" maxlength="200" value="${esc(e.tenue)}" placeholder="Ex. Costume complet"></label>
+      <label class="field">Danseurs concernés <span class="muted">(sorties et entraînements)</span><select name="danse"><option value="">🦩💃 Échasses et sol</option><option value="echasses" ${e.danse === 'echasses' ? 'selected' : ''}>🦩 Échasses uniquement</option><option value="sol" ${e.danse === 'sol' ? 'selected' : ''}>💃 Sol uniquement</option></select><span class="muted">Seuls ces danseurs sont relancés pour répondre ; les autres peuvent venir en accompagnant.</span></label>
       <div class="grid2">
         <label class="field">Échassiers voulus<input type="number" min="0" max="50" name="besoinEchasses" value="${Number(e.besoinEchasses) || 0}"></label>
         <label class="field">Danseuses au sol voulues<input type="number" min="0" max="50" name="besoinSol" value="${Number(e.besoinSol) || 0}"></label>
@@ -1161,6 +1179,7 @@ async function screenEditer(id) {
       description: String(f.get('description') || '').trim(),
       besoinEchasses: Number(f.get('besoinEchasses')) || 0, besoinSol: Number(f.get('besoinSol')) || 0,
       besoinMusiciens: f.get('besoinMusiciens') === 'on',
+      danse: ['sortie', 'entrainement'].includes(f.get('type')) && ['echasses', 'sol'].includes(f.get('danse')) ? f.get('danse') : '',
       taches, modifieLe: serverTimestamp(), modifiePar: state.profil ? state.profil.nom : state.user.email,
       journee: !!e.journee && /T00:00$/.test(String(f.get('debut')))
     };
@@ -2076,7 +2095,10 @@ async function screenMemo(id) {
   const rolesDe = Object.fromEntries(membres.map((x) => [x.id, x.roles || []]));
   // Enfants inscrits : seulement leur prénom pour le moniteur (demande de Rémi), sans « enfant de … ».
   Object.values(pres).forEach((p) => { if (p.enfant || /\(enfant de /.test(p.nom || '')) p.nom = String(p.nom || '').replace(/\s*\(enfant de [^)]*\)\s*$/, ''); });
-  Object.entries(pres).forEach(([uid, p]) => { const r = rolesDe[uid]; if (r) p.categorie = r.includes('echasses') ? 'echasses' : r.includes('sol') ? 'sol' : r.includes('musicien') ? 'musicien' : 'autre'; });
+  const dE = danseDe(e);
+  Object.entries(pres).forEach(([uid, p]) => { const r = rolesDe[uid]; if (r) p.categorie = dE ? (r.includes(dE) ? dE : r.includes('musicien') ? 'musicien' : 'autre') : r.includes('echasses') ? 'echasses' : r.includes('sol') ? 'sol' : r.includes('musicien') ? 'musicien' : 'autre'; });
+  // Rendez-vous « échasses uniquement » ou « sol uniquement » : les enfants de l'autre danse n'apparaissent pas.
+  if (dE) Object.entries(pres).forEach(([uid, p]) => { if (p.enfant && p.categorie !== dE) delete pres[uid]; });
   const memo = m.exists() ? m.data() : { note: '', danses: [] };
   let danses = (memo.danses || []).map((x) => ({ couple: !!x.couple, nom: x.nom || '', notes: x.notes || '', danseurs: [...(x.danseurs || [])], genre: x.genre || '', meneurs: Number(x.meneurs) || 0, tetes: [...(x.tetes || [])], file: { ...(x.file || {}) }, formations: JSON.parse(JSON.stringify(x.formations || {})) }));
   // Seuls les danseurs, musiciens et enfants comptent : un membre sans ces rôles (ex. compte des Bergers) n'apparaît pas (demande de Rémi).
@@ -3962,7 +3984,7 @@ const actions = {
     toast(el.dataset.rep === 'oui' ? '✅ C’est noté, vous venez !' : '❌ Noté : vous ne venez pas');
     journaliser('presence', el.dataset.id, el.dataset.rep === 'oui');
     await setDoc(presDoc(el.dataset.id, state.user.uid), {
-      reponse: el.dataset.rep, categorie: dancerCat() || 'membre', nom: state.profil ? state.profil.nom : '', le: serverTimestamp()
+      reponse: el.dataset.rep, categorie: maCat(evtDe(el.dataset.id)), nom: state.profil ? state.profil.nom : '', le: serverTimestamp()
     });
     render();
   }),
@@ -3972,7 +3994,7 @@ const actions = {
     if (oui) confettis(el);
     fermerFenetre();
     const ecr = l.map((en) => { journaliser('presence', id, oui, en.prenom); return setDoc(presDoc(id, cleEnfant(en)), { reponse: el.dataset.rep, categorie: en.categorie === 'echasses' ? 'echasses' : 'sol', nom: en.prenom + ' (enfant de ' + ((state.profil && state.profil.nom) || '') + ')', parent: state.user.uid, enfant: true, le: serverTimestamp() }); });
-    if (el.dataset.moi === '1') { journaliser('presence', id, oui); ecr.push(setDoc(presDoc(id, state.user.uid), { reponse: el.dataset.rep, categorie: dancerCat() || 'membre', nom: state.profil ? state.profil.nom : '', le: serverTimestamp() })); }
+    if (el.dataset.moi === '1') { journaliser('presence', id, oui); ecr.push(setDoc(presDoc(id, state.user.uid), { reponse: el.dataset.rep, categorie: maCat(evtDe(id)), nom: state.profil ? state.profil.nom : '', le: serverTimestamp() })); }
     await Promise.all(ecr);
     toast(oui ? `✅ C’est noté pour tout le monde (${ecr.length}) !` : `❌ Noté : personne ne vient (${ecr.length})`);
     render();
