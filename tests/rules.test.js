@@ -351,6 +351,14 @@ test('matériel et courses : la présidence gère, chacun s’en occupe pour soi
   await assertSucceeds(updateDoc(doc(as('danseur'), 'besoins', 'b1'), { takers: { membre: { nom: 'M', statut: 'encours' }, danseur: { statut: 'trouve' } } }));
   await assertFails(deleteDoc(doc(as('membre'), 'besoins', 'b1')));
   await assertSucceeds(deleteDoc(doc(as('presidente'), 'besoins', 'b1')));
+  // Commission Événementiel : ajoute, modifie et supprime le matériel et les courses (Rémi, 20 déc.).
+  await assertFails(setDoc(doc(as('commis'), 'besoins', 'b2'), { evId: 'e1', kind: 'courses', nom: 'Gobelets', takers: {} }));
+  await assertFails(setDoc(doc(as('commis'), 'besoinsConf', 'main'), { comm: 'c1' }));
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'besoinsConf', 'main'), { comm: 'c1' }));
+  await assertSucceeds(setDoc(doc(as('commis'), 'besoins', 'b2'), { evId: 'e1', kind: 'courses', nom: 'Gobelets', takers: {} }));
+  await assertSucceeds(updateDoc(doc(as('commis'), 'besoins', 'b2'), { nom: 'Gobelets x100' }));
+  await assertFails(setDoc(doc(as('membre'), 'besoins', 'b3'), { evId: 'e1', kind: 'courses', nom: 'X', takers: {} }));
+  await assertSucceeds(deleteDoc(doc(as('commis'), 'besoins', 'b2')));
 });
 
 test('réparations : la présidence ajoute, la commission avance la réparation', async () => {

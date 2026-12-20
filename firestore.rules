@@ -154,11 +154,20 @@ service cloud.firestore {
     }
 
     // Matériel et liste de courses des événements (demande de Rémi) : la présidence gère, chacun peut s'en occuper.
-    match /besoins/{id} {
+    // Commission Événementiel (Rémi, 20 déc.) : mêmes droits que la trésorière sur le matériel et les courses.
+    match /besoinsConf/{id} {
       allow read: if isActive();
-      allow create: if canTreso() && request.resource.data.kind in ['materiel', 'courses'] && request.resource.data.nom is string && request.resource.data.nom.size() <= 120;
-      allow delete: if canTreso();
-      allow update: if canTreso() || (isActive()
+      allow write: if id == 'main' && canTreso() && request.resource.data.keys().hasOnly(['comm']) && request.resource.data.comm is string;
+    }
+    match /besoins/{id} {
+      function gereBes() {
+        return canTreso() || (isActive() && exists(/databases/$(database)/documents/besoinsConf/main)
+          && myCommissions().hasAny([get(/databases/$(database)/documents/besoinsConf/main).data.comm]));
+      }
+      allow read: if isActive();
+      allow create: if gereBes() && request.resource.data.kind in ['materiel', 'courses'] && request.resource.data.nom is string && request.resource.data.nom.size() <= 120;
+      allow delete: if gereBes();
+      allow update: if gereBes() || (isActive()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['takers'])
         && request.resource.data.takers.diff(resource.data.takers).affectedKeys().hasOnly([request.auth.uid]));
     }

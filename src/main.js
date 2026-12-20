@@ -926,12 +926,27 @@ const BES = {
   courses: { titre: '🛒 Liste de courses', ico: '🛒', mot: 'Article', ajout: '+ Ajouter un article', st: { afaire: ['À acheter', 'rouge'], encours: ['En cours', 'orange'], trouve: ['Acheté', 'vert'] }, ex: 'Ex. Gobelets, farine, sacs poubelle…', fini: 'acheté' }
 };
 const besoinEtat = (x) => { const tk = Object.values(x.takers || {}); return tk.some((t) => t.statut === 'trouve') ? 'trouve' : tk.length ? 'encours' : 'afaire'; };
+// Commission Événementiel : gère aussi le matériel et les courses des événements (Rémi, 20 déc.).
+// Son dossier (id Drive) est retenu dans besoinsConf/main par la présidence ou la trésorière, comme pour les costumes.
+let commEvt = null;
+const estCommEvt = (t) => /[ée]v[ée]nement/i.test(t || '');
+async function chargerCommEvt() {
+  if (commEvt !== null) return commEvt;
+  const s = await getDoc(doc(db, 'besoinsConf', 'main')).catch(() => null);
+  commEvt = (s && s.exists() && s.data().comm) || '';
+  if (!commEvt && canTreso()) {
+    const c = listeCommissions(await chargerDrive().catch(() => null)).find((x) => estCommEvt(x.titre));
+    if (c) { commEvt = c.id; setDoc(doc(db, 'besoinsConf', 'main'), { comm: c.id }).catch(() => {}); }
+  }
+  return commEvt;
+}
 async function loadBesoins(evId) {
+  await chargerCommEvt();
   const s = await getDocs(evId ? query(collection(db, 'besoins'), where('evId', '==', evId)) : collection(db, 'besoins')).catch(() => ({ docs: [] }));
   return s.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 // Trésorière : peut aussi ajouter et gérer le matériel et la liste de courses, demande de Rémi (8 déc.).
-const gereBes = () => canTreso();
+const gereBes = () => canTreso() || (!!commEvt && mesCommissions().includes(commEvt));
 function blocBesoins(kind, liste) {
   const K = BES[kind], moi = state.user.uid, ordre = { afaire: 0, encours: 1, trouve: 2 };
   const l = liste.filter((x) => (x.kind || 'materiel') === kind).sort((a, b) => ordre[besoinEtat(a)] - ordre[besoinEtat(b)] || String(a.nom).localeCompare(String(b.nom), 'fr'));
@@ -1795,6 +1810,8 @@ async function screenCommissions(param) {
   baseDrive = '#commissions/';
   const drive = await chargerDrive();
   const toutes = listeCommissions(drive);
+  const cEvt = toutes.find((c) => estCommEvt(c.titre));
+  if (cEvt && canTreso()) chargerCommEvt().then((v) => { if (v !== cEvt.id) { commEvt = cEvt.id; setDoc(doc(db, 'besoinsConf', 'main'), { comm: cEvt.id }).catch(() => {}); } });
   const visibles = isBureau() ? toutes : toutes.filter((c) => mesCommissions().includes(c.id));
   if (!param) {
     layout('Commissions', `
