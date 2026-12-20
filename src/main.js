@@ -104,10 +104,15 @@ async function remplirEnfants() {
 // Musiciens (demande de Rémi) : ils voient et répondent aux rendez-vous où la présidence a coché « J'ai besoin de musiciens ».
 // Entraînements et sorties : seuls les danseurs (sol ou échasses) répondent, quel que soit leur autre rôle (présidence, bureau, CA…),
 // pour que le moniteur puisse les placer dans les danses (demande de Rémi, 4 déc.).
-const peutRepondre = (e) => {
+// doitRepondre : ceux qu'on relance (« ✋ À répondre », rappels). peutRepondre : tout le monde peut s'inscrire ;
+// sur une sortie ou un entraînement, un simple membre vient en accompagnant et n'apparaît pas dans le mémo du moniteur (Rémi, 20 déc.).
+const doitRepondre = (e) => {
   const t = e.externe ? genreExt(e) : e.type;
   return !['entrainement', 'sortie'].includes(t) || isDanseur() || (isMusicien() && !!e.besoinMusiciens);
 };
+const peutRepondre = () => true;
+const enAccompagnant = (e) => !doitRepondre(e);
+const MSG_ACCOMP = '<small class="muted accomp">🤝 Vous venez en accompagnant : vous n’êtes pas placé(e) dans les danses du moniteur.</small>';
 const peutDemanderMusiciens = (e) => (e.externe ? isSecretariat() : canAgenda(e.type));
 const pillMusiciens = (e) => (e.besoinMusiciens ? '<span class="pill t-musiciens">🎵 Musiciens recherchés</span>' : '');
 const boutonMusiciens = (e) => (peutDemanderMusiciens(e) ? `<button class="btn petit ${e.besoinMusiciens ? 'on' : 'secondaire'}" data-action="musiciens" data-id="${esc(e.id)}">${e.besoinMusiciens ? '🎵 Musiciens demandés ✓ (retirer)' : '🎵 J’ai besoin de musiciens'}</button>` : '');
@@ -167,7 +172,7 @@ function resumeEvt(e) {
       ${e.tenue ? `<span>👗 Tenue</span><span>${esc(e.tenue)}</span>` : ''}
     </div>
     ${e.description ? `<p class="resume-desc">${esc(e.description.length > 280 ? e.description.slice(0, 280) + '…' : e.description)}</p>` : ''}
-    ${peutRepondre(e) ? `<span class="muted">Ma présence</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}` : ''}
+    ${peutRepondre(e) ? `<span class="muted">Ma présence${enAccompagnant(e) ? ' (accompagnant)' : ''}</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}${enAccompagnant(e) ? MSG_ACCOMP : ''}` : ''}
     ${zoneEnfants(e)}${zoneManuels(e)}
     <div class="row wrap"><a class="btn petit" href="#evenement/${esc(e.id)}">Voir la fiche${(e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 ? ' et répondre' : ''} →</a>${canAgenda(e.type) ? `<a class="btn petit secondaire" href="#editer/${esc(e.id)}">✏️ Modifier</a><button class="btn petit danger" data-action="del-event" data-id="${esc(e.id)}">🗑️ Supprimer</button>` : ''}${boutonMusiciens(e)}</div>
   </div>`;
@@ -278,7 +283,7 @@ function layout(titre, contenu, { back } = {}) {
 // ---------- Autres agendas Google (copiés toutes les 5 min par scripts/sync-agendas.mjs, dans les deux sens) ----------
 const GROUPES_AGENDA = [['tous', '👥 Tout le monde'], ['bureau', '🗂️ Bureau'], ['ca', '🏛️ CA'], ['echasses', '🦩 Danseurs échasses'], ['sol', '💃 Danseurs au sol'], ['entraineur', '🎯 Moniteurs'], ['musicien', '🎵 Musiciens'], ['membre', '💙 Membres']];
 // « Membres » = tous les membres validés, quel que soit leur rôle (bureau, CA, danseurs… sont aussi membres de l'association).
-const voitAgenda = (a) => isBureau() || (isParent() && (a.roles || []).some((r) => r === 'echasses' || r === 'sol')) || (a.roles || []).some((r) => r === 'tous' || r === 'membre') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
+const voitAgenda = (a) => isBureau() || ((a.roles || []).some((r) => r === 'echasses' || r === 'sol')) || (a.roles || []).some((r) => r === 'tous' || r === 'membre') || (a.roles || []).some((r) => (r === 'bureau' ? isBureau() : hasRole(r)));
 const peutModifierAgenda = (a) => !!a.modifiable && (isSecretariat() || (hasRole('entraineur') && (a.roles || []).includes('entraineur')));
 let agendasExt = { at: 0, liste: [], evts: [] };
 // Rendez-vous supprimés dans l'appli : cachés tout de suite, le temps que Google confirme (15 min max).
@@ -330,7 +335,7 @@ function resumeExt(e) {
     <h3>${esc(e.titre)}</h3>
     <div class="kv"><span>📅 Quand</span><span>${esc(fmtDate(d))}${e.journee ? ', toute la journée' : ', ' + fmtHeure(d) + (fin && memeJourR(d, fin) ? ' à ' + fmtHeure(fin) : '')}</span>${e.lieu ? `<span>📍 Lieu</span><span>${esc(e.lieu)}</span>` : ''}</div>
     ${e.description ? `<p class="resume-desc">${esc(e.description)}</p>` : ''}
-    ${peutRepondre(e) ? `<span class="muted">Ma présence</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}` : ''}
+    ${peutRepondre(e) ? `<span class="muted">Ma présence${enAccompagnant(e) ? ' (accompagnant)' : ''}</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}${enAccompagnant(e) ? MSG_ACCOMP : ''}` : ''}
     ${zoneEnfants(e)}${zoneManuels(e)}
     ${isBureau() || isEntraineur() ? `<div class="ext-reps muted" data-ext="${esc(e.id)}">Chargement des réponses…</div>` : ''}
     ${e.modifiable ? `<div class="row wrap"><button class="btn petit secondaire" data-action="ext-editer" data-id="${esc(e.id)}">✏️ Modifier</button><button class="btn petit danger" data-action="ext-suppr" data-id="${esc(e.id)}">🗑️ Supprimer</button></div>` : ''}
@@ -439,8 +444,8 @@ function brancherReglagesAgendas() {
 }
 
 async function loadEventsAppli() {
-  // Les membres ne voient que les événements (pas les sorties ni les entraînements).
-  if (!voitTout() && !isParent()) {
+  // Tous les membres voient aussi les sorties et entraînements (pour venir en accompagnant, Rémi 20 déc.).
+  if (false) {
     const snap = await getDocs(query(collection(db, 'evenements'), where('type', '==', 'evenement')));
     const out = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     // Les musiciens voient en plus tous les rendez-vous où l'on a besoin de musiciens.
@@ -532,7 +537,7 @@ async function screenAccueil() {
     if (s.exists()) myPres[e.id] = s.data();
   }));
   const dans30j = new Date(now.getTime() + 30 * 86400e3);
-  const aRepondreL = futurs.slice(0, 12).filter((e) => peutRepondre(e) && (!myPres[e.id] || myPres[e.id].reponse === 'peut') && toDate(e.debut) < dans30j);
+  const aRepondreL = futurs.slice(0, 12).filter((e) => doitRepondre(e) && (!myPres[e.id] || myPres[e.id].reponse === 'peut') && toDate(e.debut) < dans30j);
   const aRepondre = aRepondreL.length;
   const prenom = esc((state.profil && state.profil.nom || '').split(' ')[0]);
   const nbSorties = futurs.filter((e) => typeDe(e) === 'sortie').length;
@@ -610,7 +615,7 @@ async function screenAccueil() {
   };
   const ligneRdv = (e) => {
     const mine = myPres[e.id];
-    const attente = peutRepondre(e) && !mine;
+    const attente = doitRepondre(e) && !mine;
     const ligne = `<button class="rdv t-${esc(e.type)}${brille(e)}"${extStyle(e)} data-action="resume-evt" data-id="${esc(e.id)}"><span class="rdv-h">${e.journee ? 'Journée' : fmtHeure(toDate(e.debut))}</span><span class="rdv-t">${esc(e.titre)}</span>${attente && !peutRepondre(e) ? '<span class="rdv-a">✋ À répondre</span>' : ''}</button>`;
     return (peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, mine)}</div>` : ligne) + zoneEnfants(e);
   };
@@ -665,7 +670,7 @@ function chipEvt(e, mine, compact) {
   const d = toDate(e.debut);
   const long = surPlusieursJours(e);
   const heure = e.journee || long ? '' : fmtHeure(d);
-  const attente = peutRepondre(e) && !mine;
+  const attente = doitRepondre(e) && !mine;
   const ok = mine && mine.reponse === 'oui';
   return `<button class="ev-chip t-${esc(e.type)}${long ? ' bandeau' : ''}${brille(e)}"${extStyle(e)} data-action="open-event" data-id="${esc(e.id)}" title="${esc(e.titre)}">
     ${heure ? `<span class="h">${heure}</span>` : ''}<span class="t">${attente ? '✋ ' : ok ? '✅ ' : ''}${esc(e.titre)}</span>${!compact && e.lieu ? `<span class="l">📍 ${esc(e.lieu)}</span>` : ''}
@@ -830,7 +835,7 @@ async function screenEvenement(id) {
       ${e.besoinMusiciens && (isBureau() || isMusicien()) ? `<div class="row between"><span>🎵 Musiciens qui viennent</span><b>${musOui.length}</b></div>${musOui.length && isBureau() ? `<p class="muted" style="margin:0">${musOui.map((p) => esc(p.nom)).join(', ')}</p>` : ''}` : ''}
       ${isEntraineur() && e.type !== 'evenement' ? `<a class="btn petit" href="#memo/${esc(id)}">🎯 Mémo du moniteur</a>` : ''}
     </div>
-    ${peutRepondre(e) ? `<div class="card"><strong class="card-titre">🙋 Ma présence</strong><div class="grid2">
+    ${peutRepondre(e) ? `<div class="card"><strong class="card-titre">🙋 Ma présence${enAccompagnant(e) ? ' (accompagnant)' : ''}</strong>${enAccompagnant(e) ? MSG_ACCOMP : ''}<div class="grid2">
         ${[['oui', '✅ Présent'], ['non', '❌ Absent']].map(([r, l]) => `<button class="btn rep-${r} ${mine && mine.reponse === r ? 'on' : ''}" data-action="repondre" data-id="${esc(id)}" data-rep="${r}"${verrouille(e) ? ' disabled' : ''}>${l}</button>`).join('')}
       </div>${verrouille(e) ? `<p class="vet-info">${MSG_VERROU}</p>` : estSortie(e) && toDate(e.debut) > new Date() ? `<p class="muted" style="margin:6px 0 0">⏳ Vous pouvez répondre ou changer d’avis jusqu’au ${esc(new Date(toDate(e.debut).getTime() - VERROU_MS).toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))}.</p>` : ''}${!avecDanseurs && (isBureau() || isEntraineur()) ? `<details><summary class="muted" style="cursor:pointer">Voir qui a répondu</summary>
         <p class="muted"><b>Présents :</b> ${listeNoms('oui')}</p><p class="muted"><b>Absents :</b> ${listeNoms('non')}</p></details>` : ''}</div>` : ''}

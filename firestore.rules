@@ -73,8 +73,8 @@ service cloud.firestore {
     }
 
     match /evenements/{eventId} {
-      allow read: if voitTout() || hasRole('parent') || (isActive() && resource.data.type == 'evenement')
-        || (isActive() && hasRole('musicien') && resource.data.besoinMusiciens == true);
+      // Tous les membres validés : les sorties et entraînements aussi, pour venir en accompagnant (Rémi, 20 déc.).
+      allow read: if isActive();
       allow create: if canAgenda(request.resource.data.type);
       allow update: if canAgenda(request.resource.data.type) && canAgenda(resource.data.type);
       allow delete: if canAgenda(resource.data.type);
@@ -291,7 +291,7 @@ service cloud.firestore {
     function voitAgenda(roles) {
       let mr = myRoles();
       return isActive() && (isOwner() || mr.hasAny(['presidente', 'vice_president', 'secretaire', 'tresoriere', 'bureau'])
-        || roles.hasAny(['tous', 'membre']) || mr.hasAny(roles) || (mr.hasAny(['parent']) && roles.hasAny(['echasses', 'sol'])));
+        || roles.hasAny(['tous', 'membre']) || mr.hasAny(roles) || roles.hasAny(['echasses', 'sol']));
     }
     match /agendasEvts/{key} {
       allow read: if voitAgenda(resource.data.roles);

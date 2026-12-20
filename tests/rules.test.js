@@ -139,11 +139,11 @@ test('trésorerie : seules la trésorerie et la présidence voient et saisissent
   await assertFails(getDoc(doc(as('secretaire'), 'tresoOps', 'o1')));
 });
 
-test('membres : seulement les événements ; danseurs et entraîneur : tout', async () => {
+test('membres : tous les rendez-vous (accompagnants aux sorties et entraînements) ; danseurs et entraîneur : tout', async () => {
   await assertSucceeds(getDoc(doc(as('membre'), 'evenements', 'e9')));
-  await assertFails(getDoc(doc(as('membre'), 'evenements', 'e1')));
+  await assertSucceeds(getDoc(doc(as('membre'), 'evenements', 'e1')));
   await assertSucceeds(getDocs(query(collection(as('membre'), 'evenements'), where('type', '==', 'evenement'))));
-  await assertFails(getDocs(collection(as('membre'), 'evenements')));
+  await assertSucceeds(getDocs(collection(as('membre'), 'evenements')));
   await assertSucceeds(getDocs(collection(as('danseur'), 'evenements')));
   await assertSucceeds(getDoc(doc(as('coach'), 'evenements', 'e1')));
   await assertSucceeds(setDoc(doc(as('membre'), 'evenements', 'e9', 'presences', 'membre'), { reponse: 'oui', categorie: 'membre' }));
@@ -203,7 +203,8 @@ test('autres agendas : chacun ne lit que les agendas de ses rôles ; présidence
   await assertSucceeds(getDoc(doc(as('secretaire'), 'agendasEvts', 'kb')));
   await assertFails(getDoc(doc(as('danseur'), 'agendasEvts', 'kb')));
   await assertSucceeds(getDoc(doc(as('danseur'), 'agendasEvts', 'ke')));
-  await assertFails(getDoc(doc(as('membre'), 'agendasEvts', 'ke')));
+  await assertSucceeds(getDoc(doc(as('membre'), 'agendasEvts', 'ke')));
+  await assertFails(getDoc(doc(as('membre'), 'agendasEvts', 'kb')));
   await assertSucceeds(getDoc(doc(as('membre'), 'agendasEvts', 'kt')));
   await assertSucceeds(getDoc(doc(as('vice'), 'agendasEvts', 'ke')));
   const op = (uid, key) => ({ kind: 'add', key, titre: 'x', date: '2027-01-01', status: 'pending', uid });
@@ -222,7 +223,7 @@ test('autres agendas : présence et mémo', async () => {
     await setDoc(doc(ctx.firestore(), 'agendasEvts', 'ke'), { nom: 'Entraînements', roles: ['echasses', 'sol', 'entraineur'], evts: [] });
   });
   await assertSucceeds(setDoc(doc(as('danseur'), 'agendasPres', 'ke__g1', 'reponses', 'danseur'), { reponse: 'oui', nom: 'd' }));
-  await assertFails(setDoc(doc(as('membre'), 'agendasPres', 'ke__g1', 'reponses', 'membre'), { reponse: 'oui', nom: 'm' }));
+  await assertSucceeds(setDoc(doc(as('membre'), 'agendasPres', 'ke__g1', 'reponses', 'membre'), { reponse: 'oui', nom: 'm' }));
   await assertFails(setDoc(doc(as('danseur'), 'agendasPres', 'ke__g1', 'reponses', 'autre'), { reponse: 'oui' }));
   await assertSucceeds(setDoc(doc(as('coach'), 'agendasPres', 'ke__g1', 'memo', 'main'), { note: 'x', danses: [] }));
   await assertSucceeds(getDoc(doc(as('danseur'), 'agendasPres', 'ke__g1', 'memo', 'main')));
@@ -238,9 +239,9 @@ test('musiciens : ils voient et répondent seulement aux rendez-vous où l’on 
   });
   const mu = as('musico');
   await assertSucceeds(getDoc(doc(mu, 'evenements', 'm1')));
-  await assertFails(getDoc(doc(mu, 'evenements', 'm2')));
+  await assertSucceeds(getDoc(doc(mu, 'evenements', 'm2')));
   await assertSucceeds(getDocs(query(collection(mu, 'evenements'), where('besoinMusiciens', '==', true))));
-  await assertFails(getDocs(query(collection(as('membre'), 'evenements'), where('besoinMusiciens', '==', true))));
+  await assertSucceeds(getDocs(query(collection(as('membre'), 'evenements'), where('besoinMusiciens', '==', true))));
   await assertSucceeds(setDoc(doc(mu, 'evenements', 'm1', 'presences', 'musico'), { reponse: 'oui', categorie: 'musicien' }));
   // Agenda relié que le musicien ne voit pas : seulement si la présidence a demandé des musiciens.
   await assertFails(setDoc(doc(mu, 'agendasPres', 'kb__g1', 'reponses', 'musico'), { reponse: 'oui' }));
@@ -299,7 +300,8 @@ test('parents : ils inscrivent leurs enfants (sans compte) aux sorties et entra�
   await assertFails(setDoc(doc(pa, 'evenements', 'e1', 'presences', 'membre'), { reponse: 'oui' }));
   await assertFails(setDoc(doc(pa, 'evenements', 'e1', 'presences', 'membre__k1'), { reponse: 'oui' }));
   await assertFails(setDoc(doc(as('membre'), 'evenements', 'e1', 'presences', 'membre__k1'), { reponse: 'oui' }));
-  await assertFails(getDoc(doc(as('membre'), 'evenements', 'e1')));
+  await assertSucceeds(getDoc(doc(as('membre'), 'evenements', 'e1')));
+  await assertSucceeds(setDoc(doc(as('membre'), 'evenements', 'e1', 'presences', 'membre'), { reponse: 'oui', categorie: 'membre' }));
 });
 
 test('membres du fichier : présidence, secrétariat et trésorerie seulement', async () => {
