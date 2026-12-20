@@ -1183,15 +1183,23 @@ async function screenMembres() {
     ['🎯 Moniteurs', (m) => (m.roles || []).includes('entraineur')],
     ['🦩 Danseurs échasses', (m) => (m.roles || []).includes('echasses')],
     ['💃 Danseuses au sol', (m) => (m.roles || []).includes('sol')],
+    ['🎵 Musiciens', (m) => (m.roles || []).includes('musicien')],
+    ['👨‍👧 Parents et leurs enfants', (m) => (m.roles || []).includes('parent') || (m.enfants || []).length],
     ['💙 Membres de l’association', (m) => (m.roles || []).includes('membre') || !(m.roles || []).length]
   ];
+  // Personne ne doit disparaître de la liste (demande de Rémi) : ceux qui n'entrent dans aucun groupe vont dans « Autres ».
+  const tous = groupes.map(([, f]) => f);
+  const nbEnf = membres.reduce((n, m) => n + (m.enfants || []).length, 0);
+  groupes.push(['🙂 Autres', (m) => !tous.some((f) => f(m))]);
+  const CAT_ENF = { echasses: '🦩', sol: '💃', musicien: '🎵' };
+  const enfantsDe = (m) => (m.enfants || []).length ? `<div class="enfants muted">👶 ${(m.enfants || []).map((e) => `${CAT_ENF[e.categorie] || '🙂'} ${esc(e.prenom)}`).join(' · ')}</div>` : '';
   const ligne = (m) => `<div class="item">
       ${m.photo ? `<img class="avatar" src="${safeUrl(m.photo)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${initiales(m.nom)}</span>`}
-      <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="badges">${roleBadgesCourts(m.roles, true) || '<span class="muted">Sans rôle</span>'}</div>${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}</div>
+      <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="badges">${roleBadgesCourts(m.roles, true) || '<span class="muted">Sans rôle</span>'}</div>${enfantsDe(m)}${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}</div>
       ${isPresidente() ? `<a class="btn secondaire petit" href="#roles/${esc(m.id)}">✨ Rôles</a>` : ''}
     </div>`;
   layout('Membres', `
-    ${pageHead('Le groupe', '👥', 'Membres', `${membres.length} membre${membres.length > 1 ? 's' : ''} actif${membres.length > 1 ? 's' : ''}.${isPresidente() ? ' Vous seule pouvez changer les rôles.' : ''}`)}
+    ${pageHead('Le groupe', '👥', 'Membres', `${membres.length} membre${membres.length > 1 ? 's' : ''} actif${membres.length > 1 ? 's' : ''}${nbEnf ? ` et ${nbEnf} enfant${nbEnf > 1 ? 's' : ''}` : ''}.${isPresidente() ? ' Vous seule pouvez changer les rôles.' : ''}`)}
     ${demandes.length ? `<div class="section-title">🙋 Demandes d'accès (${demandes.length})</div><div class="liste">${demandes.map((m) => `<div class="item">
         <span class="avatar">${initiales(m.nom)}</span>
         <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="muted ellipsis">${esc(m.email)}</div></div>
