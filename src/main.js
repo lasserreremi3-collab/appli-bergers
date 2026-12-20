@@ -3973,7 +3973,12 @@ const actions = {
   repondre: (el) => safe(async () => {
     if (verrouille(el.dataset.id)) { toast(MSG_VERROU); return; }
     if (el.dataset.rep === 'oui') confettis(el);
-    fermerFenetre();
+    // Famille (parent + enfants) : la fenêtre reste ouverte pour répondre pour chacun à la suite (Rémi, 20 déc.).
+    const resteOuverte = mesEnfants().length > 0 && !!el.closest('.fenetre');
+    if (resteOuverte) {
+      const g = el.closest('.pres-rapide');
+      if (g) g.querySelectorAll('.pr').forEach((b) => { const on = b === el; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    } else fermerFenetre();
     const en = el.dataset.enfant && mesEnfants().find((x) => x.id === el.dataset.enfant);
     if (en) {
       toast(el.dataset.rep === 'oui' ? `✅ C’est noté, ${en.prenom} vient !` : `❌ Noté : ${en.prenom} ne vient pas`);
@@ -3990,7 +3995,7 @@ const actions = {
   }),
   'repondre-famille': (el) => safe(async () => {
     if (verrouille(el.dataset.id)) { toast(MSG_VERROU); return; }
-    const id = el.dataset.id, oui = el.dataset.rep === 'oui', l = mesEnfants();
+    const id = el.dataset.id, oui = el.dataset.rep === 'oui', l = mesEnfants().filter((en) => concerneDanse(evtDe(id), en.categorie));
     if (oui) confettis(el);
     fermerFenetre();
     const ecr = l.map((en) => { journaliser('presence', id, oui, en.prenom); return setDoc(presDoc(id, cleEnfant(en)), { reponse: el.dataset.rep, categorie: en.categorie === 'echasses' ? 'echasses' : 'sol', nom: en.prenom + ' (enfant de ' + ((state.profil && state.profil.nom) || '') + ')', parent: state.user.uid, enfant: true, le: serverTimestamp() }); });
