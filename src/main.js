@@ -1521,9 +1521,17 @@ async function screenBureau(param) {
 // tresoOps = opérations saisies ici, écrites dans le fichier par la synchro (scripts/sync-tresorerie.mjs).
 const TRESO_URL = 'https://docs.google.com/spreadsheets/d/170bCBLbvTwqTGwxJo5B262G9wlWGMpCGWpBpT8CAPVs/edit?gid=716504125';
 const canTreso = () => isPresidence() || hasRole('tresoriere');
+// Synchro rapide (apps-script/synchro) : tresorerie/relais donne son adresse et l'heure de son dernier passage (30 min au plus).
+const relaisVivant = () => { const r = treso.relais; return !!(r && r.url && r.battement && r.battement.toMillis && Date.now() - r.battement.toMillis() < 75 * 60e3); };
+const delaiTreso = () => (relaisVivant() ? 'en quelques secondes' : 'dans les 5 minutes');
+// Réveille la synchro rapide. Sans réponse, rien n'est perdu : la demande est déjà enregistrée et part au contrôle suivant.
+async function prevenirRelais(quoi) {
+  if (!relaisVivant() || !/^https:\/\/script\.google\.com\//.test(treso.relais.url)) return;
+  try { await fetch(treso.relais.url, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ quoi, jeton: await state.user.getIdToken() }) }); } catch { /* le contrôle régulier prend le relais */ }
+}
 // Matériel, réparations, échasses et commission couture / costumes : présidence et trésorerie (demande de Rémi, 8 déc.).
 const gereMat = () => canTreso();
-const treso = { data: null, ops: [], unsub: [], tab: 'ops', q: '', ev: '', bud: '', cpt: '', sens: '', cle: '' };
+const treso = { data: null, relais: null, ops: [], unsub: [], tab: 'ops', q: '', ev: '', bud: '', cpt: '', sens: '', cle: '' };
 const plier = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const trNum = (v) => { if (typeof v === 'number') return v; const n = Number(String(v ?? '').replace(/\s|€/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 const trEur = (n) => (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
@@ -1594,6 +1602,7 @@ function abonnerTreso() {
     if (r[0] === 'tresorerie' && !document.querySelector('.fenetre-fond')) render();
   };
   treso.unsub.push(onSnapshot(doc(db, 'tresorerie', 'sheet'), (d) => { treso.data = trParse(d.exists() ? d.data() : {}); rafraichir(); }, () => { treso.data = { error: 'lecture refusée', rows: [] }; rafraichir(); }));
+  treso.unsub.push(onSnapshot(doc(db, 'tresorerie', 'relais'), (d) => { const avant = relaisVivant(); treso.relais = d.exists() ? d.data() : null; if (avant !== relaisVivant()) { treso.cle = ''; rafraichir(); } }, () => {}));
   if (canTreso()) treso.unsub.push(onSnapshot(query(collection(db, 'tresoOps'), orderBy('at', 'desc'), limit(30)), (s) => { treso.ops = s.docs.map((d) => ({ id: d.id, ...d.data() })); rafraichir(); }, () => {}));
 }
 window.addEventListener('hashchange', () => {
@@ -1618,8 +1627,9 @@ async function screenTresorerie() {
       <div class="grow">
         <span class="surtitre">Espace Bureau · Trésorerie</span>
         <h2><span aria-hidden="true">💶</span> Gestion de la trésorerie</h2>
-        <p>Chaque opération saisie ici est écrite dans le fichier « Trésorerie 2026/2027 Bergers » dans les 5 minutes.</p>
+        <p>Chaque opération saisie ici est écrite dans le fichier « Trésorerie 2026/2027 Bergers » ${delaiTreso()}.</p>
         <span class="muted">${lu ? `Fichier relu le ${esc(lu)} · ` : ''}<a href="${TRESO_URL}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a></span>
+        ${relaisVivant() && isPresidence() ? '<span><button class="lien" data-action="treso-notif-test">🔔 Tester une notification sur mon téléphone</button></span>' : ''}
       </div>
       <div class="treso-solde"><span>Solde</span><b class="${solde < 0 ? 'neg' : ''}">${t ? trEur(solde) : '…'}</b></div>
     </section>`;
@@ -1729,6 +1739,7 @@ function formTreso(o, sens) {
   const f = document.getElementById('form-treso');
   const envoyer = async (d) => {
     await addDoc(collection(db, 'tresoOps'), { ...d, by: state.user.uid, byName: (state.profil && state.profil.nom) || '', at: new Date().toISOString(), status: 'pending' });
+    prevenirRelais('tresorerie');
   };
   f.addEventListener('submit', (ev) => {
     ev.preventDefault();
@@ -1740,7 +1751,7 @@ function formTreso(o, sens) {
     const d = { kind: o ? 'edit' : 'add', date: g('date'), nature: g('nature'), budget: g('budget'), compta: g('compta'), event: g('event'),
       debit: g('sens') === 'debit' ? m : '', credit: g('sens') === 'credit' ? m : '', pointage: g('pointage'), comment: g('comment'), action: g('action') };
     if (o) Object.assign(d, { row: o.row, expect: o.nature });
-    safe(async () => { await envoyer(d); fermerFenetre(); if (!o) confettis(); toast(o ? '✅ Modification envoyée au fichier' : '✅ Opération ajoutée, elle arrive dans le fichier d’ici 5 min'); treso.cle = ''; render(); });
+    safe(async () => { await envoyer(d); fermerFenetre(); if (!o) confettis(); toast(o ? '✅ Modification envoyée au fichier' : `✅ Opération ajoutée, elle arrive dans le fichier ${delaiTreso()}`); treso.cle = ''; render(); });
   });
   const sup = f.querySelector('[data-action="treso-suppr"]');
   if (sup) sup.addEventListener('click', (ev) => {
@@ -3972,6 +3983,7 @@ const actions = {
   'tache-moi': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; if (complet(t)) { toast('Désolé, c’est complet.'); return; } confettis(el); await majGens(t, state.user.uid, (state.profil && state.profil.nom) || '', true); toast('⭐ Merci, la tâche est pour vous !'); render(); }),
   'tache-retirer': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; await majGens(t, el.dataset.u, '', false); render(); }),
   'tache-fait': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; const fait = t.statut !== 'fait'; if (fait) confettis(el); await updateDoc(doc(db, 'taches', t.id), { statut: fait ? 'fait' : 'a_faire', majLe: serverTimestamp() }); render(); }),
+  'treso-notif-test': () => safe(async () => { if (notifEtat() !== 'ok') { toast('Activez d’abord les notifications sur ce téléphone'); return; } await prevenirRelais('notif-test'); toast('🔔 Demandée : elle arrive dans quelques secondes'); }),
   'tache-cours': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; await updateDoc(doc(db, 'taches', t.id), { statut: t.statut === 'en_cours' ? 'a_faire' : 'en_cours', majLe: serverTimestamp() }); render(); }),
   'tache-suppr': (el) => { if (confirm('Supprimer cette tâche ?')) safe(async () => { await deleteDoc(doc(db, 'taches', el.dataset.id)); fermerFenetre(); render(); }); },
   'tache-ajout-pers': (el) => {

@@ -1,5 +1,6 @@
 // Mini-appli Trésorerie : lien entre l'appli et le fichier Google Sheets « Trésorerie 2026/2027 Bergers ».
 // Lancée toutes les 5 minutes avec la synchro agenda (GitHub Actions, compte de service Firebase éditeur du fichier).
+// Si la synchro rapide (apps-script/synchro, même traitement) est installée et vivante, elle s'en charge et ce script passe son tour.
 //  1. écrit dans l'onglet Détail les opérations saisies dans l'appli (collection tresoOps, statut pending) ;
 //  2. recopie le fichier (Détail A:K, Budget A:F, Synthèse I:N, listes déroulantes) dans tresorerie/sheet,
 //     seulement quand quelque chose a changé (offre gratuite Firestore).
@@ -101,15 +102,25 @@ async function listes() {
   return out;
 }
 
+// La synchro rapide note l'heure de chaque passage (au moins toutes les 30 min). Sans nouvelle depuis 75 min, on reprend la main.
+export const relaisVivant = (r, maintenant = Date.now()) => !!(r && r.battement && r.battement.toMillis && maintenant - r.battement.toMillis() < 75 * 60e3);
+
 export async function synchroniserTresorerie() {
+  if (relaisVivant((await db.collection('tresorerie').doc('relais').get()).data())) return { relais: true };
   const ref = db.collection('tresorerie').doc('sheet');
-  const enAttente = (await db.collection('tresoOps').where('status', '==', 'pending').get()).docs
+  const ouvertes = (await db.collection('tresoOps').where('status', 'in', ['pending', 'encours']).get()).docs;
+  // Un passage a été coupé au milieu : on ne sait pas si la ligne est écrite, donc on ne la réécrit pas.
+  for (const d of ouvertes) if (d.data().status === 'encours' && Date.now() - d.updateTime.toMillis() > 10 * 60e3) await d.ref.update({ status: 'erreur', error: 'synchro interrompue : vérifiez dans le fichier', faitLe: Timestamp.now() });
+  const enAttente = ouvertes.filter((d) => d.data().status === 'pending')
     .sort((a, b) => String(a.data().at).localeCompare(String(b.data().at)));
   let ecrites = 0;
   if (enAttente.length) {
     const meta = await api('?fields=sheets.properties(title,sheetId)');
     const onglet = (meta.sheets || []).find((s) => s.properties.title === DETAIL);
     for (const d of enAttente) {
+      // Réserve la demande : pas de ligne en double si la synchro rapide démarre au même moment.
+      const prise = await db.runTransaction(async (tx) => { const x = await tx.get(d.ref); if (x.data().status !== 'pending') return false; tx.update(d.ref, { status: 'encours' }); return true; });
+      if (!prise) continue;
       try {
         const ligne = await ecrireOperation(d.data(), onglet ? onglet.properties.sheetId : 0);
         await d.ref.update({ status: 'ok', ligne, faitLe: Timestamp.now() });
