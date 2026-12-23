@@ -19,6 +19,12 @@ export function fetch(url, { method = 'GET', headers = {}, body } = {}) {
   }
   return { ok: code >= 200 && code < 300, status: code, text: () => r.getContentText(), json: () => JSON.parse(r.getContentText()) };
 }
+// Plusieurs lectures en même temps ; celles qui échouent pour une raison passagère sont refaites.
+export function fetchEnsemble(urls, { headers = {} } = {}) {
+  const demande = (url) => ({ url, method: 'get', headers: { ...headers, 'X-Goog-User-Project': PROJET }, muteHttpExceptions: true });
+  const rs = UrlFetchApp.fetchAll(urls.map(demande));
+  return rs.map((r, i) => { const c = r.getResponseCode(); return c === 429 || c >= 500 ? fetch(urls[i], { headers }) : { ok: c >= 200 && c < 300, status: c, json: () => JSON.parse(r.getContentText()) }; });
+}
 export function setTimeout(f, ms) { Utilities.sleep(ms || 0); f(); }
 export function Promesse(f) { f(() => {}, (e) => { throw e; }); }
 Promesse.all = (l) => l;

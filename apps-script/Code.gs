@@ -373,6 +373,14 @@ function fetch(url, { method = "GET", headers = {}, body } = {}) {
   }
   return { ok: code >= 200 && code < 300, status: code, text: () => r.getContentText(), json: () => JSON.parse(r.getContentText()) };
 }
+function fetchEnsemble(urls, { headers = {} } = {}) {
+  const demande = (url) => ({ url, method: "get", headers: { ...headers, "X-Goog-User-Project": PROJET }, muteHttpExceptions: true });
+  const rs = UrlFetchApp.fetchAll(urls.map(demande));
+  return rs.map((r, i) => {
+    const c = r.getResponseCode();
+    return c === 429 || c >= 500 ? fetch(urls[i], { headers }) : { ok: c >= 200 && c < 300, status: c, json: () => JSON.parse(r.getContentText()) };
+  });
+}
 function setTimeout(f, ms) {
   Utilities.sleep(ms || 0);
   f();
@@ -1214,25 +1222,33 @@ var jeton4 = process.env.DRIVE_FAKE_TOKEN || null;
   jeton4 = ( ( auth.getClient()).getAccessToken()).token;
   return jeton4;
 }
- function lister2(parent) {
-  const out = [];
-  let pageToken = "";
-  do {
-    const p = new URLSearchParams({
-      q: `'${parent}' in parents and trashed = false`,
-      fields: "nextPageToken, files(id, name, mimeType, modifiedTime, lastModifyingUser(displayName), shortcutDetails(targetId, targetMimeType))",
-      pageSize: "1000",
-      supportsAllDrives: "true",
-      includeItemsFromAllDrives: "true",
-      orderBy: "folder, name"
+var ensemble = (urls, options) => typeof fetchEnsemble === "function" ? fetchEnsemble(urls, options) : Promesse.all(urls.map((u) => fetch(u, options)));
+var LOT = typeof fetchEnsemble === "function" ? 40 : 8;
+ function lister2(parents) {
+  const out = parents.map(() => []);
+  let reste = parents.map((parent, k) => ({ parent, k, page: "" }));
+  while (reste.length) {
+    const urls = reste.map(({ parent, page }) => {
+      const p = new URLSearchParams({
+        q: `'${parent}' in parents and trashed = false`,
+        fields: "nextPageToken, files(id, name, mimeType, modifiedTime, lastModifyingUser(displayName), shortcutDetails(targetId, targetMimeType))",
+        pageSize: "1000",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+        orderBy: "folder, name"
+      });
+      if (page) p.set("pageToken", page);
+      return `${BASE3}/files?${p}`;
     });
-    if (pageToken) p.set("pageToken", pageToken);
-    const r =  fetch(`${BASE3}/files?${p}`, { headers: { Authorization: "Bearer " +  token4() } });
-    const j =  attraper(() => r.json(), () => ({}));
-    if (!r.ok) throw new Error(`Google Drive ${r.status} : ${j.error && j.error.message || ""}`);
-    out.push(...j.files || []);
-    pageToken = j.nextPageToken || "";
-  } while (pageToken);
+    const reponses =  ensemble(urls, { headers: { Authorization: "Bearer " +  token4() } }), suite = [];
+    for (let i = 0; i < reponses.length; i++) {
+      const r = reponses[i], j =  attraper(() => r.json(), () => ({}));
+      if (!r.ok) throw new Error(`Google Drive ${r.status} : ${j.error && j.error.message || ""}`);
+      out[reste[i].k].push(...j.files || []);
+      if (j.nextPageToken) suite.push({ ...reste[i], page: j.nextPageToken });
+    }
+    reste = suite;
+  }
   return out;
 }
  function synchroniserDrive() {
@@ -1240,8 +1256,8 @@ var jeton4 = process.env.DRIVE_FAKE_TOKEN || null;
   const vus = /* @__PURE__ */ new Set([RACINE]);
   const file = [{ id: RACINE, profondeur: 0 }];
   while (file.length && items.length < MAX) {
-    const lot = file.splice(0, 8);
-    const resultats =  Promesse.all(lot.map((x) => lister2(x.id)));
+    const lot = file.splice(0, LOT);
+    const resultats =  lister2(lot.map((x) => x.id));
     lot.forEach(({ id: parent, profondeur }, k) => {
       for (const f of resultats[k]) {
         if (items.length >= MAX) break;
@@ -1268,6 +1284,8 @@ var jeton4 = process.env.DRIVE_FAKE_TOKEN || null;
   const empreinte = createHash("sha1").update(JSON.stringify(items)).digest("hex");
   const ref = db4.collection("config").doc("drive");
   const avant =  ref.get();
+  const nbAvant = avant.exists && avant.data().nb || 0;
+  if (nbAvant > 200 && items.length < nbAvant / 2) throw new Error(`liste incomplète (${items.length} éléments au lieu de ${nbAvant}), rien n’est changé`);
   const data = { verifieLe: Timestamp.now(), racine: RACINE, nb: items.length };
   const change = !avant.exists || avant.data().empreinte !== empreinte;
   if (change) {
