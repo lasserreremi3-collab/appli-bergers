@@ -58,6 +58,10 @@ export async function setDoc(r, data, opts) { store[r.path] = copie(opts && opts
 export async function updateDoc(r, data) { if (!(r.path in store)) throw Object.assign(new Error('not-found'), { code: 'not-found' }); store[r.path] = copie(fusion(store[r.path], data)); prevenir(); }
 export async function deleteDoc(r) { delete store[r.path]; prevenir(); }
 export async function addDoc(c, data) { const r = doc(c); await setDoc(r, data); return r; }
+export function writeBatch() {
+  const ops = [];
+  return { set: (r, d) => ops.push(() => setDoc(r, d)), delete: (r) => ops.push(() => deleteDoc(r)), commit: async () => { for (const f of ops) await f(); } };
+}
 export const serverTimestamp = () => Timestamp.now();
 export const increment = (n) => ({ __inc: n });
 export function onSnapshot(r, ok) {
