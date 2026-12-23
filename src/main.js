@@ -254,7 +254,7 @@ function resumeEvt(e) {
     ${e.description ? `<p class="resume-desc">${esc(e.description.length > 280 ? e.description.slice(0, 280) + '…' : e.description)}</p>` : ''}
     ${peutRepondre(e) ? `<span class="muted">Ma présence${enAccompagnant(e) ? ' (accompagnant)' : ''}</span>${boutonsPresence(e.id, (resumes.pres || {})[e.id], true)}${enAccompagnant(e) ? MSG_ACCOMP : ''}` : ''}
     ${zoneEnfants(e)}${zoneManuels(e)}
-    <div class="row wrap"><a class="btn petit" href="#evenement/${esc(e.id)}">Voir la fiche${(e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 ? ' et répondre' : ''} →</a>${canAgenda(e.type) ? `<a class="btn petit secondaire" href="#editer/${esc(e.id)}">✏️ Modifier</a><button class="btn petit danger" data-action="del-event" data-id="${esc(e.id)}">🗑️ Supprimer</button>` : ''}${boutonMusiciens(e)}</div>
+    <div class="row wrap"><a class="btn petit" href="#evenement/${esc(e.id)}">Voir la fiche${(e.besoinEchasses || 0) + (e.besoinSol || 0) > 0 ? ' et répondre' : ''} →</a>${canAgenda(e.type) ? `<a class="btn petit secondaire" href="#editer/${esc(e.id)}">✏️ Modifier</a>${boutonDupliquer(e)}<button class="btn petit danger" data-action="del-event" data-id="${esc(e.id)}">🗑️ Supprimer</button>` : ''}${boutonMusiciens(e)}</div>
   </div>`;
 }
 const memeJourR = (a, b) => a.toDateString() === b.toDateString();
@@ -421,7 +421,7 @@ function resumeExt(e) {
     ${isBureau() || isEntraineur() ? `<div class="ext-reps muted" data-ext="${esc(e.id)}">Chargement des réponses…</div>` : ''}
     ${e.modifiable ? `<div class="row wrap"><button class="btn petit secondaire" data-action="ext-editer" data-id="${esc(e.id)}">✏️ Modifier</button><button class="btn petit danger" data-action="ext-suppr" data-id="${esc(e.id)}">🗑️ Supprimer</button></div>` : ''}
     ${estProjet(e) ? `<a class="btn petit secondaire" href="#projet/${encodeURIComponent(e.id)}">📋 Tâches de l’organisation</a>` : ''}
-    ${boutonMusiciens(e) ? `<div class="row wrap">${boutonMusiciens(e)}</div>` : ''}
+    ${boutonMusiciens(e) || boutonDupliquer(e) ? `<div class="row wrap">${boutonDupliquer(e)}${boutonMusiciens(e)}</div>` : ''}
   </div>`;
 }
 const extParId = (id) => agendasExt.evts.find((x) => x.id === id);
@@ -912,7 +912,7 @@ async function screenEvenement(id) {
       </div>
       ${e.description ? `<p style="margin:0;white-space:pre-line">${esc(e.description)}</p>` : ''}
       ${e.googleId ? '<span class="pill t-gcal">📅 Dans l’agenda Google des Bergers</span>' : ''}
-      ${canAgenda(e.type) ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a>${estProjet(e) ? `<button class="btn secondaire petit" data-action="dupliquer" data-id="${esc(id)}">📄 Dupliquer</button>` : ''}<button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button>${boutonMusiciens({ ...e, id })}</div>` : ''}
+      ${canAgenda(e.type) ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a>${boutonDupliquer(e)}<button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button>${boutonMusiciens({ ...e, id })}</div>` : ''}
       ${e.besoinMusiciens && (isBureau() || isMusicien()) ? `<div class="row between"><span>🎵 Musiciens qui viennent</span><b>${musOui.length}</b></div>${musOui.length && isBureau() ? `<p class="muted" style="margin:0">${musOui.map((p) => esc(p.nom)).join(', ')}</p>` : ''}` : ''}
       ${isEntraineur() && e.type !== 'evenement' ? `<a class="btn petit" href="#memo/${esc(id)}">🎯 Mémo du moniteur</a>` : ''}
     </div>
@@ -954,6 +954,7 @@ const libStatut = (s) => (STATUTS.find((x) => x[0] === s) || STATUTS[0])[1];
 const gensDe = (t) => (Array.isArray(t.gens) ? t.gens : t.qui ? [t.qui] : []);
 const nomDe = (t, u) => (t.noms && t.noms[u]) || (t.qui === u ? t.quiNom : '') || '?';
 const estProjet = (e) => typeDe(e) === 'evenement';
+const boutonDupliquer = (e) => (['evenement', 'entrainement'].includes(typeDe(e)) && canAgenda(typeDe(e)) ? `<button class="btn secondaire petit" data-action="dupliquer" data-id="${esc(e.id)}">📄 Dupliquer</button>` : '');
 // Jour, horaires et nombre de bénévoles voulus (Rémi, 15 déc.) : jour 'AAAA-MM-JJ', hDebut / hFin 'HH:MM', besoin (0 = pas de limite).
 const complet = (t) => !!t.besoin && gensDe(t).length >= t.besoin;
 const horaireTache = (t) => (t.hDebut ? (t.hFin ? `🕒 ${t.hDebut.replace(':', 'h')} – ${t.hFin.replace(':', 'h')}` : `🕒 à partir de ${t.hDebut.replace(':', 'h')}`) : '');
@@ -1126,7 +1127,7 @@ async function screenProjet(id) {
         <div class="ph-kv"><span>📅 ${esc(datesProjet(e).replace(/^./, (c) => c.toUpperCase()))}</span>${e.lieu ? `<span>📍 ${esc(e.lieu)}</span>` : ''}${e.externe ? `<span>🗓️ ${esc(e.agenda)}</span>` : ''}</div></div>
       <span class="ph-jx ${st.cls}">${st.txt}</span>
     </section>
-    <div class="row wrap projet-actions">${e.externe ? `<button class="btn secondaire petit" data-action="resume-evt" data-id="${esc(e.id)}">📄 Voir la fiche</button>` : `<a class="btn secondaire petit" href="#evenement/${esc(e.id)}">📄 Voir la fiche</a>`}${!e.externe && canAgenda(e.type) ? `<a class="btn secondaire petit" href="#editer/${esc(e.id)}">✏️ Modifier l’événement</a>` : ''}${type === 'evenement' && canAgenda('evenement') ? `<button class="btn secondaire petit" data-action="dupliquer" data-id="${esc(e.id)}">📄 Dupliquer</button>` : ''}${isSecretariat() ? '<button class="btn petit" data-action="tache-form">➕ Ajouter une tâche</button>' : ''}</div>
+    <div class="row wrap projet-actions">${e.externe ? `<button class="btn secondaire petit" data-action="resume-evt" data-id="${esc(e.id)}">📄 Voir la fiche</button>` : `<a class="btn secondaire petit" href="#evenement/${esc(e.id)}">📄 Voir la fiche</a>`}${!e.externe && canAgenda(e.type) ? `<a class="btn secondaire petit" href="#editer/${esc(e.id)}">✏️ Modifier l’événement</a>` : ''}${type === 'evenement' ? boutonDupliquer(e) : ''}${isSecretariat() ? '<button class="btn petit" data-action="tache-form">➕ Ajouter une tâche</button>' : ''}</div>
     ${tuileCaisses}
     <section class="bloc">
       <div class="row between wrap"><h3 class="bloc-titre">📋 Tâches</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${faites} sur ${taches.length} faites</span>${taches.length ? '<button class="btn secondaire petit" data-action="tache-export">📊 Export Excel</button>' : ''}</div></div>
@@ -3542,7 +3543,7 @@ const PAGES_NOM = { accueil: '🏠 Accueil', agenda: '🗓️ Agenda', evenement
 const ACTIONS_NOM = {
   repondre: '✅ Répondre à un rendez-vous', reunion: '📣 Répondre à une réunion', 'resume-evt': '👀 Ouvrir le résumé d’un rendez-vous', 'open-event': '👀 Ouvrir un rendez-vous',
   'tache-moi': '⭐ Prendre une tâche', 'tache-fait': '✔️ Finir une tâche', 'tache-retirer': '↩️ Se retirer d’une tâche', 'ajout-rapide': '➕ Ajout rapide dans l’agenda',
-  'del-event': '🗑️ Supprimer un rendez-vous', dupliquer: '📄 Dupliquer un événement', 'notifs-on': '🔔 Activer les notifications', 'voir-lettre': '📄 Lire une convocation', 'tache-export': '⬇️ Exporter les tâches',
+  'del-event': '🗑️ Supprimer un rendez-vous', dupliquer: '📄 Dupliquer un rendez-vous', 'notifs-on': '🔔 Activer les notifications', 'voir-lettre': '📄 Lire une convocation', 'tache-export': '⬇️ Exporter les tâches',
   'part-extraire': '📤 Extraire la participation', 'part-csv': '⬇️ Fichier de participation', musiciens: '🎶 Demander des musiciens', 'treso-form': '💰 Saisir une opération',
   'form-memo': '💾 Enregistrer un mémo', 'form-tache': '✅ Créer une tâche', 'form-cv': '📨 Faire une convocation', 'form-ct': '📝 Enregistrer un contrat', 'form-treso': '💰 Enregistrer une opération',
   'form-enfant': '👧 Ajouter un enfant', 'form-ext': '✏️ Modifier un rendez-vous d’agenda', 'adh-form': '📋 Ajouter un membre au fichier', 'adh-cotis': '💶 Cocher une cotisation (fichier)', cotis: '💶 Cocher une cotisation'
@@ -4206,7 +4207,7 @@ const messageSaison = () => { const t = themeDuJour(); return t && t !== 'noel' 
 const decorSaison = () => (themeDuJour() === 'noel' ? `<div class="guirlande" aria-hidden="true"></div><span class="guirlande-titre">🎄 ${esc(THEMES.noel.message.replace(/^\S+\s*/, ''))} 🎁</span>` : '');
 // ---------- Caisses des événements (src/caisse.js) ----------
 const caisse = creerCaisse({ db, state, esc, toast, safe, fenetre, fermerFenetre, layout, pageHead, canTreso, loadMembres, trouverProjet, toDate, proposerPdf });
-const duplication = creerDuplication({ db, state, esc, toast, safe, fenetre, fermerFenetre, toDate, loadEvents, loadTaches, loadBesoins, estProjet, canAgenda, canTreso, gereBes, apresEcriture });
+const duplication = creerDuplication({ db, state, esc, toast, safe, fenetre, fermerFenetre, toDate, loadEvents, loadTaches, loadBesoins, typeDe, canAgenda, canTreso, gereBes, apresEcriture });
 async function render() {
   appliquerTheme();
   const seq = ++renderSeq;
