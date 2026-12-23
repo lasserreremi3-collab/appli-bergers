@@ -9,7 +9,7 @@
 5. **Déployer** › **Nouveau déploiement** › roue dentée › **Application Web**. « Exécuter en tant que » : **Moi**. « Qui a accès » : **Tout le monde**. Puis **Déployer**.
 6. Ouvrir l'adresse affichée, celle qui finit par `/exec`. La page doit dire « C'est bon ».
 
-La synchro rapide prend la main dans les 5 minutes. Dans l'appli, **Mon profil** › **⚡ Synchro rapide** dit ce qui passe par elle, et permet de tester une notification.
+La synchro rapide prend la main dans les 5 minutes. Dans l'appli, **Mon profil** › **⚡ Synchro rapide** dit ce qui passe par elle.
 
 « Tout le monde » permet seulement d'appeler le script : il vérifie que la personne est connectée à l'appli avec un compte actif, et ne renvoie aucune donnée.
 
