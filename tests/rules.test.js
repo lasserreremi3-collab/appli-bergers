@@ -446,3 +446,37 @@ test('tâches : plus d’inscription quand le nombre de bénévoles est atteint'
   await assertSucceeds(updateDoc(doc(as('danseur'), 'taches', 'tb'), { gens: [], noms: {} }));
   await assertSucceeds(updateDoc(doc(as('membre'), 'taches', 'tb'), { gens: ['membre'], noms: { membre: 'M' } }));
 });
+
+test('caisses : la trésorerie gère, les personnes choisies encaissent tant que la caisse est ouverte', async () => {
+  const c = (o = {}) => ({ evId: 'e9', evTitre: 'Fête', num: 1, name: 'Buvette', status: 'open', fond: 100, sellers: [], prel: [], ...o });
+  const v = (by, o = {}) => ({ amount: 5, mode: 'esp', items: [{ n: 'Crêpe', p: 2.5, q: 2 }], by, byName: by, at: '2026-12-22T10:00:00Z', ...o });
+  const vente = (uid, cid, id) => doc(as(uid), 'caisses', cid, 'ventes', id);
+  for (const u of ['presidente', 'vice', 'tresoriere']) await assertSucceeds(setDoc(doc(as(u), 'caisses', 'k' + u), c()));
+  for (const u of ['membre', 'bureau', 'secretaire', 'attente']) await assertFails(setDoc(doc(as(u), 'caisses', 'k' + u), c()));
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'caisses', 'priv'), c({ sellers: ['danseur'] })));
+  await assertSucceeds(setDoc(doc(as('tresoriere'), 'caisseProduits', 'p1'), { evId: 'e9', name: 'Crêpe', price: 2.5, emoji: '', order: 0 }));
+  await assertFails(setDoc(doc(as('membre'), 'caisseProduits', 'p2'), { evId: 'e9', name: 'Crêpe', price: 2.5, emoji: '', order: 0 }));
+  // Tout le monde / personnes choisies.
+  await assertSucceeds(setDoc(vente('membre', 'kvice', 'a'), v('membre')));
+  await assertSucceeds(setDoc(vente('danseur', 'priv', 'a'), v('danseur')));
+  await assertSucceeds(setDoc(vente('tresoriere', 'priv', 'b'), v('tresoriere')));
+  await assertFails(setDoc(vente('membre', 'priv', 'c'), v('membre')));
+  await assertFails(getDocs(collection(as('membre'), 'caisses', 'priv', 'ventes')));
+  await assertSucceeds(getDocs(collection(as('danseur'), 'caisses', 'priv', 'ventes')));
+  await assertFails(getDocs(collection(as('attente'), 'caisses', 'kvice', 'ventes')));
+  // Montants, auteur, consigne.
+  await assertFails(setDoc(vente('membre', 'kvice', 'd'), v('danseur')));
+  await assertFails(setDoc(vente('membre', 'kvice', 'd'), v('membre', { amount: -5 })));
+  await assertFails(setDoc(vente('membre', 'kvice', 'd'), v('membre', { amount: -5, kind: 'consigne', mode: 'cb' })));
+  await assertSucceeds(setDoc(vente('membre', 'kvice', 'd'), v('membre', { amount: -5, kind: 'consigne' })));
+  // Une vente ne se modifie pas ; chacun annule les siennes ; plus rien une fois fermée.
+  await assertFails(updateDoc(vente('membre', 'kvice', 'a'), { amount: 1 }));
+  await assertFails(deleteDoc(vente('danseur', 'kvice', 'a')));
+  await assertSucceeds(deleteDoc(vente('membre', 'kvice', 'd')));
+  await assertFails(updateDoc(doc(as('danseur'), 'caisses', 'priv'), { status: 'closed' }));
+  await assertSucceeds(updateDoc(doc(as('tresoriere'), 'caisses', 'kvice'), { status: 'closed' }));
+  await assertFails(setDoc(vente('membre', 'kvice', 'e'), v('membre')));
+  await assertFails(deleteDoc(vente('membre', 'kvice', 'a')));
+  await assertSucceeds(deleteDoc(vente('tresoriere', 'kvice', 'a')));
+  await assertSucceeds(deleteDoc(doc(as('tresoriere'), 'caisses', 'kvice')));
+});

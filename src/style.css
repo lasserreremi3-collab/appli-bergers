@@ -1389,3 +1389,51 @@ button.vet-paye { cursor: pointer; }
 .fiche-print .men-n, .fp-capture .men-n { background: rgba(0,0,0,.08); }
 .accomp{display:block;margin:4px 0 6px}
 .pill.t-danse { background: #e6f4ff; color: #0b5c8f; border: 1px solid #bfe0f7; }
+
+/* ---------- Caisses des événements (reprises de Folk'ondres) ---------- */
+.ca-tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.ca-tuile { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 18px; background: #fff; border: 2px solid var(--vert); color: var(--encre); text-decoration: none; box-shadow: var(--ombre); }
+.ca-tuile .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ca-tuile strong { font-family: Fredoka, sans-serif; font-size: 18px; font-weight: 600; } .ca-tuile small { color: var(--gris); } .ca-tuile .fleche { font-size: 22px; color: var(--vert); }
+.ca-somme { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 14px; border-radius: 14px; background: #fff; border: 1px solid #d6e8f4; color: var(--encre); font-size: 14px; } .ca-somme b { font-size: 17px; color: #145c3c; }
+#ca-haut, #ca-ecran, #ca-ventes { display: flex; flex-direction: column; gap: 10px; }
+.ca-barre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ca-barre button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #b9d5e8; background: #fff; color: #164a72; font-weight: 800; cursor: pointer; }
+.ca-attente { padding: 10px 14px; border-radius: 14px; background: var(--or-clair); font-weight: 700; }
+.ca-err { color: var(--rouge); font-weight: 800; } .ca-err:empty { display: none; }
+.ca-objets { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 8px; }
+.ca-objets button { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 12px; border-radius: 14px; border: 1px solid #b9d5e8; background: #f6fbff; color: var(--encre); cursor: pointer; } .ca-objets span { color: #145c3c; font-weight: 800; }
+.ca-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid #d6e8f4; border-radius: 14px; background: #fff; }
+.ca-ligne .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .ca-ligne small { color: var(--gris); } .ca-suivi > .grow { flex: 1 1 260px; }
+.ca-etat { font-size: 13px; font-weight: 800; color: #145c3c; } .ca-etat.closed { color: #8a5a00; }
+.ca-fond { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; border: 1px solid #b9d5e8; background: #f6fbff; }
+.ca-choix { border: 1px solid #d6e8f4; border-radius: 12px; padding: 8px 12px; margin: 0; background: #fff; } .ca-choix legend, .ca-choix summary { font-weight: 800; cursor: pointer; } .ca-choix p { margin: 4px 0; }
+.ca-choix label { display: inline-flex; align-items: center; gap: 6px; margin: 5px 14px 5px 0; font-weight: 600; } .ca-choix input { width: 20px; height: 20px; margin: 0; flex: none; }
+.ca-q { margin: 0; text-align: center; }
+.ct { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
+@media (min-width: 600px) { .ct { grid-template-columns: 1fr 1fr; align-items: start; } .ct-left { grid-column: 1 / -1; } }
+@media (min-width: 1000px) { .ct { grid-template-columns: minmax(0, 1fr) 250px 280px; } .ct-left { grid-column: auto; } }
+.ct-left { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ct button, .ca-montant button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.ct-prods { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.ct-prod { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 104px; padding: 10px 6px; border-radius: 16px; border: 2px solid #b9d5e8; background: #f6fbff; color: var(--encre); text-align: center; cursor: pointer; overflow-wrap: anywhere; }
+.ct-emo { font-size: 30px; line-height: 1; } .ct-pr { color: #145c3c; font-weight: 900; }
+.ct-prod.on { border-color: var(--vert); background: var(--vert-clair); } .ct-prod.edit { border-style: dashed; border-color: var(--bleu-vif); }
+.ct-prod:active, .ct-key:active, .ct-mode:active { transform: scale(.96); }
+.ca-nb { position: absolute; top: -8px; right: -5px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 999px; background: var(--vert); color: #fff; font-style: normal; font-weight: 900; font-size: 14px; display: grid; place-items: center; } .edit .ca-nb { background: #fff; border: 1px solid #b9d5e8; }
+.ca-outils { display: flex; flex-wrap: wrap; gap: 8px; } .ca-outils span { width: 100%; font-weight: 700; color: var(--bleu); }
+.ct-mid, .ct-right { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 18px; background: #edf6fc; border: 1px solid #cfe3f1; min-width: 0; } .ct-mid p { margin: 0; }
+.ct-panier { display: flex; flex-direction: column; gap: 5px; max-height: 190px; overflow-y: auto; } .ct-panier > div { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; border-radius: 10px; background: #fff; } .ct-panier span { flex: 1; font-weight: 700; } .ct-panier button { width: 40px; height: 36px; border-radius: 10px; border: 1px solid #b9d5e8; background: #fff; font-size: 20px; font-weight: 900; cursor: pointer; }
+.ct-lab { font-weight: 800; font-size: 14px; color: var(--gris); }
+.ct-disp { width: 100%; min-height: 46px; padding: 6px 12px; border-radius: 12px; border: 2px solid #b9d5e8; background: #fff; color: var(--encre); font-size: 24px; font-weight: 900; text-align: right; } .ct-disp.on { border-color: var(--bleu-vif); box-shadow: 0 0 0 3px rgba(37, 73, 209, .15); }
+.ct-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .ct-key { min-height: 48px; border-radius: 12px; border: 1px solid #b9d5e8; background: #fff; color: var(--encre); font-size: 22px; font-weight: 800; cursor: pointer; } .ct-key.del { background: var(--rouge-clair); color: var(--rouge); }
+.ct-totrow { display: flex; justify-content: space-between; align-items: baseline; font-weight: 800; } .ct-total { font-size: 32px; font-weight: 900; color: #145c3c; }
+.ct-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .ct-mode { display: flex; flex-direction: column; align-items: center; padding: 8px 2px; border-radius: 14px; border: 2px solid #b9d5e8; background: #fff; color: var(--encre); font-size: 14px; font-weight: 800; cursor: pointer; } .ct-mode span { font-size: 25px; } .ct-mode.on { background: #146343; border-color: #146343; color: #fff; }
+.ca-rapide { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .ca-rapide button { min-height: 42px; border-radius: 10px; border: 1px solid #b9d5e8; background: #fff; color: var(--encre); font-weight: 700; cursor: pointer; }
+.ca-res { padding: 8px; border-radius: 12px; text-align: center; font-size: 19px; font-weight: 900; } .ca-res:empty { display: none; } .ca-res.bon { background: var(--vert-clair); color: #145c3c; } .ca-res.mauvais { background: var(--rouge-clair); color: #9c2b1f; }
+.ca-monnaie { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; } .ca-monnaie:empty { display: none; } .ca-monnaie span { padding: 4px 10px; border-radius: 999px; background: var(--or-clair); color: #7a4f00; font-weight: 800; } .ca-monnaie .billet { background: #d9ebf7; color: #164a72; }
+.btn.ct-pay { width: 100%; min-height: 58px; border-radius: 16px; background: #146343; border-color: #146343; box-shadow: none; font-size: 18px; }
+.ca-compte { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 6px 12px; } .ca-compte label { display: grid; grid-template-columns: 58px 1fr; gap: 2px 8px; align-items: center; } .ca-compte span { padding: 6px 4px; border-radius: 8px; background: var(--or-clair); text-align: center; font-weight: 800; } .ca-compte .billet span { background: #d9ebf7; } .ca-compte input { width: 100%; min-height: 40px; border: 1.5px solid #b9d5e8; border-radius: 10px; padding: 4px 8px; } .ca-compte small { grid-column: 2; color: var(--gris); }
+html.ca-plein .drawer, html.ca-plein .topbar, html.ca-plein .voile, html.ca-plein .saison { display: none !important; }
+html.ca-plein .page { padding-left: 0; } html.ca-plein main { max-width: none; padding: 10px 12px 20px; }
+body:has(.ct) .saison { display: none !important; }
