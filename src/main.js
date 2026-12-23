@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported as messagingPossible } from 'firebase/messaging';
 import { firebaseConfig, OWNER_EMAIL } from './config.js';
+import { creerCaisse } from './caisse.js';
 
 // ---------- Firebase ----------
 const useEmulators = import.meta.env.VITE_USE_EMULATORS === '1';
@@ -264,7 +265,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#echasses' || route === '#costumes' || route === '#costumes-garcon' ? '#commissions' : route === '#vetements' ? (location.hash.includes('suivi') ? '#bureau' : '#accueil') : route === '#memo' ? '#entraineur' : route === '#projet' ? '#evenements' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || location.hash === '#caisses' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#echasses' || route === '#costumes' || route === '#costumes-garcon' ? '#commissions' : route === '#vetements' ? (location.hash.includes('suivi') ? '#bureau' : '#accueil') : route === '#memo' ? '#entraineur' : route === '#projet' || route === '#caisse' || route === '#caisses' ? '#evenements' : route;
   const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -1028,7 +1029,7 @@ async function screenProjet(id) {
   id = decodeURIComponent(id || '');
   const e = await trouverProjet(id);
   if (!e) { layout('Introuvable', '<p>Cet événement n’existe plus.</p><a class="btn" href="#evenements">← Événements</a>', { back: true }); return; }
-  const [taches, besoins] = await Promise.all([loadTaches(id), loadBesoins(id)]);
+  const [taches, besoins, tuileCaisses] = await Promise.all([loadTaches(id), loadBesoins(id), caisse.tuile(id)]);
   const membres = isSecretariat() ? (await loadMembres().catch(() => [])).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr')) : [];
   const moi = state.user.uid, st = etatProjet(e), type = typeDe(e) || 'evenement';
   const faites = taches.filter((t) => t.statut === 'fait').length;
@@ -1062,6 +1063,7 @@ async function screenProjet(id) {
       <span class="ph-jx ${st.cls}">${st.txt}</span>
     </section>
     <div class="row wrap projet-actions">${e.externe ? `<button class="btn secondaire petit" data-action="resume-evt" data-id="${esc(e.id)}">📄 Voir la fiche</button>` : `<a class="btn secondaire petit" href="#evenement/${esc(e.id)}">📄 Voir la fiche</a>`}${!e.externe && canAgenda(e.type) ? `<a class="btn secondaire petit" href="#editer/${esc(e.id)}">✏️ Modifier l’événement</a>` : ''}${isSecretariat() ? '<button class="btn petit" data-action="tache-form">➕ Ajouter une tâche</button>' : ''}</div>
+    ${tuileCaisses}
     <section class="bloc">
       <div class="row between wrap"><h3 class="bloc-titre">📋 Tâches</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${faites} sur ${taches.length} faites</span>${taches.length ? '<button class="btn secondaire petit" data-action="tache-export">📊 Export Excel</button>' : ''}</div></div>
       ${taches.length ? `<div class="bar"><div style="width:${pct}%"></div></div>
@@ -1436,7 +1438,7 @@ async function screenDossier(param) {
       ${choixDossier}
     </section>
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#bureau">🗂️ Espace Bureau</a>${poleDe ? ` › <a href="#bureau/p-${poleDe.id}">${poleDe.emoji} ${esc(poleDe.titre)}</a>` : ''}${fil.map((f) => ` › <a href="#bureau/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
-    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) + '<a class="treso-carte vet-carte" href="#vetements/suivi"><span class="pole-ico" aria-hidden="true">📦</span><span class="grow"><strong>Commandes de vêtements</strong><span class="muted">suivi des commandes des membres</span></span><span class="fleche">→</span></a>' : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}${pole && pole.id === 'presidence' && isPresidence() ? carteContrats() + carteAnalyse() + carteParticipation() : ''}
+    ${pole && pole.id === 'tresorerie' ? carteTreso(await soldeTreso()) + caisse.carte() + '<a class="treso-carte vet-carte" href="#vetements/suivi"><span class="pole-ico" aria-hidden="true">📦</span><span class="grow"><strong>Commandes de vêtements</strong><span class="muted">suivi des commandes des membres</span></span><span class="fleche">→</span></a>' : ''}${pole && pole.id === 'secretariat' ? await carteConvocs() : ''}${pole && pole.id === 'presidence' && isPresidence() ? carteContrats() + carteAnalyse() + carteParticipation() : ''}
     ${id ? `<section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher un document…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau" class="vue-col">${contenuDossier(drive, id, !!pole)}</div>` : `<div class="vide">📂 Aucun dossier Drive n’est encore relié à ce pôle.${isPresidente() ? ' Choisissez-le juste au-dessus.' : ' La présidente peut le choisir.'}</div>`}
@@ -1668,6 +1670,7 @@ async function screenTresorerie() {
   layout('Trésorerie', `${tete}
     ${canTreso() ? `<div class="trboutons"><button class="btn trdep" data-action="treso-form" data-sens="debit">➖ Ajouter une dépense</button><button class="btn trrec" data-action="treso-form" data-sens="credit">➕ Ajouter une recette</button></div>` : ''}
     ${attente.length ? `<section class="bloc trattente">${attente.map((x) => `<div class="${x.status === 'erreur' ? 'mauvais' : ''}">${x.status === 'erreur' ? `⚠️ ${x.kind === 'delete' ? 'Non supprimé' : 'Non écrit'} dans le fichier : « ${esc(x.nature)} » (${esc(x.error || 'erreur')})` : `⏳ ${x.kind === 'delete' ? 'Suppression' : 'Écriture'} dans le fichier : « ${esc(x.nature)} »… (dans les 5 min)`}</div>`).join('')}</section>` : ''}
+    ${caisse.carte()}
     <div class="trtuiles">${onglets.map((x) => `<button class="tile ${treso.tab === x.k ? 'on' : ''}" data-action="treso-tab" data-k="${x.k}" aria-pressed="${treso.tab === x.k}"><span class="ico c-${x.c}" aria-hidden="true">${x.ico}</span><span class="tile-txt"><strong>${esc(String(x.n))}</strong><span>${esc(x.l)}</span><small class="muted">${esc(x.s)}</small></span></button>`).join('')}</div>
     <div class="trsum"><span>Recettes <b class="pos">${trEur(recT)}</b></span><span>Dépenses <b class="neg">${trEur(depT)}</b></span><span>Résultat <b class="${recT - depT < 0 ? 'neg' : 'pos'}">${trEur(recT - depT)}</b></span></div>
     ${corps}
@@ -2062,9 +2065,13 @@ async function exporterPdf(el, titre, direct) {
       } finally { copie.remove(); }
     }
   } finally { el.classList.remove('fp-capture'); }
-  // Nom simple (sans accents ni espaces) : WhatsApp refuse parfois les autres (Rémi, 7 déc.).
-  const nom = (String(titre).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'memo') + '.pdf';
-  const fichier = new File([pdf.output('blob')], nom, { type: 'application/pdf' });
+  proposerPdf(pdf.output('blob'), titre, direct);
+}
+// Nom simple (sans accents ni espaces) : WhatsApp refuse parfois les autres (Rémi, 7 déc.).
+const nomPdf = (titre) => (String(titre).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'memo') + '.pdf';
+function proposerPdf(blob, titre, direct) {
+  const nom = nomPdf(titre);
+  const fichier = new File([blob], nom, { type: 'application/pdf' });
   const url = URL.createObjectURL(fichier);
   // Bouton « ⬇️ » du mémo : téléchargement direct, sans fenêtre (demande de Rémi, 7 déc.).
   if (direct) { const a = document.createElement('a'); a.href = url; a.download = nom; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 4000); toast('⬇️ PDF téléchargé'); return; }
@@ -3467,7 +3474,7 @@ async function journaliser(quoi, id, rep, enfant) {
 // ---------- Présidence : qui utilise l'appli et ce qu'on y fait le plus (demande de Rémi) ----------
 // Gratuit : chaque personne a un document par jour (usage/<jour>__<uid>) avec ses compteurs de pages et d'actions.
 // Les compteurs sont regroupés et envoyés au plus toutes les 30 secondes (ou quand on quitte l'appli) : très peu d'écritures.
-const PAGES_NOM = { accueil: '🏠 Accueil', agenda: '🗓️ Agenda', evenement: '📄 Fiche d’un rendez-vous', evenements: '🎉 Événements', projet: '✅ Tâches d’un événement', editer: '✏️ Créer / modifier un rendez-vous', membres: '👥 Membres', roles: '✨ Rôles', bureau: '🗂️ Espace Bureau', cotisations: '💶 Cotisations', adherents: '📋 Liste des membres', tresorerie: '💰 Trésorerie', profil: '🙂 Mon profil', entraineur: '🎯 Moniteur', memo: '🎵 Mémo des danses', convocations: '📨 Convocations', contrats: '📝 Contrats', commissions: '🧩 Commissions', analyse: '📈 Utilisation de l’appli' };
+const PAGES_NOM = { accueil: '🏠 Accueil', agenda: '🗓️ Agenda', evenement: '📄 Fiche d’un rendez-vous', evenements: '🎉 Événements', projet: '✅ Tâches d’un événement', editer: '✏️ Créer / modifier un rendez-vous', membres: '👥 Membres', roles: '✨ Rôles', bureau: '🗂️ Espace Bureau', cotisations: '💶 Cotisations', adherents: '📋 Liste des membres', tresorerie: '💰 Trésorerie', caisses: '🧾 Caisses d’un événement', caisse: '🧾 Encaisser', profil: '🙂 Mon profil', entraineur: '🎯 Moniteur', memo: '🎵 Mémo des danses', convocations: '📨 Convocations', contrats: '📝 Contrats', commissions: '🧩 Commissions', analyse: '📈 Utilisation de l’appli' };
 const ACTIONS_NOM = {
   repondre: '✅ Répondre à un rendez-vous', reunion: '📣 Répondre à une réunion', 'resume-evt': '👀 Ouvrir le résumé d’un rendez-vous', 'open-event': '👀 Ouvrir un rendez-vous',
   'tache-moi': '⭐ Prendre une tâche', 'tache-fait': '✔️ Finir une tâche', 'tache-retirer': '↩️ Se retirer d’une tâche', 'ajout-rapide': '➕ Ajout rapide dans l’agenda',
@@ -3503,6 +3510,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // Toucher une notification (demande de Rémi) : l'appli s'ouvre directement là où il faut agir (fiche du rendez-vous…),
 // même si elle était en veille : le rechargement se fait alors sur cette page au lieu de l'accueil.
 let cacheeDepuis = 0, lienNotif = '', lienNotifLe = 0;
+const surCaisse = () => /^#caisses?(\/|$)/.test(location.hash);
 const lienFrais = () => (lienNotif && Date.now() - lienNotifLe < 15e3 ? lienNotif : '');
 const recharger = () => { history.replaceState(null, '', location.pathname + location.search + (lienFrais() || '#accueil')); lienNotif = ''; location.reload(); };
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (ev) => {
@@ -3521,10 +3529,16 @@ document.addEventListener('visibilitychange', () => {
     const ln = lienFrais();
     if (!longtemps) { if (ln) { lienNotif = ''; fermerFenetre(); if (location.hash === ln) render(); else location.hash = ln; } return; }
     const saisie = [...document.querySelectorAll('input:not([type=hidden]):not([type=search]), textarea')].some((x) => x.value !== x.defaultValue);
-    if (ln || (!document.querySelector('.fenetre-fond') && !saisie)) recharger();
+    // Une caisse en cours garde son panier et reste ouverte.
+    if (ln || (!document.querySelector('.fenetre-fond') && !saisie && !surCaisse())) recharger();
   }, 350);
 });
-window.addEventListener('pageshow', (ev) => { if (ev.persisted) setTimeout(recharger, 350); });
+window.addEventListener('pageshow', (ev) => {
+  if (!ev.persisted) return;
+  // Caisse ou comptage en cours : on reste sur la page (comme Folk'ondres, correctif du 22 déc.).
+  if (surCaisse()) { if (!document.querySelector('.fenetre-fond')) setTimeout(() => location.reload(), 350); return; }
+  setTimeout(recharger, 350);
+});
 window.addEventListener('hashchange', () => { const r = (location.hash || '#accueil').slice(1).split('/')[0] || 'accueil'; if (PAGES_NOM[r]) compter('pages', r); });
 document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-action],[data-adh-cotis],[data-cotis]');
@@ -4117,6 +4131,8 @@ function appliquerTheme() {
 const messageSaison = () => { const t = themeDuJour(); return t && t !== 'noel' ? `<span class="msg-saison">${THEMES[t].message}</span>` : ''; };
 // Noël (demande de Rémi) : guirlande de houx et boules autour de l'encart, « Joyeuses fêtes » en haut qui coupe la guirlande.
 const decorSaison = () => (themeDuJour() === 'noel' ? `<div class="guirlande" aria-hidden="true"></div><span class="guirlande-titre">🎄 ${esc(THEMES.noel.message.replace(/^\S+\s*/, ''))} 🎁</span>` : '');
+// ---------- Caisses des événements (src/caisse.js) ----------
+const caisse = creerCaisse({ db, state, esc, toast, safe, fenetre, fermerFenetre, layout, pageHead, canTreso, loadMembres, trouverProjet, toDate, proposerPdf });
 async function render() {
   appliquerTheme();
   const seq = ++renderSeq;
@@ -4127,7 +4143,7 @@ async function render() {
   try {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), evenements: screenEvenements, projet: () => screenProjet(param), editer: () => screenEditer(param),
-      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, echasses: () => screenEchasses(param), costumes: () => screenInventaire('costumes', param), 'costumes-garcon': () => screenInventaire('costumesGarcon', param), vetements: () => screenVetements(param), analyse: screenAnalyse, tresorerie: screenTresorerie, profil: screenProfil,
+      membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, echasses: () => screenEchasses(param), costumes: () => screenInventaire('costumes', param), 'costumes-garcon': () => screenInventaire('costumesGarcon', param), vetements: () => screenVetements(param), analyse: screenAnalyse, tresorerie: screenTresorerie, caisses: () => caisse.screenCaisses(param), caisse: () => caisse.screenCaisse(param), profil: screenProfil,
       entraineur: () => screenEntraineur(param), convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
     };
     if (seq !== renderSeq) return;
@@ -4162,5 +4178,6 @@ onAuthStateChanged(auth, async (user) => {
   }
   state.loading = false;
   render();
+  if (user && isActive()) caisse.viderFile();
   if (user) setTimeout(() => { const r = (location.hash || '#accueil').slice(1).split('/')[0] || 'accueil'; compter('pages', PAGES_NOM[r] ? r : 'accueil'); }, 1500);
 });

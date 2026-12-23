@@ -132,6 +132,41 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Caisses des événements (demande de Rémi, 22 déc.) : la présidence et la trésorerie les gèrent ;
+    // les personnes choisies (ou tous les membres si personne n'est choisi) encaissent quand la caisse est ouverte.
+    match /caisseProduits/{id} {
+      allow read: if isActive();
+      allow create, update: if canTreso() && request.resource.data.keys().hasOnly(['evId', 'name', 'price', 'emoji', 'order'])
+        && request.resource.data.evId is string && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.price is number && request.resource.data.price > 0 && request.resource.data.price <= 10000;
+      allow delete: if canTreso();
+    }
+    match /caisses/{cid} {
+      function laCaisse() { return get(/databases/$(database)/documents/caisses/$(cid)).data; }
+      function peutEncaisser() { return isActive() && (canTreso() || laCaisse().sellers.size() == 0 || request.auth.uid in laCaisse().sellers); }
+      allow read: if isActive();
+      allow create, update: if canTreso()
+        && request.resource.data.status in ['open', 'closed', 'counted']
+        && request.resource.data.evId is string && request.resource.data.sellers is list
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.fond is number && request.resource.data.fond >= 0 && request.resource.data.fond <= 100000;
+      allow delete: if canTreso();
+      match /ventes/{v} {
+        allow read: if peutEncaisser();
+        allow create: if peutEncaisser() && laCaisse().status == 'open'
+          && request.resource.data.keys().hasOnly(['amount', 'mode', 'kind', 'items', 'given', 'change', 'by', 'byName', 'at'])
+          && request.resource.data.by == request.auth.uid && request.resource.data.at is string
+          && request.resource.data.items is list && request.resource.data.items.size() <= 100
+          && request.resource.data.amount is number && request.resource.data.amount <= 1000000 && request.resource.data.amount >= -100000
+          && request.resource.data.mode in ['esp', 'cb', 'chq']
+          && (request.resource.data.get('kind', '') == 'consigne'
+            ? request.resource.data.amount < 0 && request.resource.data.mode == 'esp'
+            : !('kind' in request.resource.data) && request.resource.data.amount > 0);
+        allow update: if false;
+        allow delete: if canTreso() || (peutEncaisser() && laCaisse().status == 'open' && resource.data.by == request.auth.uid);
+      }
+    }
+
     // Utilisation de l'appli (demande de Rémi) : chacun écrit seulement ses propres compteurs du jour ; la présidence les lit.
     match /usage/{id} {
       allow read: if isPresidence();
