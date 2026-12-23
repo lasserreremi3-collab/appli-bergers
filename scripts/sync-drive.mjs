@@ -26,25 +26,21 @@ async function token() {
   return jeton;
 }
 
-// Contenu de plusieurs dossiers en une seule demande : { dossier: [fichiers] }, chacun dans l'ordre du Drive.
-async function lister(parents) {
-  const out = Object.fromEntries(parents.map((p) => [p, []]));
+// Un dossier par demande : regrouper plusieurs dossiers (« … in parents or … ») fait oublier des fichiers à Google.
+async function lister(parent) {
+  const out = [];
   let pageToken = '';
   do {
     const p = new URLSearchParams({
-      q: `(${parents.map((x) => `'${x}' in parents`).join(' or ')}) and trashed = false`,
-      fields: 'nextPageToken, files(id, name, mimeType, parents, modifiedTime, lastModifyingUser(displayName), shortcutDetails(targetId, targetMimeType))',
+      q: `'${parent}' in parents and trashed = false`,
+      fields: 'nextPageToken, files(id, name, mimeType, modifiedTime, lastModifyingUser(displayName), shortcutDetails(targetId, targetMimeType))',
       pageSize: '1000', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', orderBy: 'folder, name'
     });
     if (pageToken) p.set('pageToken', pageToken);
     const r = await fetch(`${BASE}/files?${p}`, { headers: { Authorization: 'Bearer ' + (await token()) } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`Google Drive ${r.status} : ${(j.error && j.error.message) || ''}`);
-    for (const f of j.files || []) {
-      const parent = parents.length === 1 ? parents[0] : (f.parents || []).find((x) => out[x]);
-      if (!parent) return Object.assign({}, ...(await Promise.all(parents.map((x) => lister([x]))))); // dossier non précisé : un par un
-      out[parent].push(f);
-    }
+    out.push(...(j.files || []));
     pageToken = j.nextPageToken || '';
   } while (pageToken);
   return out;
@@ -55,12 +51,11 @@ export async function synchroniserDrive() {
   const vus = new Set([RACINE]);
   const file = [{ id: RACINE, profondeur: 0 }];
   while (file.length && items.length < MAX) {
-    // 15 dossiers par demande (l'adresse doit rester courte pour Apps Script), et 8 demandes en même temps.
-    const lot = file.splice(0, 120), groupes = [];
-    for (let k = 0; k < lot.length; k += 15) groupes.push(lot.slice(k, k + 15).map((x) => x.id));
-    const contenu = Object.assign({}, ...(await Promise.all(groupes.map((g) => lister(g)))));
-    lot.forEach(({ id: parent, profondeur }) => {
-      for (const f of contenu[parent]) {
+    // On lit jusqu'à 8 dossiers en même temps pour aller plus vite.
+    const lot = file.splice(0, 8);
+    const resultats = await Promise.all(lot.map((x) => lister(x.id)));
+    lot.forEach(({ id: parent, profondeur }, k) => {
+      for (const f of resultats[k]) {
         if (items.length >= MAX) break;
         const cible = f.mimeType === RACCOURCI && f.shortcutDetails ? f.shortcutDetails : null;
         const mime = cible ? cible.targetMimeType : f.mimeType;
@@ -94,7 +89,7 @@ export async function synchroniserDrive() {
   }
   if (change) await ref.set(data);
   else await ref.update(data);
-  return { nb: items.length, change };
+  return { nb: items.length, dossiers: vus.size, change };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

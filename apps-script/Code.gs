@@ -1214,13 +1214,13 @@ var jeton4 = process.env.DRIVE_FAKE_TOKEN || null;
   jeton4 = ( ( auth.getClient()).getAccessToken()).token;
   return jeton4;
 }
- function lister2(parents) {
-  const out = Object.fromEntries(parents.map((p) => [p, []]));
+ function lister2(parent) {
+  const out = [];
   let pageToken = "";
   do {
     const p = new URLSearchParams({
-      q: `(${parents.map((x) => `'${x}' in parents`).join(" or ")}) and trashed = false`,
-      fields: "nextPageToken, files(id, name, mimeType, parents, modifiedTime, lastModifyingUser(displayName), shortcutDetails(targetId, targetMimeType))",
+      q: `'${parent}' in parents and trashed = false`,
+      fields: "nextPageToken, files(id, name, mimeType, modifiedTime, lastModifyingUser(displayName), shortcutDetails(targetId, targetMimeType))",
       pageSize: "1000",
       supportsAllDrives: "true",
       includeItemsFromAllDrives: "true",
@@ -1230,11 +1230,7 @@ var jeton4 = process.env.DRIVE_FAKE_TOKEN || null;
     const r =  fetch(`${BASE3}/files?${p}`, { headers: { Authorization: "Bearer " +  token4() } });
     const j =  attraper(() => r.json(), () => ({}));
     if (!r.ok) throw new Error(`Google Drive ${r.status} : ${j.error && j.error.message || ""}`);
-    for (const f of j.files || []) {
-      const parent = parents.length === 1 ? parents[0] : (f.parents || []).find((x) => out[x]);
-      if (!parent) return Object.assign({}, ... Promesse.all(parents.map((x) => lister2([x]))));
-      out[parent].push(f);
-    }
+    out.push(...j.files || []);
     pageToken = j.nextPageToken || "";
   } while (pageToken);
   return out;
@@ -1244,11 +1240,10 @@ var jeton4 = process.env.DRIVE_FAKE_TOKEN || null;
   const vus = /* @__PURE__ */ new Set([RACINE]);
   const file = [{ id: RACINE, profondeur: 0 }];
   while (file.length && items.length < MAX) {
-    const lot = file.splice(0, 120), groupes = [];
-    for (let k = 0; k < lot.length; k += 15) groupes.push(lot.slice(k, k + 15).map((x) => x.id));
-    const contenu = Object.assign({}, ... Promesse.all(groupes.map((g) => lister2(g))));
-    lot.forEach(({ id: parent, profondeur }) => {
-      for (const f of contenu[parent]) {
+    const lot = file.splice(0, 8);
+    const resultats =  Promesse.all(lot.map((x) => lister2(x.id)));
+    lot.forEach(({ id: parent, profondeur }, k) => {
+      for (const f of resultats[k]) {
         if (items.length >= MAX) break;
         const cible = f.mimeType === RACCOURCI && f.shortcutDetails ? f.shortcutDetails : null;
         const mime = cible ? cible.targetMimeType : f.mimeType;
@@ -1286,7 +1281,7 @@ var jeton4 = process.env.DRIVE_FAKE_TOKEN || null;
   }
   if (change)  ref.set(data);
   else  ref.update(data);
-  return { nb: items.length, change };
+  return { nb: items.length, dossiers: vus.size, change };
 }
 
 // scripts/sync-tresorerie.mjs
