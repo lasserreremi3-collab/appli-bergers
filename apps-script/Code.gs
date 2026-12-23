@@ -1284,6 +1284,8 @@ var LOT = typeof fetchEnsemble === "function" ? 40 : 8;
   const empreinte = createHash("sha1").update(JSON.stringify(items)).digest("hex");
   const ref = db4.collection("config").doc("drive");
   const avant =  ref.get();
+  const nbAvant = avant.exists && avant.data().nb || 0;
+  if (nbAvant > 200 && items.length < nbAvant / 2) throw new Error(`liste incomplète (${items.length} éléments au lieu de ${nbAvant}), rien n’est changé`);
   const data = { verifieLe: Timestamp.now(), racine: RACINE, nb: items.length };
   const change = !avant.exists || avant.data().empreinte !== empreinte;
   if (change) {

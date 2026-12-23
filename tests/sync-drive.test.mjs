@@ -35,5 +35,7 @@ test('copie l’arborescence du Drive', async () => {
   assert.equal(items.find((x) => x.i === 'f1').p, 'd1');
   r = await synchroniserDrive();
   assert.equal(r.change, false, 'pas de réécriture si rien ne change');
+  await db.collection('config').doc('drive').update({ nb: 9000 });
+  await assert.rejects(synchroniserDrive(), /liste incomplète/);
   server.close();
 });
