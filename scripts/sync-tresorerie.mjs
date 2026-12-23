@@ -103,13 +103,19 @@ async function listes() {
 
 export async function synchroniserTresorerie() {
   const ref = db.collection('tresorerie').doc('sheet');
-  const enAttente = (await db.collection('tresoOps').where('status', '==', 'pending').get()).docs
+  const ouvertes = (await db.collection('tresoOps').where('status', 'in', ['pending', 'encours']).get()).docs;
+  // Un passage a été coupé au milieu : on ne sait pas si la ligne est écrite, donc on ne la réécrit pas.
+  for (const d of ouvertes) if (d.data().status === 'encours' && Date.now() - d.updateTime.toMillis() > 10 * 60e3) await d.ref.update({ status: 'erreur', error: 'synchro interrompue : vérifiez dans le fichier', faitLe: Timestamp.now() });
+  const enAttente = ouvertes.filter((d) => d.data().status === 'pending')
     .sort((a, b) => String(a.data().at).localeCompare(String(b.data().at)));
   let ecrites = 0;
   if (enAttente.length) {
     const meta = await api('?fields=sheets.properties(title,sheetId)');
     const onglet = (meta.sheets || []).find((s) => s.properties.title === DETAIL);
     for (const d of enAttente) {
+      // Réserve la demande : pas de ligne en double si la synchro rapide démarre au même moment.
+      const prise = await db.runTransaction(async (tx) => { const x = await tx.get(d.ref); if (x.data().status !== 'pending') return false; tx.update(d.ref, { status: 'encours' }); return true; });
+      if (!prise) continue;
       try {
         const ligne = await ecrireOperation(d.data(), onglet ? onglet.properties.sheetId : 0);
         await d.ref.update({ status: 'ok', ligne, faitLe: Timestamp.now() });

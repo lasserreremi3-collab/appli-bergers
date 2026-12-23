@@ -10,9 +10,9 @@ const arbre = {
 };
 const server = http.createServer((req, res) => {
   const q = new URL(req.url, 'http://x').searchParams.get('q');
-  const parent = q.match(/'([^']+)' in parents/)[1];
+  const parents = [...q.matchAll(/'([^']+)' in parents/g)].map((m) => m[1]);
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ files: arbre[parent] || [] }));
+  res.end(JSON.stringify({ files: parents.flatMap((p) => (arbre[p] || []).map((f) => ({ ...f, parents: [p] }))) }));
 });
 await new Promise((r) => server.listen(0, r));
 process.env.DRIVE_API_BASE = `http://127.0.0.1:${server.address().port}`;

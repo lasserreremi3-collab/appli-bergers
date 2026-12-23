@@ -34,7 +34,7 @@ export const saisonDe = (...textes) => {
   return '';
 };
 
-async function main() {
+export async function main() {
   const conf = (await db.doc('presidence/archives').get()).data() || {};
   const sources = (conf.sources || []).map(idFeuille).filter(Boolean).slice(0, 10);
   const etat = {}, stats = { sources: sources.length, ok: 0, erreurs: 0, ecrits: 0 };

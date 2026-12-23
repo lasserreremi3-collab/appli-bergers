@@ -97,8 +97,21 @@ export async function synchroniserAgendas() {
     if (!id || connus.has(id) || id === PRINCIPAL) continue;
     try { await api('POST', '/users/me/calendarList', { id }); stats.ajoutes++; } catch (e) { stats.erreurs++; echecs.push({ id, code: e.status || 0 }); }
   }
+  // Lancé avec la Gmail des Bergers (Apps Script), on ne prend que les agendas déjà reliés à l'appli, jamais ses autres agendas.
+  // S'il en manque un, on s'arrête avant d'écrire : la synchro GitHub, qui y a accès, garde la main.
+  let permis = null;
+  if (process.env.AGENDAS_CONNUS) {
+    const trouves = (await db.collection('agendasConf').doc('trouves').get()).data();
+    if (!trouves) throw new Error('liste des agendas reliés introuvable');
+    permis = new Set([...(trouves.liste || []).map((x) => x.id), ...(conf.ajouts || []).map(idAgenda)].filter((id) => id && !(conf.masques || []).includes(id)));
+    for (const x of trouves.liste || []) {
+      if (!permis.has(x.id) || connus.has(x.id)) continue;
+      try { await api('POST', '/users/me/calendarList', { id: x.id }); stats.ajoutes++; } catch (e) { throw new Error('un agenda relié n’est pas partagé avec ce compte (code ' + (e.status || 0) + ')'); }
+    }
+  }
   const items = stats.ajoutes ? (await api('GET', '/users/me/calendarList?maxResults=250&showHidden=true')).items || [] : liste.items || [];
-  const agendas = items.filter((c) => c.id !== PRINCIPAL && !c.primary && !/gserviceaccount\.com$/.test(c.id) && !(conf.masques || []).includes(c.id));
+  if (permis && (await db.collection('agendasConf').doc('trouves').get()).data().liste.some((x) => ['owner', 'writer'].includes(x.acces) && !items.some((c) => c.id === x.id && ['owner', 'writer'].includes(c.accessRole)))) throw new Error('un agenda relié n’est pas modifiable avec ce compte');
+  const agendas = items.filter((c) => !permis || permis.has(c.id)).filter((c) => c.id !== PRINCIPAL && !c.primary && !/gserviceaccount\.com$/.test(c.id) && !(conf.masques || []).includes(c.id));
 
   // Sens appli → Google : ajouts, modifications et suppressions demandés depuis l'appli (file agendasOps).
   const parCle = new Map(agendas.map((c) => [cle(c.id), c]));
