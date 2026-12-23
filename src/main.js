@@ -40,15 +40,6 @@ async function reveillerSynchro(quoi) {
   if (!synchro || !/^https:\/\/script\.google\.com\//.test(synchro.url || '') || !state.user) return;
   try { await fetch(synchro.url, { method: 'POST', mode: 'no-cors', keepalive: true, body: JSON.stringify({ quoi, jeton: await state.user.getIdToken() }) }); } catch { /* le passage régulier s'en charge */ }
 }
-// Le bouton de test lit la réponse du script : il dit si Google a vraiment accepté la notification.
-async function essaiNotif() {
-  let rep = '';
-  try { rep = await (await fetch(synchro.url, { method: 'POST', body: JSON.stringify({ quoi: 'notif-test', jeton: await state.user.getIdToken() }) })).text(); } catch { return '⚠️ Le script ne répond pas (essai : réseau)'; }
-  const n = /^envoyes:(\d+)$/.exec(rep);
-  if (n && +n[1]) return `✅ Envoyée à ${n[1]} appareil${+n[1] > 1 ? 's' : ''}. Si rien ne s’affiche, vérifiez les notifications de l’appareil`;
-  if (n) return '⚠️ Aucun envoi réussi : réinscrivez ce téléphone, puis réessayez';
-  return `⚠️ Le script a refusé (essai : ${rep === 'refus' || rep === 'erreur' ? rep : 'réponse inconnue'})`;
-}
 function apresEcriture(ref) {
   const [coll, , ...suite] = ref.path.split('/');
   if (suite.length || !SYNCHROS[coll]) return; // les réponses de présence ne concernent pas Google
@@ -3920,8 +3911,7 @@ function carteSynchro() {
   const noms = { 'sync-agenda': 'agenda principal', 'sync-agendas': 'autres agendas', notifier: 'notifications', 'sync-tresorerie': 'trésorerie', 'sync-adherents': 'membres', 'sync-echasses': 'échasses et costumes', 'sync-vetements': 'vêtements', 'import-archives': 'anciennes saisons', 'sync-drive': 'liste du Drive' };
   const relie = !!(synchro && synchro.url), lentes = Object.keys(noms).filter((t) => !synchroFraiche(t));
   return `<section class="card"><strong class="card-titre">⚡ Synchro rapide</strong>
-    <p class="muted" style="margin:0">${!relie ? 'Pas encore installée : la synchro toutes les 5 minutes continue.' : !lentes.length ? '✅ Tout passe par la synchro rapide.' : '⚠️ Encore par la synchro de secours : ' + esc(lentes.map((t) => noms[t]).join(', ')) + '.'}</p>
-    ${relie ? '<button class="btn secondaire petit" data-action="synchro-test">🔔 Tester une notification sur mon téléphone</button>' : ''}</section>`;
+    <p class="muted" style="margin:0">${!relie ? 'Pas encore installée : la synchro toutes les 5 minutes continue.' : !lentes.length ? '✅ Tout passe par la synchro rapide.' : '⚠️ Encore par la synchro de secours : ' + esc(lentes.map((t) => noms[t]).join(', ')) + '.'}</p></section>`;
 }
 function screenProfil() {
   const p = state.profil || {};
@@ -4052,7 +4042,6 @@ const actions = {
   'tache-moi': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; if (complet(t)) { toast('Désolé, c’est complet.'); return; } confettis(el); await majGens(t, state.user.uid, (state.profil && state.profil.nom) || '', true); toast('⭐ Merci, la tâche est pour vous !'); render(); }),
   'tache-retirer': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; await majGens(t, el.dataset.u, '', false); render(); }),
   'tache-fait': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; const fait = t.statut !== 'fait'; if (fait) confettis(el); await updateDoc(doc(db, 'taches', t.id), { statut: fait ? 'fait' : 'a_faire', majLe: serverTimestamp() }); render(); }),
-  'synchro-test': () => safe(async () => { if (notifEtat() !== 'ok') { toast('Activez d’abord les notifications sur ce téléphone'); return; } toast('🔔 Envoi en cours…'); const m = await essaiNotif(); fenetre('🔔 Test de notification', `<p style="margin:0">${esc(m)}.</p>`); }),
   'tache-cours': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; await updateDoc(doc(db, 'taches', t.id), { statut: t.statut === 'en_cours' ? 'a_faire' : 'en_cours', majLe: serverTimestamp() }); render(); }),
   'tache-suppr': (el) => { if (confirm('Supprimer cette tâche ?')) safe(async () => { await deleteDoc(doc(db, 'taches', el.dataset.id)); fermerFenetre(); render(); }); },
   'tache-ajout-pers': (el) => {
