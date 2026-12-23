@@ -27,22 +27,33 @@ async function token() {
 }
 
 // Un dossier par demande : regrouper plusieurs dossiers (« … in parents or … ») fait oublier des fichiers à Google.
-async function lister(parent) {
-  const out = [];
-  let pageToken = '';
-  do {
-    const p = new URLSearchParams({
-      q: `'${parent}' in parents and trashed = false`,
-      fields: 'nextPageToken, files(id, name, mimeType, modifiedTime, lastModifyingUser(displayName), shortcutDetails(targetId, targetMimeType))',
-      pageSize: '1000', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', orderBy: 'folder, name'
+// Plusieurs demandes partent en même temps ; dans Apps Script, fetchEnsemble (apps-script/src/plateforme.js) s'en charge.
+/* global fetchEnsemble */
+const ensemble = (urls, options) => (typeof fetchEnsemble === 'function' ? fetchEnsemble(urls, options) : Promise.all(urls.map((u) => fetch(u, options))));
+const LOT = typeof fetchEnsemble === 'function' ? 40 : 8;
+// Contenu de plusieurs dossiers, dans le même ordre que la demande.
+async function lister(parents) {
+  const out = parents.map(() => []);
+  let reste = parents.map((parent, k) => ({ parent, k, page: '' }));
+  while (reste.length) {
+    const urls = reste.map(({ parent, page }) => {
+      const p = new URLSearchParams({
+        q: `'${parent}' in parents and trashed = false`,
+        fields: 'nextPageToken, files(id, name, mimeType, modifiedTime, lastModifyingUser(displayName), shortcutDetails(targetId, targetMimeType))',
+        pageSize: '1000', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', orderBy: 'folder, name'
+      });
+      if (page) p.set('pageToken', page);
+      return `${BASE}/files?${p}`;
     });
-    if (pageToken) p.set('pageToken', pageToken);
-    const r = await fetch(`${BASE}/files?${p}`, { headers: { Authorization: 'Bearer ' + (await token()) } });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(`Google Drive ${r.status} : ${(j.error && j.error.message) || ''}`);
-    out.push(...(j.files || []));
-    pageToken = j.nextPageToken || '';
-  } while (pageToken);
+    const reponses = await ensemble(urls, { headers: { Authorization: 'Bearer ' + (await token()) } }), suite = [];
+    for (let i = 0; i < reponses.length; i++) {
+      const r = reponses[i], j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`Google Drive ${r.status} : ${(j.error && j.error.message) || ''}`);
+      out[reste[i].k].push(...(j.files || []));
+      if (j.nextPageToken) suite.push({ ...reste[i], page: j.nextPageToken });
+    }
+    reste = suite;
+  }
   return out;
 }
 
@@ -51,9 +62,8 @@ export async function synchroniserDrive() {
   const vus = new Set([RACINE]);
   const file = [{ id: RACINE, profondeur: 0 }];
   while (file.length && items.length < MAX) {
-    // On lit jusqu'à 8 dossiers en même temps pour aller plus vite.
-    const lot = file.splice(0, 8);
-    const resultats = await Promise.all(lot.map((x) => lister(x.id)));
+    const lot = file.splice(0, LOT);
+    const resultats = await lister(lot.map((x) => x.id));
     lot.forEach(({ id: parent, profondeur }, k) => {
       for (const f of resultats[k]) {
         if (items.length >= MAX) break;

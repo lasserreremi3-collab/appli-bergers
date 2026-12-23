@@ -10,9 +10,10 @@ const arbre = {
 };
 const server = http.createServer((req, res) => {
   const q = new URL(req.url, 'http://x').searchParams.get('q');
-  const parents = [...q.matchAll(/'([^']+)' in parents/g)].map((m) => m[1]);
-  res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ files: parents.flatMap((p) => (arbre[p] || []).map((f) => ({ ...f, parents: [p] }))) }));
+  const m = q.match(/^'([^']+)' in parents and trashed = false$/); // un seul dossier par demande
+  const tous = (m && arbre[m[1]]) || [], debut = Number(new URL(req.url, 'http://x').searchParams.get('pageToken') || 0);
+  res.writeHead(m ? 200 : 400, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ files: tous.slice(debut, debut + 2), ...(debut + 2 < tous.length ? { nextPageToken: String(debut + 2) } : {}) }));
 });
 await new Promise((r) => server.listen(0, r));
 process.env.DRIVE_API_BASE = `http://127.0.0.1:${server.address().port}`;

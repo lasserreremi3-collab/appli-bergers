@@ -21,6 +21,7 @@ export function chargerCode({ env = {}, reseau } = {}) {
     const s = execFileSync('curl', [...args, u], { input: o.payload || '', encoding: 'utf8', maxBuffer: 1e8 }), i = s.lastIndexOf('\n');
     return reponse(Number(s.slice(i + 1)), s.slice(0, i));
   } };
+  UrlFetchApp.fetchAll = (l) => l.map((o) => UrlFetchApp.fetch(o.url, o));
   const creer = (f, source) => ({ create() { if (monde.refuses.has(source)) throw new Error('accès refusé'); const t = { uid: 'u' + randomUUID(), f, source, getUniqueId() { return this.uid; }, getHandlerFunction: () => f }; monde.declencheurs.push(t); return t; } });
   const P = {
     getProperty: (k) => monde.props[k] ?? null, getProperties: () => ({ ...monde.props }),
