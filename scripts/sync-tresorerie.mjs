@@ -1,6 +1,5 @@
 // Mini-appli Trésorerie : lien entre l'appli et le fichier Google Sheets « Trésorerie 2026/2027 Bergers ».
 // Lancée toutes les 5 minutes avec la synchro agenda (GitHub Actions, compte de service Firebase éditeur du fichier).
-// Si la synchro rapide (apps-script/synchro, même traitement) est installée et vivante, elle s'en charge et ce script passe son tour.
 //  1. écrit dans l'onglet Détail les opérations saisies dans l'appli (collection tresoOps, statut pending) ;
 //  2. recopie le fichier (Détail A:K, Budget A:F, Synthèse I:N, listes déroulantes) dans tresorerie/sheet,
 //     seulement quand quelque chose a changé (offre gratuite Firestore).
@@ -102,11 +101,7 @@ async function listes() {
   return out;
 }
 
-// La synchro rapide note l'heure de chaque passage (au moins toutes les 30 min). Sans nouvelle depuis 75 min, on reprend la main.
-export const relaisVivant = (r, maintenant = Date.now()) => !!(r && r.battement && r.battement.toMillis && maintenant - r.battement.toMillis() < 75 * 60e3);
-
 export async function synchroniserTresorerie() {
-  if (relaisVivant((await db.collection('tresorerie').doc('relais').get()).data())) return { relais: true };
   const ref = db.collection('tresorerie').doc('sheet');
   const ouvertes = (await db.collection('tresoOps').where('status', 'in', ['pending', 'encours']).get()).docs;
   // Un passage a été coupé au milieu : on ne sait pas si la ligne est écrite, donc on ne la réécrit pas.

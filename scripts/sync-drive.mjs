@@ -26,20 +26,25 @@ async function token() {
   return jeton;
 }
 
-async function lister(parent) {
-  const out = [];
+// Contenu de plusieurs dossiers en une seule demande : { dossier: [fichiers] }, chacun dans l'ordre du Drive.
+async function lister(parents) {
+  const out = Object.fromEntries(parents.map((p) => [p, []]));
   let pageToken = '';
   do {
     const p = new URLSearchParams({
-      q: `'${parent}' in parents and trashed = false`,
-      fields: 'nextPageToken, files(id, name, mimeType, webViewLink, modifiedTime, lastModifyingUser(displayName), shortcutDetails(targetId, targetMimeType))',
+      q: `(${parents.map((x) => `'${x}' in parents`).join(' or ')}) and trashed = false`,
+      fields: 'nextPageToken, files(id, name, mimeType, parents, modifiedTime, lastModifyingUser(displayName), shortcutDetails(targetId, targetMimeType))',
       pageSize: '1000', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', orderBy: 'folder, name'
     });
     if (pageToken) p.set('pageToken', pageToken);
     const r = await fetch(`${BASE}/files?${p}`, { headers: { Authorization: 'Bearer ' + (await token()) } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`Google Drive ${r.status} : ${(j.error && j.error.message) || ''}`);
-    out.push(...(j.files || []));
+    for (const f of j.files || []) {
+      const parent = parents.length === 1 ? parents[0] : (f.parents || []).find((x) => out[x]);
+      if (!parent) return Object.assign({}, ...(await Promise.all(parents.map((x) => lister([x]))))); // dossier non précisé : un par un
+      out[parent].push(f);
+    }
     pageToken = j.nextPageToken || '';
   } while (pageToken);
   return out;
@@ -50,11 +55,12 @@ export async function synchroniserDrive() {
   const vus = new Set([RACINE]);
   const file = [{ id: RACINE, profondeur: 0 }];
   while (file.length && items.length < MAX) {
-    // On lit jusqu'à 8 dossiers en même temps pour aller plus vite.
-    const lot = file.splice(0, 8);
-    const resultats = await Promise.all(lot.map((x) => lister(x.id)));
-    lot.forEach(({ id: parent, profondeur }, k) => {
-      for (const f of resultats[k]) {
+    // 15 dossiers par demande (l'adresse doit rester courte pour Apps Script), et 8 demandes en même temps.
+    const lot = file.splice(0, 120), groupes = [];
+    for (let k = 0; k < lot.length; k += 15) groupes.push(lot.slice(k, k + 15).map((x) => x.id));
+    const contenu = Object.assign({}, ...(await Promise.all(groupes.map((g) => lister(g)))));
+    lot.forEach(({ id: parent, profondeur }) => {
+      for (const f of contenu[parent]) {
         if (items.length >= MAX) break;
         const cible = f.mimeType === RACCOURCI && f.shortcutDetails ? f.shortcutDetails : null;
         const mime = cible ? cible.targetMimeType : f.mimeType;

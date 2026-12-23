@@ -1,4 +1,7 @@
-name: Synchro agenda Google et Drive
+name: Synchro de secours
+
+# La synchro rapide (apps-script) fait le travail. Ce passage vérifie une fois par heure qu'elle marche toujours,
+# et fait à sa place, toutes les 5 minutes, ce qu'elle ne fait plus.
 
 on:
   schedule:
@@ -29,6 +32,7 @@ jobs:
       # GitHub ne lance les tâches planifiées qu'environ une fois par heure : chaque passage synchronise donc
       # toutes les 5 minutes pendant 55 minutes, puis relance le passage suivant (sans code d'accès personnel).
       - name: Synchroniser toutes les 5 minutes pendant 55 minutes
+        id: boucle
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -45,16 +49,17 @@ jobs:
             fi
             # La liste des synchros est lue à chaque tour (scripts/boucle.txt) : une nouvelle synchro tourne dans les 5 minutes.
             for s in $(cat scripts/boucle.txt); do
-              timeout 240 node "scripts/$s.mjs" || echo "$s : échec (on continue)"
+              timeout 900 node "scripts/$s.mjs" || echo "$s : échec (on continue)"
             done
             echo "::endgroup::"
             [ "$i" = "$tours" ] && break
+            if grep -q relais=oui "$GITHUB_OUTPUT"; then break; fi
             reste=$(( 300 - ($(date +%s) - t0) ))
             [ "$reste" -gt 0 ] && sleep "$reste"
           done
           echo "Durée : $(( ($(date +%s) - debut) / 60 )) min"
       - name: Relancer le passage suivant
-        if: always() && github.ref == 'refs/heads/main'
+        if: always() && github.ref == 'refs/heads/main' && steps.boucle.outputs.relais != 'oui'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/sync-agenda.yml/dispatches" -f ref=main

@@ -105,6 +105,8 @@ async function listerGoogle(timeMin, timeMax) {
   } while (pageToken);
   return items.filter((g) => g.status !== 'cancelled' && g.start);
 }
+// Anniversaires, réservations lues dans Gmail, absences… : visibles seulement par la propriétaire de l'agenda, donc jamais ajoutés à l'appli.
+const ordinaire = (g) => !g.eventType || g.eventType === 'default';
 
 export async function synchroniser(options = {}) {
   const maintenant = new Date();
@@ -141,6 +143,7 @@ export async function synchroniser(options = {}) {
 
   for (const g of google) {
     vusGoogle.add(g.id);
+    if (!ordinaire(g) && !index[g.id] && !parGoogleId.has(g.id)) continue;
     const bergersId = g.extendedProperties && g.extendedProperties.private && g.extendedProperties.private.bergersId;
     const entree = index[g.id];
     let e = parGoogleId.get(g.id) || (bergersId && charge.get(bergersId)) || null;

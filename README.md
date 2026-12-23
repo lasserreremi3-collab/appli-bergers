@@ -21,3 +21,8 @@ Hébergée sur Firebase (Hosting + Authentication Google + Firestore).
 - `npm run dev` : essai en local
 - `npm run test:rules` : tests des règles de sécurité (émulateur)
 - `npm run deploy` : construction et mise en ligne (`firebase login` au préalable)
+
+## Synchro
+- **Synchro rapide** : `apps-script/Code.gs`, installé sur la Gmail des Bergers (voir `apps-script/LISEZMOI.md`). Fabriqué à partir de `scripts/` par `npm run build:synchro`, à relancer après chaque changement d'une synchro, puis à recoller dans Apps Script.
+- **Secours** : `scripts/tour.mjs` sur GitHub Actions, qui fait seulement ce que la synchro rapide ne fait pas.
+- Tests : `npm run test:sync` (version GitHub) et `npm run test:synchro` (mêmes tests sur la version Google).
