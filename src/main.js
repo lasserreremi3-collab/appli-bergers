@@ -10,6 +10,7 @@ import {
 import { getMessaging, getToken, isSupported as messagingPossible } from 'firebase/messaging';
 import { firebaseConfig, OWNER_EMAIL } from './config.js';
 import { creerCaisse } from './caisse.js';
+import { creerDuplication } from './dupliquer.js';
 
 // ---------- Firebase ----------
 const useEmulators = import.meta.env.VITE_USE_EMULATORS === '1';
@@ -911,7 +912,7 @@ async function screenEvenement(id) {
       </div>
       ${e.description ? `<p style="margin:0;white-space:pre-line">${esc(e.description)}</p>` : ''}
       ${e.googleId ? '<span class="pill t-gcal">📅 Dans l’agenda Google des Bergers</span>' : ''}
-      ${canAgenda(e.type) ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a><button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button>${boutonMusiciens({ ...e, id })}</div>` : ''}
+      ${canAgenda(e.type) ? `<div class="row"><a class="btn secondaire petit" href="#editer/${esc(id)}">✏️ Modifier</a>${estProjet(e) ? `<button class="btn secondaire petit" data-action="dupliquer" data-id="${esc(id)}">📄 Dupliquer</button>` : ''}<button class="btn danger petit" data-action="del-event" data-id="${esc(id)}">Supprimer</button>${boutonMusiciens({ ...e, id })}</div>` : ''}
       ${e.besoinMusiciens && (isBureau() || isMusicien()) ? `<div class="row between"><span>🎵 Musiciens qui viennent</span><b>${musOui.length}</b></div>${musOui.length && isBureau() ? `<p class="muted" style="margin:0">${musOui.map((p) => esc(p.nom)).join(', ')}</p>` : ''}` : ''}
       ${isEntraineur() && e.type !== 'evenement' ? `<a class="btn petit" href="#memo/${esc(id)}">🎯 Mémo du moniteur</a>` : ''}
     </div>
@@ -965,9 +966,10 @@ function etatProjet(e) {
 }
 const datesProjet = (e) => { const d = toDate(e.debut), f = toDate(e.fin);
   return !d ? '' : f && !memeJourR(d, f) ? `du ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} au ${f.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}` : fmtDate(d) + (e.journee ? '' : ' à ' + fmtHeure(d)); };
-async function loadTaches(evId) {
+// strict : une erreur de lecture remonte (duplication) au lieu de donner une liste vide.
+async function loadTaches(evId, strict) {
   const q = evId ? query(collection(db, 'taches'), where('evId', '==', evId)) : collection(db, 'taches');
-  return (await getDocs(q).catch(() => ({ docs: [] }))).docs.map((d) => ({ id: d.id, ...d.data() }));
+  return (await getDocs(q).catch((er) => { if (strict) throw er; return { docs: [] }; })).docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 async function trouverProjet(id) {
   if (id.startsWith('x~')) return extParId(id) || (await loadAgendasExt(true)).evts.find((x) => x.id === id) || null;
@@ -992,7 +994,7 @@ async function screenEvenements() {
   }).join('');
   layout('Événements', `
     ${pageHead('Bergers du Seignanx', '🎉', 'Événements Bergers', 'Touchez un événement pour voir ses tâches, le matériel à trouver et la liste de courses. Chacun peut dire « C’est moi ! » ou « Je m’en occupe ».',
-      canAgenda('evenement') ? '<div class="row wrap"><a class="btn" href="#editer/nouveau-evenement">➕ Nouvel événement</a></div>' : '')}
+      canAgenda('evenement') ? '<div class="row wrap"><a class="btn" href="#editer/nouveau-evenement">➕ Nouvel événement</a><button class="btn secondaire" data-action="dupliquer">📄 Dupliquer un événement</button></div>' : '')}
     ${(() => { const ids = new Set(l.map((e) => e.id)), act = besoins.filter((b) => ids.has(b.evId) && besoinEtat(b) !== 'trouve'); const nm = act.filter((b) => (b.kind || 'materiel') === 'materiel').length, nc = act.filter((b) => b.kind === 'courses').length;
       return nm + nc || canTreso() ? `<div class="bes-tuiles"><div class="bes-tuile${nm ? '' : ' zero'}"><span>🚚</span><b>${nm || '✓'}</b><small>Matériel à trouver</small></div><div class="bes-tuile${nc ? '' : ' zero'}"><span>🛒</span><b>${nc || '✓'}</b><small>Liste de courses</small></div></div>` : ''; })()}
     ${cartes ? `<div class="projets-grille">${cartes}</div>` : '<div class="vide">🌿 Aucun événement à venir pour le moment.</div>'}`);
@@ -1020,9 +1022,9 @@ async function chargerCommEvt() {
   }
   return commEvt;
 }
-async function loadBesoins(evId) {
+async function loadBesoins(evId, strict) {
   await chargerCommEvt();
-  const s = await getDocs(evId ? query(collection(db, 'besoins'), where('evId', '==', evId)) : collection(db, 'besoins')).catch(() => ({ docs: [] }));
+  const s = await getDocs(evId ? query(collection(db, 'besoins'), where('evId', '==', evId)) : collection(db, 'besoins')).catch((er) => { if (strict) throw er; return { docs: [] }; });
   return s.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 // Trésorière : peut aussi ajouter et gérer le matériel et la liste de courses, demande de Rémi (8 déc.).
@@ -1124,7 +1126,7 @@ async function screenProjet(id) {
         <div class="ph-kv"><span>📅 ${esc(datesProjet(e).replace(/^./, (c) => c.toUpperCase()))}</span>${e.lieu ? `<span>📍 ${esc(e.lieu)}</span>` : ''}${e.externe ? `<span>🗓️ ${esc(e.agenda)}</span>` : ''}</div></div>
       <span class="ph-jx ${st.cls}">${st.txt}</span>
     </section>
-    <div class="row wrap projet-actions">${e.externe ? `<button class="btn secondaire petit" data-action="resume-evt" data-id="${esc(e.id)}">📄 Voir la fiche</button>` : `<a class="btn secondaire petit" href="#evenement/${esc(e.id)}">📄 Voir la fiche</a>`}${!e.externe && canAgenda(e.type) ? `<a class="btn secondaire petit" href="#editer/${esc(e.id)}">✏️ Modifier l’événement</a>` : ''}${isSecretariat() ? '<button class="btn petit" data-action="tache-form">➕ Ajouter une tâche</button>' : ''}</div>
+    <div class="row wrap projet-actions">${e.externe ? `<button class="btn secondaire petit" data-action="resume-evt" data-id="${esc(e.id)}">📄 Voir la fiche</button>` : `<a class="btn secondaire petit" href="#evenement/${esc(e.id)}">📄 Voir la fiche</a>`}${!e.externe && canAgenda(e.type) ? `<a class="btn secondaire petit" href="#editer/${esc(e.id)}">✏️ Modifier l’événement</a>` : ''}${type === 'evenement' && canAgenda('evenement') ? `<button class="btn secondaire petit" data-action="dupliquer" data-id="${esc(e.id)}">📄 Dupliquer</button>` : ''}${isSecretariat() ? '<button class="btn petit" data-action="tache-form">➕ Ajouter une tâche</button>' : ''}</div>
     ${tuileCaisses}
     <section class="bloc">
       <div class="row between wrap"><h3 class="bloc-titre">📋 Tâches</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${faites} sur ${taches.length} faites</span>${taches.length ? '<button class="btn secondaire petit" data-action="tache-export">📊 Export Excel</button>' : ''}</div></div>
@@ -3540,7 +3542,7 @@ const PAGES_NOM = { accueil: '🏠 Accueil', agenda: '🗓️ Agenda', evenement
 const ACTIONS_NOM = {
   repondre: '✅ Répondre à un rendez-vous', reunion: '📣 Répondre à une réunion', 'resume-evt': '👀 Ouvrir le résumé d’un rendez-vous', 'open-event': '👀 Ouvrir un rendez-vous',
   'tache-moi': '⭐ Prendre une tâche', 'tache-fait': '✔️ Finir une tâche', 'tache-retirer': '↩️ Se retirer d’une tâche', 'ajout-rapide': '➕ Ajout rapide dans l’agenda',
-  'del-event': '🗑️ Supprimer un rendez-vous', 'notifs-on': '🔔 Activer les notifications', 'voir-lettre': '📄 Lire une convocation', 'tache-export': '⬇️ Exporter les tâches',
+  'del-event': '🗑️ Supprimer un rendez-vous', dupliquer: '📄 Dupliquer un événement', 'notifs-on': '🔔 Activer les notifications', 'voir-lettre': '📄 Lire une convocation', 'tache-export': '⬇️ Exporter les tâches',
   'part-extraire': '📤 Extraire la participation', 'part-csv': '⬇️ Fichier de participation', musiciens: '🎶 Demander des musiciens', 'treso-form': '💰 Saisir une opération',
   'form-memo': '💾 Enregistrer un mémo', 'form-tache': '✅ Créer une tâche', 'form-cv': '📨 Faire une convocation', 'form-ct': '📝 Enregistrer un contrat', 'form-treso': '💰 Enregistrer une opération',
   'form-enfant': '👧 Ajouter un enfant', 'form-ext': '✏️ Modifier un rendez-vous d’agenda', 'adh-form': '📋 Ajouter un membre au fichier', 'adh-cotis': '💶 Cocher une cotisation (fichier)', cotis: '💶 Cocher une cotisation'
@@ -4037,6 +4039,7 @@ const actions = {
     fenetre(titres[k] || 'Résumé', listeResume(resumes.listes[k] || []));
   },
   'tache-filtre': (el) => { projetFiltre = el.dataset.k; render(); },
+  dupliquer: (el) => safe(() => duplication.ouvrir(el.dataset.id)),
   'tache-form': (el) => formTache(el.dataset.id ? tacheParId(el.dataset.id) : null),
   'tache-export': () => exporterTaches(),
   'tache-moi': (el) => safe(async () => { const t = tacheParId(el.dataset.id); if (!t) return; if (complet(t)) { toast('Désolé, c’est complet.'); return; } confettis(el); await majGens(t, state.user.uid, (state.profil && state.profil.nom) || '', true); toast('⭐ Merci, la tâche est pour vous !'); render(); }),
@@ -4203,6 +4206,7 @@ const messageSaison = () => { const t = themeDuJour(); return t && t !== 'noel' 
 const decorSaison = () => (themeDuJour() === 'noel' ? `<div class="guirlande" aria-hidden="true"></div><span class="guirlande-titre">🎄 ${esc(THEMES.noel.message.replace(/^\S+\s*/, ''))} 🎁</span>` : '');
 // ---------- Caisses des événements (src/caisse.js) ----------
 const caisse = creerCaisse({ db, state, esc, toast, safe, fenetre, fermerFenetre, layout, pageHead, canTreso, loadMembres, trouverProjet, toDate, proposerPdf });
+const duplication = creerDuplication({ db, state, esc, toast, safe, fenetre, fermerFenetre, toDate, loadEvents, loadTaches, loadBesoins, estProjet, canAgenda, canTreso, gereBes, apresEcriture });
 async function render() {
   appliquerTheme();
   const seq = ++renderSeq;
