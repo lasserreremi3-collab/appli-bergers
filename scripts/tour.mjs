@@ -13,6 +13,10 @@ export const aFaire = (etat, maintenant = Date.now()) => TACHES.filter((t) => { 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const app = initializeApp({ projectId: process.env.FIREBASE_PROJECT || 'bergers-du-seignanx' });
   const lire = async () => (await getFirestore(app).doc('config/synchro').get()).data();
+  // Bilan chiffré de la synchro rapide (le journal est public : des minutes et des compteurs, rien d'autre).
+  const etat = (await lire()) || {}, age = (t) => (t && t.toMillis ? Math.round((Date.now() - t.toMillis()) / 60e3) : null);
+  console.log('Synchro rapide, minutes depuis le dernier passage', JSON.stringify(Object.fromEntries(TACHES.map((t) => [t, age(etat.passages && etat.passages[t])]))));
+  console.log('Synchro rapide, temps utilisé', JSON.stringify(etat.mesures || {}));
   let faites = 0;
   for (const t of TACHES) {
     // Relu avant chaque synchro : la synchro rapide peut prendre la main au milieu d'un tour.
