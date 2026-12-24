@@ -5,6 +5,9 @@ const PROJET = 'bergers-du-seignanx';
 export const process = { env: { TZ: 'Europe/Paris', AGENDAS_CONNUS: '1' }, argv: ['', ''], exit() {} };
 
 // ---------- Appels externes ----------
+// Nombre d'adresses ouvertes pendant cette exécution : Google en accorde 20 000 par jour.
+let ouvertes = 0;
+export const adresses = () => ouvertes;
 export function entetesGoogle() { return { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Goog-User-Project': process.env.FIREBASE_PROJECT || PROJET }; }
 export function fetch(url, { method = 'GET', headers = {}, body } = {}) {
   const h = { ...headers, 'X-Goog-User-Project': PROJET }, o = { method: method.toLowerCase(), headers: h, muteHttpExceptions: true };
@@ -13,7 +16,7 @@ export function fetch(url, { method = 'GET', headers = {}, body } = {}) {
   let r, code;
   // Une lecture qui échoue pour une raison passagère est refaite (jamais une écriture : elle pourrait compter double).
   for (let essai = 0; ; essai++) {
-    r = UrlFetchApp.fetch(String(url), o); code = r.getResponseCode();
+    ouvertes++; r = UrlFetchApp.fetch(String(url), o); code = r.getResponseCode();
     if (method !== 'GET' || essai >= 2 || !(code === 429 || code >= 500)) break;
     Utilities.sleep(essai ? 4000 : 1000);
   }
@@ -22,6 +25,7 @@ export function fetch(url, { method = 'GET', headers = {}, body } = {}) {
 // Plusieurs lectures en même temps ; celles qui échouent pour une raison passagère sont refaites.
 export function fetchEnsemble(urls, { headers = {} } = {}) {
   const demande = (url) => ({ url, method: 'get', headers: { ...headers, 'X-Goog-User-Project': PROJET }, muteHttpExceptions: true });
+  ouvertes += urls.length;
   const rs = UrlFetchApp.fetchAll(urls.map(demande));
   return rs.map((r, i) => { const c = r.getResponseCode(); return c === 429 || c >= 500 ? fetch(urls[i], { headers }) : { ok: c >= 200 && c < 300, status: c, json: () => JSON.parse(r.getContentText()) }; });
 }
@@ -100,7 +104,7 @@ function rest(suite, corps, tolere404) {
   if (corps) { o.contentType = 'application/json'; o.payload = JSON.stringify(corps); }
   let r, code;
   for (let essai = 0; ; essai++) {
-    r = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/' + racine() + suite, o); code = r.getResponseCode();
+    ouvertes++; r = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/' + racine() + suite, o); code = r.getResponseCode();
     if (essai >= 2 || !(code === 503 || code === 429)) break;
     Utilities.sleep(1000 * (essai + 1));
   }

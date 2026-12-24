@@ -24,4 +24,4 @@ Les PDF des contrats et convocations, eux, ne sont faits que par ce script.
 Coller le nouveau `Code.gs`, enregistrer, puis **Déployer** › **Gérer les déploiements** › ✏️ › Version : **Nouvelle version** › **Déployer**. L'adresse reste la même.
 
 ## Temps utilisé
-Google donne 90 minutes par jour. Le document `config/synchro` garde le temps de chaque journée passée (`mesures`, champ `declencheurs`, en millisecondes).
+Google donne 90 minutes et 20 000 adresses ouvertes par jour. Le document `config/synchroMesures` garde les chiffres du jour et de la veille (`declencheurs`, en millisecondes, et `adresses`), avec le détail par tâche. Le journal « Synchro de secours » de GitHub les affiche aussi.
