@@ -91,6 +91,42 @@ test('erreur passagère : reprise au battement suivant ; panne longue : rendue �
   assert.deepEqual(aFaire(await etat()), ['sync-tresorerie']);
 });
 
+test('un appel de l’appli ne prend à GitHub que ce qu’il fait, et un quart d’heure seulement', async () => {
+  g.installer(); g.doGet();
+  poster(['sync-agenda']); assert.deepEqual(faits, ['sync-agenda']);
+  assert.deepEqual(aFaire(await etat()), TACHES.filter((t) => t !== 'sync-agenda'));
+  // Le script est coupé par Google juste après avoir pris la main : GitHub reprend vite.
+  g.prendreLaMain_('notifier');
+  assert.ok(!aFaire(await etat()).includes('notifier')); assert.ok(aFaire(await etat(), Date.now() + 16 * 60e3).includes('notifier'));
+});
+
+test('limite du jour de Google atteinte : une heure de pause, puis reprise', async () => {
+  relier(); faits.length = 0;
+  const T = g.Bergers.TACHES['sync-agenda'], ok = T.faire;
+  T.faire = () => { throw new Error('Service invoked too many times for one day: urlfetch.'); };
+  poster(['sync-agenda', 'notifier']); assert.deepEqual(faits, []);
+  T.faire = ok; g.battement(); g.surChangement({}); assert.deepEqual(faits, [], 'aucune insistance');
+  monde.props.pause = String(Date.now() - 61 * 60e3);
+  g.battement(); assert.deepEqual(faits, ['sync-agenda', 'notifier']);
+});
+
+test('Drive : seulement ce qui a changé, tout relu une fois par jour, un échec attend une demi-heure', async () => {
+  const recu = [], T = () => g.Bergers.TACHES['sync-drive'];
+  g.installer(); g.doGet(); T().faire = (x) => { recu.push(x && JSON.parse(JSON.stringify(x))); return {}; };
+  g.battement(); assert.deepEqual(recu.splice(0), [undefined]);
+  g.battement(); assert.deepEqual(recu, []);
+  drive.push({ fileId: 'a', file: { parents: ['d'] } }, { fileId: 'b', removed: true });
+  g.battement(); assert.deepEqual(recu.splice(0), [[{ id: 'a', parents: ['d'] }, { id: 'b', parents: [] }]]);
+  g.battement(); assert.deepEqual(recu, []);
+  const ok = T().faire; let essais = 0; T().faire = () => { essais++; throw new Error('Google Drive 500'); };
+  drive.push({ fileId: 'c' }); g.battement(); g.battement(); assert.equal(essais, 1);
+  T().faire = ok; drive.push({ fileId: 'e' }); monde.props.drive_echec = String(Date.now() - 31 * 60e3);
+  g.battement(); assert.deepEqual(recu.splice(0), [[{ id: 'c', parents: [] }, { id: 'e', parents: [] }]], 'rien n’est perdu');
+  monde.props.drive_tout = String(Date.now() - 25 * 3600e3); g.battement(); assert.deepEqual(recu.splice(0), [undefined]);
+  const m = JSON.parse(monde.props.mesures); assert.equal(m.taches['sync-drive'].echecs, 1); assert.equal(m.taches['sync-drive'].erreur, '500');
+  assert.ok((await db.doc('config/synchroMesures').get()).data().jour.taches['sync-agenda'].n >= 1);
+});
+
 test('sans nouvelle depuis 130 minutes, ou après désinstallation, GitHub reprend', async () => {
   relier();
   assert.deepEqual(aFaire(await etat(), Date.now() + 131 * 60e3), TACHES);
