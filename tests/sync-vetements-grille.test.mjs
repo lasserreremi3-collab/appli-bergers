@@ -52,4 +52,7 @@ test('grille : colonnes en trop retirées, commande sur la ligne du membre, prix
   feuille[2][5] = '';
   await V.synchroniserVetements();
   assert.equal((await ops[0].ref.get()).data().suivi, 'retirée');
+  // Le fichier affiche le prix à sa façon : même montant, donc rien n'est réécrit (sinon la synchro se relancerait sans fin).
+  feuille[1][7] = '25 €'; assert.equal((await V.synchroniserVetements()).prixEcrits, 0); assert.equal(feuille[1][7], '25 €');
+  feuille[1][7] = '30 €'; assert.equal((await V.synchroniserVetements()).prixEcrits, 1); assert.equal(feuille[1][7], '25,00 €');
 });

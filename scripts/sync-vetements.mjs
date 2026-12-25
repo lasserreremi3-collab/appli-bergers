@@ -288,10 +288,13 @@ export async function synchroniserVetements() {
   }
 
   // 2 bis. Grille : « Prix à payer » recalculé sur chaque ligne (aussi celles remplies à la main dans le fichier).
+  // La case est comparée en nombre : le fichier peut afficher « 15 € » pour 15,00 €. La réécrire à chaque passage relancerait la synchro sans fin.
+  let prixEcrits = 0;
   if (grille) {
     rows = await lireTout(ctx.onglet); ent = (rows[hdr] || []).map(t);
     const ag = articlesGrille(ent), cp = colonnesVet(ent).prix, maj = [];
-    if (cp >= 0) rows.forEach((r, i) => { if (i <= hdr) return; const n = totalLigne(r, ag), v = n ? euros(n) : ''; if (t((r || [])[cp]) !== v && (n || t((r || [])[cp]))) maj.push({ range: `'${ctx.onglet}'!${colonne(cp)}${i + 1}`, values: [[v]] }); });
+    if (cp >= 0) rows.forEach((r, i) => { if (i <= hdr) return; const n = totalLigne(r, ag), a = t((r || [])[cp]); if (n ? nombre(a) !== Math.round(n * 100) / 100 : a) maj.push({ range: `'${ctx.onglet}'!${colonne(cp)}${i + 1}`, values: [[n ? euros(n) : '']] }); });
+    prixEcrits = maj.length;
     if (maj.length) await api('/values:batchUpdate', { method: 'POST', body: { valueInputOption: 'USER_ENTERED', data: maj } });
   }
 
@@ -344,7 +347,7 @@ export async function synchroniserVetements() {
       }
     }
   } else await ref.update({ at: new Date().toISOString() });
-  return { relie: true, lignes: lignes.length, faites, erreurs: ops.length - faites, change, colonnesAjoutees: aAjouter.length, grille: arts.length >= 2, articles: arts.length, payeCol: c.paye >= 0 };
+  return { relie: true, lignes: lignes.length, faites, erreurs: ops.length - faites, change, colonnesAjoutees: aAjouter.length, prixEcrits, grille: arts.length >= 2, articles: arts.length, payeCol: c.paye >= 0 };
 }
 if (import.meta.url === `file://${process.argv[1]}`) {
   synchroniserVetements()

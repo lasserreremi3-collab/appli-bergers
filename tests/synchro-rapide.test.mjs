@@ -32,7 +32,7 @@ const relier = () => { g.installer(); g.doGet(); g.battement(); };
 const poster = (quoi, jeton = 'jeton-remi') => g.doPost({ postData: { contents: JSON.stringify({ quoi, jeton }) } });
 
 beforeEach(async () => {
-  for (const c of ['config', 'agendasConf', 'adherents', 'agendasEvts', 'notifJetons']) for (const d of (await db.collection(c).get()).docs) await d.ref.delete();
+  for (const c of ['config', 'agendasConf', 'adherents', 'vetements', 'echasses', 'agendasEvts', 'notifJetons']) for (const d of (await db.collection(c).get()).docs) await d.ref.delete();
   await db.doc('users/remi').set({ statut: 'actif' }); await db.doc('users/ancien').set({ statut: 'refuse' });
   await db.doc('agendasConf/trouves').set({ liste: [{ id: 'sorties@x', acces: 'writer' }] });
   await db.doc('adherents/conf').set({ lien: `https://docs.google.com/spreadsheets/d/${MEMBRES}/edit` });
@@ -108,6 +108,14 @@ test('limite du jour de Google atteinte : une heure de pause, puis reprise', asy
   T.faire = ok; g.battement(); g.surChangement({}); assert.deepEqual(faits, [], 'aucune insistance');
   monde.props.pause = String(Date.now() - 61 * 60e3);
   g.battement(); assert.deepEqual(faits, ['sync-agenda', 'notifier']);
+});
+
+test('un fichier modifié en boucle n’épuise pas le temps du jour', async () => {
+  relier(); faits.length = 0;
+  const uid = monde.declencheurs.find((t) => t.source === TRESO).uid, m = JSON.parse(monde.props.mesures);
+  m.taches['sync-tresorerie'].n = 149; monde.props.mesures = JSON.stringify(m);
+  g.surChangement({ triggerUid: uid }); g.surChangement({ triggerUid: uid }); assert.deepEqual(faits.splice(0), ['sync-tresorerie']);
+  monde.props.complet = '0'; g.battement(); assert.ok(faits.includes('sync-tresorerie'));
 });
 
 test('Drive : seulement ce qui a changé, tout relu une fois par jour, un échec attend une demi-heure', async () => {

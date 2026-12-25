@@ -18,7 +18,8 @@ const AGENDA_PRINCIPAL = 'lesbergersduseignanx@gmail.com';
 const FICHIER_TRESORERIE = '170bCBLbvTwqTGwxJo5B262G9wlWGMpCGWpBpT8CAPVs';
 // Dans l'ordre d'importance : à chaque tour, la première tâche demandée passe d'abord.
 const ORDRE = ['sync-agenda', 'sync-agendas', 'notifier', 'sync-tresorerie', 'sync-adherents', 'sync-echasses', 'sync-vetements', 'pdf', 'import-archives', 'sync-drive'];
-const VERSION = '2';               // à changer pour repartir sur de bonnes bases après une mise à jour (échecs oubliés, passage complet)
+const VERSION = '3';               // à changer pour repartir sur de bonnes bases après une mise à jour (échecs oubliés, passage complet)
+const SIGNAUX_MAX = 150;           // passages d'une même tâche par jour ; au-delà (fichier modifié en boucle), seulement aux passages complets
 const MINUTE = 60000;
 const FRAIS = 125 * MINUTE;        // au-delà, GitHub a pu reprendre la tâche
 const DUREE_MAX = 4 * MINUTE;      // Google coupe un script à 6 minutes
@@ -48,7 +49,10 @@ function desinstaller() {
 function surChangement(e) {
   const suivis = JSON.parse(props_().getProperty('suivis') || '{}');
   const s = Object.keys(suivis).map(function (k) { return suivis[k]; }).find(function (x) { return e && x.uid === e.triggerUid; });
-  if (!enPause_()) mesurer_('declencheurs', function () { lancer_(s ? s.taches : ORDRE.slice(0, 7)); });
+  if (enPause_()) return;
+  const faits = mesures_().taches || {};
+  const taches = (s ? s.taches : ORDRE.slice(0, 7)).filter(function (t) { return !(faits[t] && faits[t].n >= SIGNAUX_MAX); });
+  if (taches.length) mesurer_('declencheurs', function () { lancer_(taches); });
 }
 
 function battement() {
@@ -283,7 +287,7 @@ function noterMesure_(t, debut, adresses, genre) {
 // Le genre de l'erreur, jamais son texte.
 function genreErreur_(e) {
   const s = String((e && e.message) || e), c = s.match(/\b[45]\d\d\b/);
-  return /too many times|too much computer|bandwidth quota|trop de fois/i.test(s) ? 'quota' : /incomplète/.test(s) ? 'incomplet' : c ? c[0] : /time|délai/i.test(s) ? 'delai' : 'autre';
+  return /too many times|too much computer|bandwidth quota|trop de (fois|temps)/i.test(s) ? 'quota' : /incomplète/.test(s) ? 'incomplet' : c ? c[0] : /time|délai/i.test(s) ? 'delai' : 'autre';
 }
 // Lu par scripts/tour.mjs, qui l'écrit dans le journal de la synchro de secours.
 function publierMesures_() {
@@ -2343,15 +2347,17 @@ function ligneCommande(op, c, n0) {
        d.ref.update({ status: "erreur", error: String(e.message || e).slice(0, 300), faitLe: Timestamp.now() });
     }
   }
+  let prixEcrits = 0;
   if (grille) {
     rows =  lireTout3(ctx.onglet);
     ent = (rows[hdr] || []).map(t3);
     const ag = articlesGrille(ent), cp = colonnesVet(ent).prix, maj = [];
     if (cp >= 0) rows.forEach((r, i) => {
       if (i <= hdr) return;
-      const n = totalLigne(r, ag), v = n ? euros(n) : "";
-      if (t3((r || [])[cp]) !== v && (n || t3((r || [])[cp]))) maj.push({ range: `'${ctx.onglet}'!${colonne(cp)}${i + 1}`, values: [[v]] });
+      const n = totalLigne(r, ag), a2 = t3((r || [])[cp]);
+      if (n ? nombre(a2) !== Math.round(n * 100) / 100 : a2) maj.push({ range: `'${ctx.onglet}'!${colonne(cp)}${i + 1}`, values: [[n ? euros(n) : ""]] });
     });
+    prixEcrits = maj.length;
     if (maj.length)  api6("/values:batchUpdate", { method: "POST", body: { valueInputOption: "USER_ENTERED", data: maj } });
   }
   rows =  lireTout3(ctx.onglet);
@@ -2403,7 +2409,7 @@ function ligneCommande(op, c, n0) {
       }
     }
   } else  ref.update({ at: (/* @__PURE__ */ new Date()).toISOString() });
-  return { relie: true, lignes: lignes.length, faites, erreurs: ops.length - faites, change, colonnesAjoutees: aAjouter.length, grille: arts.length >= 2, articles: arts.length, payeCol: c.paye >= 0 };
+  return { relie: true, lignes: lignes.length, faites, erreurs: ops.length - faites, change, colonnesAjoutees: aAjouter.length, prixEcrits, grille: arts.length >= 2, articles: arts.length, payeCol: c.paye >= 0 };
 }
 
 // scripts/import-archives.mjs
