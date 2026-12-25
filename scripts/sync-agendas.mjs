@@ -97,7 +97,6 @@ export async function synchroniserAgendas() {
     if (!id || connus.has(id) || id === PRINCIPAL) continue;
     try { await api('POST', '/users/me/calendarList', { id }); stats.ajoutes++; } catch (e) { stats.erreurs++; echecs.push({ id, code: e.status || 0 }); }
   }
-  // Lancé avec la Gmail des Bergers (Apps Script), on ne prend que les agendas déjà reliés à l'appli, jamais ses autres agendas.
   // S'il en manque un, on s'arrête avant d'écrire : la synchro GitHub, qui y a accès, garde la main.
   let permis = null;
   if (process.env.AGENDAS_CONNUS) {

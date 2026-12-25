@@ -1,1 +1,1 @@
-tour
+sync-agenda sync-agendas notifier sync-drive sync-tresorerie sync-adherents sync-echasses sync-vetements import-archives
