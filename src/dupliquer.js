@@ -94,7 +94,7 @@ const MOTS = {
   entrainement: { nom: 'entraînement', cet: 'cet entraînement', aucun: 'Aucun entraînement à copier', copie: 'Entraînement copié 👟', repris: 'les réponses de présence et le mémo du moniteur', prevenus: 'les danseurs reçoivent' }
 };
 
-export function creerDuplication({ db, state, esc, toast, safe, fenetre, fermerFenetre, toDate, loadEvents, loadTaches, loadBesoins, typeDe, canAgenda, canTreso, gereBes, apresEcriture }) {
+export function creerDuplication({ db, state, esc, toast, safe, fenetre, fermerFenetre, toDate, loadEvents, loadTaches, loadBesoins, typeDe, canAgenda, canTreso, gereBes }) {
   const s = (n) => (Math.abs(n) > 1 ? 's' : '');
   const jourLong = (j) => lire(j).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const jourCourt = (j) => (j ? lire(j).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'sans date');
@@ -201,7 +201,7 @@ export function creerDuplication({ db, state, esc, toast, safe, fenetre, fermerF
         // Entraînement d'un autre agenda Google : la copie y est ajoutée par la synchro.
         const op = doc(collection(db, 'agendasOps')), lot = writeBatch(db), f = dates.fin;
         lot.set(op, { kind: 'add', key: e.key, eventId: '', titre, lieu: ch('lieu').value.trim(), description: B.tx(e.description).slice(0, 2000), date: j, heure: e.journee ? '' : heure(dates.debut), heureFin: f && !e.journee ? heure(f) : '', dateFin: f ? jourDe(f) : '', journee: !!e.journee, status: 'pending', uid: state.user.uid, at: serverTimestamp() });
-        lot.commit().then(() => { apresEcriture(op); fermerFenetre(); toast(`📅 Copié dans ${e.agenda} : visible d’ici 5 minutes`); }, rate);
+        lot.commit().then(() => { fermerFenetre(); toast(`📅 Copié dans ${e.agenda} : visible d’ici 5 minutes`); }, rate);
         return;
       }
       // Un seul envoi : tout est créé, ou rien.
@@ -216,7 +216,6 @@ export function creerDuplication({ db, state, esc, toast, safe, fenetre, fermerF
         lot.set(r, { ...d, evId: ref.id, ...(c === 'taches' ? { evTitre: titre, evDebut: Timestamp.fromDate(dates.debut), creePar: nom, creeLe: serverTimestamp(), majLe: serverTimestamp() } : c === 'besoins' ? { par: state.user.uid, le: serverTimestamp(), majLe: serverTimestamp() } : {}) });
       });
       lot.commit().then(() => {
-        faits.forEach(apresEcriture); // réveille la synchro Google et les notifications
         location.hash = (type === 'evenement' ? '#projet/' : '#evenement/') + ref.id;
         setTimeout(() => fini(type, titre, j, jf, repris, faits), 150);
       }, rate);
@@ -234,7 +233,6 @@ export function creerDuplication({ db, state, esc, toast, safe, fenetre, fermerF
         const lot = writeBatch(db);
         faits.forEach((r) => lot.delete(r));
         await lot.commit();
-        faits.forEach(apresEcriture);
         fermerFenetre(); toast('Copie annulée'); location.hash = type === 'evenement' ? '#evenements' : '#agenda';
       });
     });

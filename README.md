@@ -23,6 +23,5 @@ Hébergée sur Firebase (Hosting + Authentication Google + Firestore).
 - `npm run deploy` : construction et mise en ligne (`firebase login` au préalable)
 
 ## Synchro
-- **Synchro rapide** : `apps-script/Code.gs`, installé sur la Gmail des Bergers (voir `apps-script/LISEZMOI.md`). Fabriqué à partir de `scripts/` par `npm run build:synchro`, à relancer après chaque changement d'une synchro, puis à recoller dans Apps Script.
-- **Secours** : `scripts/tour.mjs` sur GitHub Actions, qui fait seulement ce que la synchro rapide ne fait pas.
-- Tests : `npm run test:sync` (version GitHub) et `npm run test:synchro` (mêmes tests sur la version Google).
+- GitHub Actions (`sync-agenda.yml`) lance toutes les 5 minutes les synchros listées dans `scripts/boucle.txt`. Tests : `npm run test:sync`.
+- `apps-script/Code.gs`, sur la Gmail des Bergers, range seulement les PDF (contrats, convocations) et la participation dans le Drive (voir `apps-script/LISEZMOI.md`).

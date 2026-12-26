@@ -4,7 +4,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut, onAuthStateChanged, connectAuthEmulator
 } from 'firebase/auth';
 import {
-  getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc as fsSet, updateDoc as fsUpdate, deleteDoc as fsDelete, addDoc as fsAdd,
+  getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc,
   collection, getDocs, query, where, orderBy, limit, onSnapshot, Timestamp, serverTimestamp, increment
 } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported as messagingPossible } from 'firebase/messaging';
@@ -22,66 +22,6 @@ if (useEmulators) {
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
   // Connexion simulée, uniquement pour les essais locaux avec les émulateurs.
   window.__testLogin = (email, name) => signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify({ sub: email, email, email_verified: true, name })));
-}
-
-// ---------- Synchro rapide (apps-script) ----------
-// config/synchro : adresse du script Google, dernier passage réussi de chaque tâche, et heure du dernier changement d'agenda.
-// Après chaque enregistrement qui concerne Google ou les notifications, on réveille le script tout de suite.
-const SYNCHROS = {
-  evenements: ['sync-agenda', 'notifier'], agendasOps: ['sync-agendas', 'notifier'], agendasConf: ['sync-agendas', 'notifier'],
-  reunions: ['notifier', 'pdf'], taches: ['notifier'], musiciens: ['notifier'], contrats: ['pdf'], presidence: ['pdf', 'import-archives'],
-  tresoOps: ['sync-tresorerie'], adherents: ['sync-adherents'], adherentsOps: ['sync-adherents'], vetements: ['sync-vetements'], vetementsOps: ['sync-vetements'],
-  echasses: ['sync-echasses'], echassesOps: ['sync-echasses'], costumes: ['sync-echasses'], costumesOps: ['sync-echasses'], costumesGarcon: ['sync-echasses'], costumesGarconOps: ['sync-echasses']
-};
-let synchro = null, synchroStop = null, synchroAttente = new Set(), synchroMinuteur = 0;
-const synchroFraiche = (t) => { const x = synchro && synchro.passages && synchro.passages[t]; return !!(x && x.toMillis && Date.now() - x.toMillis() < 130 * 60e3); };
-const synchroRapide = () => !!(synchro && /^https:\/\/script\.google\.com\//.test(synchro.url || '') && synchroFraiche('sync-agenda'));
-// Sans réponse, rien n'est perdu : la demande est déjà enregistrée et part au passage suivant.
-async function reveillerSynchro(quoi) {
-  if (!synchro || !/^https:\/\/script\.google\.com\//.test(synchro.url || '') || !state.user) return;
-  try { await fetch(synchro.url, { method: 'POST', mode: 'no-cors', keepalive: true, body: JSON.stringify({ quoi, jeton: await state.user.getIdToken() }) }); } catch { /* le passage régulier s'en charge */ }
-}
-function apresEcriture(ref) {
-  const [coll, , ...suite] = ref.path.split('/');
-  if (suite.length || !SYNCHROS[coll]) return; // les réponses de présence ne concernent pas Google
-  SYNCHROS[coll].forEach((t) => synchroAttente.add(t));
-  clearTimeout(synchroMinuteur);
-  synchroMinuteur = setTimeout(() => { const l = [...synchroAttente]; synchroAttente = new Set(); reveillerSynchro(l); }, 250);
-}
-const setDoc = async (ref, ...a) => { await fsSet(ref, ...a); apresEcriture(ref); };
-const updateDoc = async (ref, ...a) => { await fsUpdate(ref, ...a); apresEcriture(ref); };
-const deleteDoc = async (ref) => { await fsDelete(ref); apresEcriture(ref); };
-const addDoc = async (ref, d) => { const x = await fsAdd(ref, d); apresEcriture(x); return x; };
-// « d'ici 5 minutes » devient « d'ici quelques secondes » quand la synchro rapide marche.
-const motsDelai = (t) => (synchroRapide() ? String(t).replace(/d’ici quelques minutes/g, 'd’ici quelques secondes').replace(/(d’ici|dans les|en moins de|dans moins de|moins de) 5 (?:prochaines )?min(?:utes)?\b|\ben 5 minutes au plus|\b5 minutes au plus/g, (m, d) => (d === 'd’ici' || d === 'dans les' ? 'd’ici quelques secondes' : d === 'moins de' ? 'quelques secondes' : m.startsWith('5') ? 'quelques secondes' : 'en quelques secondes')) : t);
-// Seulement le texte affiché : jamais ce qui est saisi dans un champ.
-function adapterDelais(el) {
-  if (!synchroRapide() || !el) return;
-  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  while (w.nextNode()) { const n = w.currentNode; if (/5 (prochaines )?min|quelques minutes/.test(n.data) && !n.parentElement.closest('textarea,[contenteditable]')) n.data = motsDelai(n.data); }
-}
-const rythme = () => (synchroRapide() ? 'en direct' : 'toutes les 5 min');
-// Agenda modifié dans Google ou par quelqu'un d'autre : la page ouverte se met à jour, dès que la personne n'est plus en train d'écrire ou de lire une fenêtre.
-let actuMinuteur = 0;
-function actualiserAgenda() {
-  clearTimeout(actuMinuteur);
-  const route = (location.hash || '#accueil').slice(1).split('/')[0] || 'accueil', el = document.activeElement;
-  if (!['accueil', 'agenda', 'evenement', 'evenements'].includes(route)) return; // la page suivante relira tout
-  if (document.querySelector('.fenetre-fond') || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) { actuMinuteur = setTimeout(actualiserAgenda, 3000); return; }
-  const y = window.scrollY;
-  render().then(() => window.scrollTo(0, y));
-}
-function suivreSynchro() {
-  if (synchroStop) return;
-  let vu;
-  synchroStop = onSnapshot(doc(db, 'config', 'synchro'), (d) => {
-    synchro = d.exists() ? d.data() : null;
-    const m = (synchro && synchro.maj && synchro.maj.agenda && synchro.maj.agenda.toMillis()) || 0, avant = vu;
-    vu = m;
-    if (avant === undefined || m === avant) return;
-    agendasExt.at = 0;
-    actualiserAgenda();
-  }, () => {});
 }
 
 // ---------- Rôles ----------
@@ -225,7 +165,6 @@ function fenetre(titre, contenu) {
   f.className = 'fenetre-fond';
   f.innerHTML = `<div class="fenetre" role="dialog" aria-modal="true" aria-label="${esc(titre)}"><div class="fenetre-tete"><strong>${esc(titre)}</strong><button class="fenetre-x" data-action="fermer" aria-label="Fermer">✕</button></div><div class="fenetre-corps">${contenu}</div></div>`;
   f.addEventListener('click', (ev) => { if (ev.target === f) fermerFenetre(); });
-  adapterDelais(f);
   document.body.appendChild(f);
   document.body.classList.add('fenetre-ouverte');
   remplirEnfants();
@@ -288,7 +227,7 @@ function listeResume(evts) {
 function toast(msg) {
   const t = document.createElement('div');
   t.className = 'toast';
-  t.textContent = motsDelai(msg);
+  t.textContent = msg;
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 2800);
 }
@@ -355,7 +294,6 @@ function layout(titre, contenu, { back } = {}) {
       <main>${contenu}</main>
     </div>
   </div>`;
-  adapterDelais(app$.querySelector('main'));
   setTimeout(remplirEnfants);
   document.body.classList.remove('menu-ouvert');
 }
@@ -794,7 +732,7 @@ async function screenAgenda() {
   if (isBureau()) {
     const cfg = await getDoc(doc(db, 'config', 'agenda')).catch(() => null);
     const derniere = cfg && cfg.exists() ? toDate(cfg.data().derniereSynchro) : null;
-    gcal = `<span class="synchro">🔄 Synchronisé avec l’agenda Google ${rythme()}${derniere ? ' · dernière synchro ' + derniere.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>`;
+    gcal = `<span class="synchro">🔄 Synchronisé avec l’agenda Google toutes les 5 min${derniere ? ' · dernière synchro ' + derniere.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>`;
   }
 
   let vue = '';
@@ -3140,7 +3078,7 @@ async function screenAdherents() {
   const lien = conf.lien || '';
   const lu = d.at ? new Date(d.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const tete = pageHead('Bureau des Bergers', '📋', 'Liste des membres', 'La liste du fichier Google Sheets. Ce que vous faites ici s’écrit dans le fichier en moins de 5 minutes.',
-    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)} · ${rythme()}</span>` : ''}${lien ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a><button class="btn secondaire petit" data-action="adh-reglage">⚙️ Lien</button>` : ''}</div>`);
+    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)} · toutes les 5 min</span>` : ''}${lien ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a><button class="btn secondaire petit" data-action="adh-reglage">⚙️ Lien</button>` : ''}</div>`);
   const erreursOps = adh.ops.filter((o) => o.status === 'erreur' && o.by === state.user.uid && Date.now() - toDate(o.faitLe || o.at) < 86400e3);
   if (!lien || !d.entetes) {
     layout('Liste des membres', `${fil}${tete}${d.error && lien ? `<div class="alerte">⚠️ ${esc(d.error)}</div>` : ''}${lien && !d.error ? '<div class="vide">⏳ Le fichier est en cours de lecture (moins de 5 minutes)…</div>' : ''}${adhReglage(conf)}`, { back: true });
@@ -3387,7 +3325,7 @@ async function screenVetSuivi() {
   const lien = conf.lien || '';
   const lu = d.at ? new Date(d.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const tete = pageHead('Bureau des Bergers', '📦', 'Commandes de vêtements', 'Les commandes passées par les membres, comme dans le fichier Google Sheets. Changer un statut ici le change dans le fichier en moins de 5 minutes, et inversement.',
-    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)} · ${rythme()}</span>` : ''}${lien ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a>` : ''}${peut ? '<button class="btn secondaire petit" id="vet-reglage">⚙️ Lien</button><button class="btn secondaire petit" id="vet-rib">🏦 RIB</button>' : ''}<a class="btn secondaire petit" href="#vetements">👕 Commander</a></div>`);
+    `<div class="row wrap">${lu ? `<span class="synchro">🔄 Lu le ${esc(lu)} · toutes les 5 min</span>` : ''}${lien ? `<a class="btn secondaire petit" href="${safeUrl(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le fichier ↗</a>` : ''}${peut ? '<button class="btn secondaire petit" id="vet-reglage">⚙️ Lien</button><button class="btn secondaire petit" id="vet-rib">🏦 RIB</button>' : ''}<a class="btn secondaire petit" href="#vetements">👕 Commander</a></div>`);
   const reglage = () => `<section class="bloc"><h3 class="bloc-titre">🔗 Relier le fichier des commandes</h3>
     <ol class="adh-etapes"><li>S’il est en Excel (.xlsx) : <b>Fichier › Enregistrer au format Google Sheets</b>, et gardez le nouveau fichier.</li>
     <li>Bouton <b>Partager</b>, ajoutez en <b>Éditeur</b> :<br><code class="adh-sa">${COMPTE_SERVICE}</code> <button type="button" class="btn petit secondaire" id="vet-copier">📋 Copier</button></li>
@@ -3909,13 +3847,6 @@ function carteNotifs(accueil) {
   return `<section class="bloc carte-notifs"><h3 class="bloc-titre">🔔 Notifications</h3><p style="margin:0">${txt}</p>
     <div class="row wrap" style="gap:8px">${e === 'non' ? '<button class="btn petit" data-action="notifs-on">🔔 Activer les notifications</button>' : ''}${e === 'ok' && !accueil ? '<button class="btn petit secondaire" data-action="notifs-on">↻ Réinscrire ce téléphone</button>' : ''}</div></section>`;
 }
-// État de la synchro rapide, pour la présidence.
-function carteSynchro() {
-  const noms = { 'sync-agenda': 'agenda principal', 'sync-agendas': 'autres agendas', notifier: 'notifications', 'sync-tresorerie': 'trésorerie', 'sync-adherents': 'membres', 'sync-echasses': 'échasses et costumes', 'sync-vetements': 'vêtements', 'import-archives': 'anciennes saisons', 'sync-drive': 'liste du Drive' };
-  const relie = !!(synchro && synchro.url), lentes = Object.keys(noms).filter((t) => !synchroFraiche(t));
-  return `<section class="card"><strong class="card-titre">⚡ Synchro rapide</strong>
-    <p class="muted" style="margin:0">${!relie ? 'Pas encore installée : la synchro toutes les 5 minutes continue.' : !lentes.length ? '✅ Tout passe par la synchro rapide.' : '⚠️ Encore par la synchro de secours : ' + esc(lentes.map((t) => noms[t]).join(', ')) + '.'}</p></section>`;
-}
 function screenProfil() {
   const p = state.profil || {};
   layout('Profil', `
@@ -3937,7 +3868,6 @@ function screenProfil() {
       ${(p.enfants || []).length < 8 ? `<form id="form-enfant" class="vue-col"><div class="grid2"><input class="champ" name="prenom" required maxlength="40" placeholder="Prénom de l’enfant"><select class="champ" name="categorie"><option value="sol">💃 Danse au sol</option><option value="echasses">🦩 Danse sur échasses</option></select></div><button class="btn petit" type="submit">➕ Ajouter mon enfant</button></form>` : ''}
     </section>` : ''}
     ${carteNotifs(false)}
-    ${isPresidence() ? carteSynchro() : ''}
     <button class="btn danger" data-action="logout">Se déconnecter</button>
   `);
   const fe = document.getElementById('form-enfant');
@@ -4207,7 +4137,7 @@ const messageSaison = () => { const t = themeDuJour(); return t && t !== 'noel' 
 const decorSaison = () => (themeDuJour() === 'noel' ? `<div class="guirlande" aria-hidden="true"></div><span class="guirlande-titre">🎄 ${esc(THEMES.noel.message.replace(/^\S+\s*/, ''))} 🎁</span>` : '');
 // ---------- Caisses des événements (src/caisse.js) ----------
 const caisse = creerCaisse({ db, state, esc, toast, safe, fenetre, fermerFenetre, layout, pageHead, canTreso, loadMembres, trouverProjet, toDate, proposerPdf });
-const duplication = creerDuplication({ db, state, esc, toast, safe, fenetre, fermerFenetre, toDate, loadEvents, loadTaches, loadBesoins, typeDe, canAgenda, canTreso, gereBes, apresEcriture });
+const duplication = creerDuplication({ db, state, esc, toast, safe, fenetre, fermerFenetre, toDate, loadEvents, loadTaches, loadBesoins, typeDe, canAgenda, canTreso, gereBes });
 async function render() {
   appliquerTheme();
   const seq = ++renderSeq;
@@ -4253,7 +4183,6 @@ onAuthStateChanged(auth, async (user) => {
   }
   state.loading = false;
   render();
-  if (user && isActive()) { suivreSynchro(); caisse.viderFile(); }
-  if (!user && synchroStop) { synchroStop(); synchroStop = null; synchro = null; }
+  if (user && isActive()) caisse.viderFile();
   if (user) setTimeout(() => { const r = (location.hash || '#accueil').slice(1).split('/')[0] || 'accueil'; compter('pages', PAGES_NOM[r] ? r : 'accueil'); }, 1500);
 });
