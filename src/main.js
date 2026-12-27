@@ -1907,9 +1907,10 @@ async function remplirMembresCommission(comm) {
   const box = document.getElementById('comm-membres');
   if (!box) return;
   const noms = (l || []).filter((m) => m.nom).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-  box.innerHTML = `<section class="bloc"><h3 class="bloc-titre">👥 Membres de la commission ${esc(comm.titre)}${noms.length ? ` <span class="chip-nom">${noms.length}</span>` : ''}</h3>
+  // Repliée : on touche le titre pour voir les noms (Rémi, 27 déc.).
+  box.innerHTML = `<details class="bloc an-journal"><summary><h3 class="bloc-titre">👥 Membres de la commission ${esc(comm.titre)}${noms.length ? ` <span class="chip-nom">${noms.length}</span>` : ''}</h3></summary>
     ${noms.length ? `<div class="chips">${noms.map((m) => `<span class="chip-nom chip-pers${m.id === state.user.uid ? ' moi' : ''}">👤 ${esc(m.nom)}</span>`).join('')}</div>`
-      : `<div class="vide">${l ? 'Personne n’est encore dans cette commission.' : 'La liste des membres n’est pas disponible pour l’instant.'}</div>`}</section>`;
+      : `<div class="vide">${l ? 'Personne n’est encore dans cette commission.' : 'La liste des membres n’est pas disponible pour l’instant.'}</div>`}</details>`;
 }
 
 // ---------- Moniteur : mémo des danses et placement des présents ----------
