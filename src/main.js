@@ -1231,28 +1231,45 @@ async function screenEditer(id) {
   });
 }
 
+const membresOuverts = new Set();
+// Prénoms d'un groupe ; l'initiale du nom s'ajoute quand deux personnes du groupe ont le même prénom.
+const prenoms = (l) => {
+  const mots = l.map((m) => String(m.nom || '?').trim().split(/\s+/)), n = {};
+  mots.forEach(([p]) => { n[p.toLowerCase()] = (n[p.toLowerCase()] || 0) + 1; });
+  return mots.map((w) => (n[w[0].toLowerCase()] > 1 && w.length > 1 ? `${w[0]} ${w[w.length - 1][0].toUpperCase()}.` : w[0])).join(', ');
+};
 async function screenMembres() {
   if (!isPresidence()) { location.hash = '#accueil'; return; }
-  const membres = await loadMembres();
+  const [membres, drive] = await Promise.all([loadMembres(), chargerDrive().catch(() => null)]);
   let demandes = [];
   if (isPresidente()) {
     const s = await getDocs(query(collection(db, 'users'), where('statut', '==', 'en_attente')));
     demandes = s.docs.map((d) => ({ id: d.id, ...d.data() }));
   }
+  // Même présentation que Folk'ondres (demande de Rémi, 27 déc.) : une étiquette et une carte par groupe, avec le nombre et
+  // les prénoms ; toucher la carte ouvre les fiches. Une personne qui a plusieurs rôles est dans chacun de ses groupes.
+  const a = (...rs) => (m) => (m.roles || []).some((r) => rs.includes(r));
+  const comms = listeCommissions(drive);
   const groupes = [
-    ['🏛️ Bureau', (m) => (m.roles || []).some((r) => BUREAU.includes(r))],
-    ['🏛️ Conseil d’administration', (m) => (m.roles || []).includes('ca')],
-    ['🎯 Moniteurs', (m) => (m.roles || []).includes('entraineur')],
-    ['🦩 Danseurs échasses', (m) => (m.roles || []).includes('echasses')],
-    ['💃 Danseuses au sol', (m) => (m.roles || []).includes('sol')],
-    ['🎵 Musiciens', (m) => (m.roles || []).includes('musicien')],
-    ['👨‍👧 Parents et leurs enfants', (m) => (m.roles || []).includes('parent') || (m.enfants || []).length],
-    ['💙 Membres de l’association', (m) => (m.roles || []).includes('membre') || !(m.roles || []).length]
+    ['presidence', '🥇', 'Présidence', '#2346c8', a('presidente', 'vice_president')],
+    ['bureau', '🗂️', 'Bureau', '#8a5a1c', a('secretaire', 'tresoriere', 'bureau')],
+    ['ca', '🏛️', 'Conseil d’administration', '#3b4a8c', a('ca')],
+    ['moniteurs', '🎯', 'Moniteurs', '#b8481a', a('entraineur')],
+    ...comms.map((c) => ['c-' + c.id, emojiCommission(c.titre), 'Commission ' + c.titre, '#1f7280', (m) => (m.commissions || []).includes(c.id)]),
+    ['echasses', '🦩', 'Danseurs échasses', '#c93a55', a('echasses')],
+    ['sol', '💃', 'Danseuses au sol', '#2f62d9', a('sol')],
+    ['musiciens', '🎵', 'Musiciens', '#7a3fd6', a('musicien')],
+    ['parents', '👨‍👧', 'Parents et leurs enfants', '#b83f73', (m) => a('parent')(m) || (m.enfants || []).length > 0],
+    ['membres', '💙', 'Membres de l’association', '#1d5d8f', a('membre')]
   ];
-  // Personne ne doit disparaître de la liste (demande de Rémi) : ceux qui n'entrent dans aucun groupe vont dans « Autres ».
-  const tous = groupes.map(([, f]) => f);
+  // Personne ne doit disparaître de la liste (demande de Rémi) : sans rôle, on est « À affecter » ; un rôle inconnu va dans « Autres ».
+  const tous = groupes.map((g) => g[4]);
+  const sansRole = membres.filter((m) => !(m.roles || []).length);
   const nbEnf = membres.reduce((n, m) => n + (m.enfants || []).length, 0);
-  groupes.push(['🙂 Autres', (m) => !tous.some((f) => f(m))]);
+  groupes.push(['autres', '🙂', 'Autres', '#586074', (m) => (m.roles || []).length > 0 && !tous.some((f) => f(m))]);
+  const parNom = (x, y) => String(x.nom || '').localeCompare(String(y.nom || ''), 'fr');
+  const affectes = groupes.map(([id, emoji, titre, couleur, f]) => ({ id, emoji, titre, couleur, l: membres.filter(f).sort(parNom) })).filter((g) => g.l.length);
+  const pers = (n) => `${n} personne${n > 1 ? 's' : ''}`;
   const enfantsDe = (m) => !(m.enfants || []).length ? '' : isPresidente()
     ? `<div class="enfants muted">${m.enfants.map((en) => `<div class="enfant-ligne"><span class="grow">👶 <span class="danse-enf">${DANSE_ENF[danseEnfant(en)][0]}</span> ${esc(en.prenom)}</span>${btnDanseEnfant(m.id, en)}</div>`).join('')}</div>`
     : `<div class="enfants muted">👶 ${m.enfants.map((en) => `${DANSE_ENF[danseEnfant(en)][0]} ${esc(en.prenom)}`).join(' · ')}</div>`;
@@ -1263,23 +1280,46 @@ async function screenMembres() {
     </div>`;
   layout('Membres', `
     ${pageHead('Le groupe', '👥', 'Membres', `${membres.length} membre${membres.length > 1 ? 's' : ''} actif${membres.length > 1 ? 's' : ''}${nbEnf ? ` et ${nbEnf} enfant${nbEnf > 1 ? 's' : ''}` : ''}.${isPresidente() ? ' Vous seule pouvez changer les rôles.' : ''}`)}
-    ${demandes.length ? `<div class="section-title">🙋 Demandes d'accès (${demandes.length})</div><div class="liste">${demandes.map((m) => `<div class="item">
+    <section class="bloc">
+      <div class="mg-tete"><h3 class="bloc-titre">🙋 À affecter</h3><span class="muted">${pers(demandes.length + sansRole.length)}</span></div>
+      ${demandes.length || sansRole.length ? `<div class="liste">${demandes.map((m) => `<div class="item">
         <span class="avatar">${initiales(m.nom)}</span>
         <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="muted ellipsis">${esc(m.email)}</div></div>
         <a class="btn petit" href="#roles/${esc(m.id)}">Examiner</a>
-      </div>`).join('')}</div>` : ''}
-    <label class="field recherche"><input id="recherche" placeholder="🔎 Rechercher un nom ou un rôle…" aria-label="Rechercher"></label>
-    <div id="groupes">
-    ${groupes.map(([titre, f]) => {
-      const l = membres.filter(f);
-      return l.length ? `<div class="section-title">${esc(titre)} (${l.length})</div><div class="liste" style="margin-top:6px;margin-bottom:10px">${l.map(ligne).join('')}</div>` : '';
-    }).join('')}
-    </div>
+      </div>`).join('')}${sansRole.sort(parNom).map(ligne).join('')}</div>` : '<p class="muted" style="margin:0">Tout le monde a un rôle. 👍</p>'}
+    </section>
+    <section class="bloc">
+      <div class="mg-tete"><h3 class="bloc-titre">Membres affectés</h3><span class="muted">${pers(membres.length - sansRole.length)}</span></div>
+      <label class="field recherche"><input id="recherche" placeholder="🔎 Rechercher un nom ou un rôle…" aria-label="Rechercher"></label>
+      <div class="mg-puces">${affectes.map((g) => `<button type="button" class="mg-puce" style="--mg:${g.couleur}" data-mg="${esc(g.id)}"><span aria-hidden="true">${g.emoji}</span>${esc(g.titre)}<b>${g.l.length}</b></button>`).join('')}</div>
+      <div id="groupes">${affectes.map((g) => `<details class="mg-carte" style="--mg:${g.couleur}" data-mg-carte="${esc(g.id)}"${membresOuverts.has(g.id) ? ' open' : ''}>
+        <summary><span class="grow"><span class="mg-titre"><span aria-hidden="true">${g.emoji}</span> ${esc(g.titre)}</span><span class="mg-noms">${esc(prenoms(g.l))}</span></span><b class="mg-nb">${g.l.length}</b></summary>
+        <div class="liste">${g.l.map(ligne).join('')}</div></details>`).join('')}</div>
+      <p class="muted" id="mg-rien" hidden style="margin:0">Aucun membre trouvé.</p>
+    </section>
   `);
-  document.getElementById('recherche').addEventListener('input', (ev) => {
-    const q = ev.target.value.toLowerCase();
-    document.querySelectorAll('#groupes .item').forEach((it) => { it.style.display = it.textContent.toLowerCase().includes(q) ? '' : 'none'; });
-  });
+  const cartes = [...document.querySelectorAll('#groupes .mg-carte')], champ = document.getElementById('recherche');
+  // Les cartes ouvertes le restent au retour de la page Rôles. Pendant une recherche, l'ouverture est provisoire.
+  cartes.forEach((c) => c.querySelector('summary').addEventListener('click', () => { if (!champ.value.trim()) membresOuverts[c.open ? 'delete' : 'add'](c.dataset.mgCarte); }));
+  document.querySelectorAll('.mg-puce').forEach((b) => b.addEventListener('click', () => {
+    const c = cartes.find((x) => x.dataset.mgCarte === b.dataset.mg);
+    if (champ.value) { champ.value = ''; filtrer(); }
+    c.open = true; membresOuverts.add(b.dataset.mg);
+    c.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    c.querySelector('summary').focus({ preventScroll: true });
+  }));
+  const filtrer = () => {
+    const q = champ.value.trim().toLowerCase();
+    cartes.forEach((c) => {
+      const groupe = c.querySelector('.mg-titre').textContent.toLowerCase().includes(q);
+      let n = 0;
+      c.querySelectorAll('.item').forEach((it) => { const ok = groupe || it.textContent.toLowerCase().includes(q); it.style.display = ok ? '' : 'none'; if (ok) n++; });
+      c.hidden = !n;
+      c.open = q ? n > 0 : membresOuverts.has(c.dataset.mgCarte);
+    });
+    document.getElementById('mg-rien').hidden = cartes.some((c) => !c.hidden);
+  };
+  champ.addEventListener('input', filtrer);
 }
 
 async function screenRoles(uid) {

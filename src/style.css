@@ -1487,3 +1487,21 @@ body:has(.ct) .saison { display: none !important; }
 .voeux-feux.fin { opacity: 0; }
 /* Mémo : personnes placées dans une danse mais sorties des réponses. */
 .memo-sortis { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1.5px dashed #e0a030; border-radius: 12px; background: #fff7e3; }
+/* Page Membres : étiquettes et cartes par groupe, comme dans Folk'ondres. --mg = couleur du groupe. */
+.mg-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mg-tete .bloc-titre { font-size: 19px; }
+.mg-puces { display: flex; flex-wrap: wrap; gap: 8px; }
+.mg-puce { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 4px 8px 4px 12px; border: 1.5px solid var(--mg); border-radius: 999px; background: #fff; color: var(--mg); font-size: 14px; font-weight: 800; text-align: left; cursor: pointer; }
+.mg-puce b, .mg-nb { flex: none; min-width: 28px; padding: 3px 8px; border-radius: 999px; background: var(--mg); color: #fff; font-size: 13px; font-weight: 800; text-align: center; }
+#groupes { display: flex; flex-direction: column; gap: 12px; }
+.mg-carte { border: 1px solid #d5e4ef; border-left: 6px solid var(--mg); border-radius: 14px; background: #f6fafd; overflow: hidden; }
+.mg-carte[hidden] { display: none; }
+.mg-carte summary { display: flex; align-items: center; gap: 12px; padding: 13px 14px; cursor: pointer; list-style: none; }
+.mg-carte summary::-webkit-details-marker { display: none; }
+.mg-carte summary .grow { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mg-carte summary::after { content: '▾'; font-size: 16px; color: var(--mg); transition: transform .2s; }
+.mg-carte[open] summary::after { transform: rotate(180deg); }
+.mg-titre { font-family: Fredoka, sans-serif; font-size: 17px; font-weight: 600; color: var(--mg); }
+.mg-noms { color: var(--gris); font-size: 14px; overflow-wrap: anywhere; }
+.mg-carte > .liste { border-radius: 0; border-width: 1px 0 0; box-shadow: none; }
+.mg-puce:focus-visible, .mg-carte summary:focus-visible { outline: 3px solid var(--mg); outline-offset: -3px; }
