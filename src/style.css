@@ -1450,7 +1450,7 @@ body:has(.ct) .saison { display: none !important; }
 .dup-verif ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 240px; overflow: auto; }
 .dup-verif li { display: grid; gap: 1px; padding: 7px 0; border-top: 1px solid var(--beige-fonce); font-size: 14px; }
 .dup-repris { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
-/* Boîte à idées des événements */
+/* Boîte à idées de la commission Événementiel */
 .idee { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 16px; border: 2px solid #f1d98c; background: #fffcf2; }
 .idee .grow { min-width: 0; }
 .idee-ico { font-size: 24px; line-height: 1.2; }
