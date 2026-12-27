@@ -1458,3 +1458,30 @@ body:has(.ct) .saison { display: none !important; }
 .idee .grow { min-width: 0; }
 .idee-ico { font-size: 24px; line-height: 1.2; }
 .idee-txt { margin: 0 0 4px; font-weight: 700; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* ---------- Nouvel An : carte de vœux du conseil d'administration et feu d'artifice (src/voeux.js) ---------- */
+/* Great Vibes (licence libre OFL), réduite aux lettres de « Bonne année » et aux chiffres */
+@font-face { font-family: "Great Vibes Voeux"; src: url("./great-vibes-voeux.woff2") format("woff2"); }
+.theme-nouvelan .hero { background: linear-gradient(135deg, #2f86c6, #1d5d8f 50%, #0b2747); }
+.hero-nouvelan { padding-top: 44px; }
+.nouvelan-titre { background: linear-gradient(135deg, #0b2747, #1d5d8f); color: #ffe9a8; }
+.voeux-fond { position: fixed; inset: 0; z-index: 50; background: rgba(5, 18, 38, .78); display: grid; place-items: center; animation: fondu .3s ease;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 14px calc(12px + env(safe-area-inset-bottom, 0px)); }
+.voeux { width: 100%; display: grid; justify-items: center; gap: 12px; }
+.voeux-carte { position: relative; container-type: inline-size; aspect-ratio: 900 / 1290; overflow: hidden; border-radius: 20px;
+  width: min(100%, 520px, calc((100vh - 90px) * .697)); width: min(100%, 520px, calc((100dvh - 90px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * .697));
+  background: linear-gradient(180deg, #061630, #0e2f57 30%, #1d5d8f 50%, #1d5d8f); box-shadow: 0 0 0 3px #f2c14e, 0 20px 60px rgba(0, 0, 0, .55); }
+.voeux-photo { position: absolute; left: 0; top: 29.5%; width: 100%; height: auto; display: block;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 34%); mask-image: linear-gradient(180deg, transparent, #000 34%); }
+.voeux-ciel { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
+.voeux-titre { font-family: "Great Vibes Voeux", cursive; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .6)); }
+.voeux-mot { position: absolute; left: 0; right: 0; bottom: 0; height: 21%; display: grid; grid-template-columns: minmax(0, 1fr) 26cqi; align-items: center; gap: 2cqi; padding: 0 3cqi 0 5cqi;
+  background: linear-gradient(180deg, #fff, #e4f1fa); border-top: 3px solid #f2c14e; color: #12324f; }
+.voeux-mot p { margin: 0; font-size: 4.2cqi; font-weight: 800; line-height: 1.3; }
+.voeux-mot .voeux-signe { margin-top: 1.4cqi; font-size: 3.7cqi; font-weight: 700; color: #1d5d8f; }
+.voeux-mot img { width: 100%; height: auto; display: block; mix-blend-mode: multiply; }
+.voeux-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .85); background: #0b2747; color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+.voeux-ok { min-height: 48px; padding: 0 28px; border-radius: 999px; border: 2px solid #f2c14e; background: #0b2747; color: #fff; font-size: 17px; font-weight: 800; cursor: pointer; }
+.voeux-x:focus-visible, .voeux-ok:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.voeux-feux { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 49; pointer-events: none; background: rgba(5, 18, 38, .66); transition: opacity .35s; animation: fondu .3s ease; }
+.voeux-feux.fin { opacity: 0; }
