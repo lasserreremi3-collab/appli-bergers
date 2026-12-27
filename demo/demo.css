@@ -2,3 +2,4 @@
 #demo-bandeau button { font: inherit; font-weight: 800; border: 0; border-radius: 999px; padding: 6px 12px; background: #f2c14e; color: #12324f; cursor: pointer; white-space: nowrap; min-height: 32px; }
 @media (max-width: 520px) { #demo-bandeau { border-radius: 14px; font-size: 12px; } }
 body { padding-bottom: 64px; }
+body:has(.voeux-fond) #demo-bandeau { display: none; }

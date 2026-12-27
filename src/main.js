@@ -12,6 +12,7 @@ import { firebaseConfig, OWNER_EMAIL } from './config.js';
 import { creerCaisse } from './caisse.js';
 import { creerDuplication } from './dupliquer.js';
 import { creerIdees } from './idees.js';
+import { creerVoeux, anneeVoeux, periodeVoeux } from './voeux.js';
 
 // ---------- Firebase ----------
 const useEmulators = import.meta.env.VITE_USE_EMULATORS === '1';
@@ -651,7 +652,7 @@ async function screenAccueil() {
     return (peutRepondre(e) ? `<div class="rdv-ligne">${ligne}${boutonsPresence(e.id, mine)}</div>` : ligne) + zoneEnfants(e);
   };
   layout('Accueil', `
-    <section class="hero${themeDuJour() === 'noel' ? ' hero-noel' : ''}">${decorSaison()}
+    <section class="hero${{ noel: ' hero-noel', nouvelan: ' hero-nouvelan' }[themeDuJour()] || ''}">${decorSaison()}
       <div class="hero-txt">
         <p class="hero-date">${esc(now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
         <h2>Bonjour ${prenom} ! <span class="coucou" aria-hidden="true">👋</span></h2>
@@ -3874,6 +3875,7 @@ async function activerNotifs(demander) {
 // Notifications obligatoires (demande de Rémi) : à chaque ouverture, tant qu'elles ne sont pas activées, une fenêtre le demande.
 // (Le navigateur exige que la personne touche « Autoriser » elle-même : on ne peut pas l'activer à sa place.)
 function demanderNotifs() {
+  if (voeux.ouverte()) { setTimeout(demanderNotifs, 3500); return; } // d'abord la carte de vœux et son feu d'artifice
   const e = notifEtat();
   if (e === 'ok' || e === 'impossible' || document.querySelector('.fenetre-fond')) return;
   fenetre('🔔 Notifications', `<div class="vue-col" style="gap:10px">${carteNotifs(false).replace('<h3 class="bloc-titre">🔔 Notifications</h3>', '')}</div>`);
@@ -4164,8 +4166,8 @@ document.addEventListener('click', (ev) => {
 // ---------- Routeur ----------
 let renderSeq = 0;
 // ---------- Thèmes de saison (demande de Rémi) ----------
-// Noël (1er déc. → 5 janv.) : neige ; Pâques (une semaine avant → une semaine après) ; été (21 juin → 31 août) ; Halloween (20 oct. → 2 nov.).
-// En dehors de ces périodes : rien. Aperçu possible avec ?theme=noel|paques|ete|halloween dans l'adresse.
+// Noël (1er → 31 déc.) : neige ; Nouvel An (1er → 11 janv.) : carte de vœux et feu d'artifice (src/voeux.js) ; Pâques (une semaine avant → une semaine après) ; été (21 juin → 31 août) ; Halloween (20 oct. → 2 nov.).
+// En dehors de ces périodes : rien. Aperçu possible avec ?theme=noel|nouvelan|paques|ete|halloween dans l'adresse.
 function datePaques(y) {
   const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
   const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
@@ -4174,6 +4176,7 @@ function datePaques(y) {
 }
 const THEMES = {
   noel: { motifs: [], neige: true, message: '🎄 Joyeuses fêtes !' },
+  nouvelan: { motifs: [], message: '🎆 Bonne année !' },
   paques: { motifs: ['🥚', '🐣', '🌷', '🐰', '🌼'], message: '🐣 Joyeuses Pâques !' },
   ete: { motifs: ['☀️', '🌻', '🏖️', '🍉', '🌴'], message: '☀️ Bel été !' },
   halloween: { motifs: ['🎃', '🦇', '👻', '🕸️', '🍬'], message: '🎃 Joyeux Halloween !' }
@@ -4182,7 +4185,8 @@ function themeDuJour(d = new Date()) {
   const forcé = new URLSearchParams(location.search).get('theme');
   if (forcé && THEMES[forcé]) return forcé;
   const m = d.getMonth(), j = d.getDate(), y = d.getFullYear();
-  if (m === 11 || (m === 0 && j <= 5)) return 'noel';
+  if (m === 11) return 'noel';
+  if (periodeVoeux(d)) return 'nouvelan';
   const p = datePaques(y), ecart = (d - p) / 86400e3;
   if (ecart >= -7 && ecart <= 8) return 'paques';
   if ((m === 5 && j >= 21) || m === 6 || m === 7) return 'ete';
@@ -4193,8 +4197,9 @@ function appliquerTheme() {
   const t = themeDuJour();
   Object.keys(THEMES).forEach((k) => document.body.classList.toggle('theme-' + k, k === t));
   document.querySelectorAll('.saison').forEach((x) => { if (x.dataset.t !== t) x.remove(); });
-  if (!t || document.querySelector('.saison')) return;
-  const th = THEMES[t], calque = document.createElement('div');
+  const th = THEMES[t];
+  if (!th || !(th.neige || th.motifs.length) || document.querySelector('.saison')) return;
+  const calque = document.createElement('div');
   calque.className = 'saison saison-' + t; calque.dataset.t = t; calque.setAttribute('aria-hidden', 'true');
   const n = th.neige ? 90 : 16;
   for (let i = 0; i < n; i++) {
@@ -4214,9 +4219,11 @@ function appliquerTheme() {
   }
   document.body.appendChild(calque);
 }
-const messageSaison = () => { const t = themeDuJour(); return t && t !== 'noel' ? `<span class="msg-saison">${THEMES[t].message}</span>` : ''; };
+const messageSaison = () => { const t = themeDuJour(); return t && t !== 'noel' && t !== 'nouvelan' ? `<span class="msg-saison">${THEMES[t].message}</span>` : ''; };
 // Noël (demande de Rémi) : guirlande de houx et boules autour de l'encart, « Joyeuses fêtes » en haut qui coupe la guirlande.
-const decorSaison = () => (themeDuJour() === 'noel' ? `<div class="guirlande" aria-hidden="true"></div><span class="guirlande-titre">🎄 ${esc(THEMES.noel.message.replace(/^\S+\s*/, ''))} 🎁</span>` : '');
+const decorSaison = () => (themeDuJour() === 'noel' ? `<div class="guirlande" aria-hidden="true"></div><span class="guirlande-titre">🎄 ${esc(THEMES.noel.message.replace(/^\S+\s*/, ''))} 🎁</span>` :
+  themeDuJour() === 'nouvelan' ? `<span class="guirlande-titre nouvelan-titre">🎆 Bonne année ${anneeVoeux()} ! 🎆</span>` : '');
+const voeux = creerVoeux({ actif: () => themeDuJour() === 'nouvelan' && !!state.user && isActive() });
 // ---------- Caisses des événements (src/caisse.js) ----------
 const caisse = creerCaisse({ db, state, esc, toast, safe, fenetre, fermerFenetre, layout, pageHead, canTreso, loadMembres, trouverProjet, toDate, proposerPdf });
 const duplication = creerDuplication({ db, state, esc, toast, safe, fenetre, fermerFenetre, toDate, loadEvents, loadTaches, loadBesoins, typeDe, canAgenda, canTreso, gereBes });
@@ -4236,6 +4243,7 @@ async function render() {
     };
     if (seq !== renderSeq) return;
     await (screens[route] || screenAccueil)();
+    if (seq === renderSeq && (route === 'accueil' || !screens[route])) voeux.montrer();
   } catch (e) {
     console.error(e);
     layout('Erreur', `<div class="alerte">Impossible de charger cette page (${esc(e.code || e.message)}).</div>`);
