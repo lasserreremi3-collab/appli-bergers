@@ -297,6 +297,12 @@ test('parents : ils inscrivent leurs enfants (sans compte) aux sorties et entra�
   await assertSucceeds(getDoc(doc(pa, 'evenements', 'e1')));
   await assertSucceeds(updateDoc(doc(pa, 'users', 'papa'), { enfants: [{ id: 'k1', prenom: 'Léa', categorie: 'sol' }] }));
   await assertSucceeds(setDoc(doc(pa, 'evenements', 'e1', 'presences', 'papa__k1'), { reponse: 'oui', categorie: 'sol', nom: 'Léa', parent: 'papa', enfant: true }));
+  // Danse de l'enfant (sol ou échasses) : la présidence peut la changer ; le parent garde la main sur sa propre fiche ; personne d'autre.
+  const danse = (qui, categorie) => updateDoc(doc(as(qui), 'users', 'papa'), { enfants: [{ id: 'k1', prenom: 'Léa', categorie }] });
+  await assertSucceeds(danse('papa', 'echasses'));
+  await assertSucceeds(danse('presidente', 'sol'));
+  await assertFails(danse('membre', 'echasses'));
+  await assertFails(danse('secretaire', 'echasses'));
   await assertFails(setDoc(doc(pa, 'evenements', 'e1', 'presences', 'membre'), { reponse: 'oui' }));
   await assertFails(setDoc(doc(pa, 'evenements', 'e1', 'presences', 'membre__k1'), { reponse: 'oui' }));
   await assertFails(setDoc(doc(as('membre'), 'evenements', 'e1', 'presences', 'membre__k1'), { reponse: 'oui' }));

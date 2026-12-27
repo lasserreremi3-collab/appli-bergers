@@ -490,10 +490,15 @@ async function loadSub(path) {
 }
 // Nom à jour (Rémi, 16 déc.) : une réponse garde le nom du moment où la personne a répondu ;
 // on affiche le nom actuel de sa fiche membre (et le prénom actuel de l'enfant).
+// Même chose pour la danse de l'enfant (Rémi, 27 déc.) : sol ou échasses suit sa fiche, sans réécrire les réponses déjà données.
+const danseEnfant = (en) => (en.categorie === 'echasses' ? 'echasses' : 'sol');
+const DANSE_ENF = { echasses: ['🦩', 'Échasses'], sol: ['💃', 'Au sol'] };
+// Bouton pour passer un enfant du sol aux échasses, ou l'inverse : seulement la présidence, dans la page Membres (Rémi, 27 déc.).
+const btnDanseEnfant = (uid, en) => { const v = danseEnfant(en) === 'echasses' ? 'sol' : 'echasses'; return `<button type="button" class="btn secondaire petit btn-danse" data-action="enfant-danse" data-uid="${esc(uid)}" data-id="${esc(en.id)}" data-v="${v}" aria-label="Passer ${esc(en.prenom)} en ${DANSE_ENF[v][1].toLowerCase()}">🔄 Passer en ${DANSE_ENF[v][0]}</button>`; };
 function nomsAJour(pres, membres) {
   (membres || []).forEach((m) => {
     if (pres[m.id] && m.nom) pres[m.id].nom = m.nom;
-    (m.enfants || []).forEach((en) => { const p = pres[m.id + '__' + en.id]; if (p && en.prenom) p.nom = en.prenom + (p.enfant && !p.manuel ? ' (enfant de ' + (m.nom || '') + ')' : ''); });
+    (m.enfants || []).forEach((en) => { const p = pres[m.id + '__' + en.id]; if (p && en.prenom) p.nom = en.prenom + (p.enfant && !p.manuel ? ' (enfant de ' + (m.nom || '') + ')' : ''); if (p) p.categorie = danseEnfant(en); });
   });
 }
 async function loadMembres() {
@@ -826,12 +831,13 @@ async function screenEvenement(id) {
   const d = toDate(e.debut);
   const fin = toDate(e.fin);
   const oui = Object.values(pres).filter((p) => p.reponse === 'oui');
-  const nEch = oui.filter((p) => p.categorie === 'echasses').length;
-  const nSol = oui.filter((p) => p.categorie === 'sol').length;
   const musOui = oui.filter((p) => p.categorie === 'musicien');
   const mine = pres[state.user.uid];
   const memo = (e.type !== 'evenement' && voitTout()) ? await getDoc(doc(db, 'evenements', id, 'memo', 'main')).then((x) => (x.exists() ? x.data() : null)).catch(() => null) : null;
-  if (memo || isBureau() || isEntraineur()) nomsAJour(pres, await loadMembres().catch(() => []));
+  if (memo || isBureau() || isEntraineur() || (voitTout() && Object.values(pres).some((p) => p.enfant))) nomsAJour(pres, await loadMembres().catch(() => []));
+  else if (mesEnfants().length) nomsAJour(pres, [{ ...state.profil, id: state.user.uid }]);
+  const nEch = oui.filter((p) => p.categorie === 'echasses').length;
+  const nSol = oui.filter((p) => p.categorie === 'sol').length;
   const avecDanseurs = (e.besoinEchasses || 0) + (e.besoinSol || 0) > 0;
   const pct = (n, b) => (b ? Math.min(100, Math.round((n / b) * 100)) : 0);
   const taches = e.taches || [];
@@ -1235,8 +1241,9 @@ async function screenMembres() {
   const tous = groupes.map(([, f]) => f);
   const nbEnf = membres.reduce((n, m) => n + (m.enfants || []).length, 0);
   groupes.push(['🙂 Autres', (m) => !tous.some((f) => f(m))]);
-  const CAT_ENF = { echasses: '🦩', sol: '💃', musicien: '🎵' };
-  const enfantsDe = (m) => (m.enfants || []).length ? `<div class="enfants muted">👶 ${(m.enfants || []).map((e) => `${CAT_ENF[e.categorie] || '🙂'} ${esc(e.prenom)}`).join(' · ')}</div>` : '';
+  const enfantsDe = (m) => !(m.enfants || []).length ? '' : isPresidente()
+    ? `<div class="enfants muted">${m.enfants.map((en) => `<div class="enfant-ligne"><span class="grow">👶 <span class="danse-enf">${DANSE_ENF[danseEnfant(en)][0]}</span> ${esc(en.prenom)}</span>${btnDanseEnfant(m.id, en)}</div>`).join('')}</div>`
+    : `<div class="enfants muted">👶 ${m.enfants.map((en) => `${DANSE_ENF[danseEnfant(en)][0]} ${esc(en.prenom)}`).join(' · ')}</div>`;
   const ligne = (m) => `<div class="item">
       ${m.photo ? `<img class="avatar" src="${safeUrl(m.photo)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${initiales(m.nom)}</span>`}
       <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="badges">${roleBadgesCourts(m.roles, true) || '<span class="muted">Sans rôle</span>'}</div>${enfantsDe(m)}${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}</div>
@@ -2001,12 +2008,16 @@ async function screenEntraineur(param) {
   // Seulement les sorties et les entraînements (demande de Rémi) : pas les événements, y compris ceux des agendas Google reliés.
   const evts = (await loadEvents()).filter((e) => ['entrainement', 'sortie'].includes(e.externe ? genreExt(e) : e.type) && toDate(e.debut) >= now && toDate(e.debut) < fin);
   const memos = {}, nbOui = {}, nbMus = {}, nbCat = {};
+  const membresP = loadMembres().catch(() => []);
   await Promise.all(evts.slice(0, 30).map(async (e) => {
     const [m, p] = await Promise.all([getDoc(memoDoc(e.id)).catch(() => null), getDocs(collection(db, ...evPath(e.id), presColl(e.id))).catch(() => null)]);
     if (m && m.exists()) memos[e.id] = m.data();
     nbOui[e.id] = p ? p.docs.filter((d) => d.data().reponse === 'oui').length : 0;
     nbMus[e.id] = p ? p.docs.filter((d) => d.data().reponse === 'oui' && d.data().categorie === 'musicien').length : 0;
-    nbCat[e.id] = { echasses: p ? p.docs.filter((d) => d.data().reponse === 'oui' && d.data().categorie === 'echasses').length : 0, sol: p ? p.docs.filter((d) => d.data().reponse === 'oui' && d.data().categorie === 'sol').length : 0 };
+    const pres = Object.fromEntries((p ? p.docs : []).map((d) => [d.id, d.data()]));
+    nomsAJour(pres, await membresP);
+    const nbDanse = (c) => Object.values(pres).filter((x) => x.reponse === 'oui' && x.categorie === c).length;
+    nbCat[e.id] = { echasses: nbDanse('echasses'), sol: nbDanse('sol') };
   }));
   // État du mémo, pour voir d'un coup d'œil ce qu'il reste à faire (demande de Rémi : plus facile et ludique).
   const etatMemo = (m) => { const l = (m && m.danses) || []; if (!l.length) return ['afaire', '⚠️ À préparer']; return l.every((x) => (x.danseurs || []).length) ? ['pret', '✅ Prêt'] : ['encours', '✏️ En cours']; };
@@ -3484,7 +3495,7 @@ const ACTIONS_NOM = {
   'del-event': '🗑️ Supprimer un rendez-vous', dupliquer: '📄 Dupliquer un rendez-vous', 'notifs-on': '🔔 Activer les notifications', 'voir-lettre': '📄 Lire une convocation', 'tache-export': '⬇️ Exporter les tâches',
   'part-extraire': '📤 Extraire la participation', 'part-csv': '⬇️ Fichier de participation', musiciens: '🎶 Demander des musiciens', 'treso-form': '💰 Saisir une opération',
   'form-memo': '💾 Enregistrer un mémo', 'form-tache': '✅ Créer une tâche', 'form-cv': '📨 Faire une convocation', 'form-ct': '📝 Enregistrer un contrat', 'form-treso': '💰 Enregistrer une opération',
-  'form-enfant': '👧 Ajouter un enfant', 'form-ext': '✏️ Modifier un rendez-vous d’agenda', 'adh-form': '📋 Ajouter un membre au fichier', 'adh-cotis': '💶 Cocher une cotisation (fichier)', cotis: '💶 Cocher une cotisation'
+  'form-enfant': '👧 Ajouter un enfant', 'enfant-danse': '🔄 Changer la danse d’un enfant', 'form-ext': '✏️ Modifier un rendez-vous d’agenda', 'adh-form': '📋 Ajouter un membre au fichier', 'adh-cotis': '💶 Cocher une cotisation (fichier)', cotis: '💶 Cocher une cotisation'
 };
 const suivi = { pages: {}, actions: {}, n: 0, minuteur: null, page: '' };
 const jourLocal = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -3990,6 +4001,20 @@ const actions = {
     if (!e) { location.hash = '#evenement/' + el.dataset.id; return; }
     fenetre(`${TYPE_EMOJI[e.type] || ''} ${TYPES[e.type] || 'Événement'}`, resumeEvt(e));
   },
+  'enfant-danse': (el) => safe(async () => {
+    // Relit la fiche juste avant : le parent a pu ajouter un enfant entre-temps. L'identifiant ne change pas, donc les réponses restent.
+    const { uid, id, v } = el.dataset, ref = doc(db, 'users', uid), s = await getDoc(ref);
+    const enfants = (s.exists() && s.data().enfants) || [], en = enfants.find((x) => x.id === id);
+    if (!en) { toast('Cet enfant n’est plus dans la liste.'); render(); return; }
+    await updateDoc(ref, { enfants: enfants.map((x) => (x.id === id ? { ...x, categorie: v } : x)) });
+    toast(`${DANSE_ENF[v][0]} ${en.prenom} : ${DANSE_ENF[v][1].toLowerCase()}, réponses gardées`);
+    if (uid === state.user.uid) await loadProfil();
+    // Mise à jour sur place, sans remonter en haut de la liste (un parent peut être dans plusieurs groupes).
+    document.querySelectorAll(`[data-action="enfant-danse"][data-uid="${CSS.escape(uid)}"][data-id="${CSS.escape(id)}"]`).forEach((b) => {
+      b.closest('.enfant-ligne').querySelector('.danse-enf').textContent = DANSE_ENF[v][0];
+      b.outerHTML = btnDanseEnfant(uid, { ...en, categorie: v });
+    });
+  }),
   'enfant-suppr': (el) => { const p = state.profil || {}, en = (p.enfants || []).find((x) => x.id === el.dataset.id); if (en && confirm(`Retirer ${en.prenom} de vos enfants ?`)) safe(async () => { await updateDoc(doc(db, 'users', state.user.uid), { enfants: (p.enfants || []).filter((x) => x.id !== en.id) }); await loadProfil(); render(); }); },
   repondre: (el) => safe(async () => {
     if (verrouille(el.dataset.id)) { toast(MSG_VERROU); return; }
