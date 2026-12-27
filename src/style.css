@@ -956,6 +956,9 @@ img, video, iframe, table { max-width: 100%; }
 .enfants-titre { font-size: 12.5px; font-weight: 800; color: #b23f71; }
 .enfant-ligne { display: flex; align-items: center; gap: 8px; }
 .enfant-ligne .grow { overflow-wrap: anywhere; font-weight: 700; }
+.surnom { color: var(--gris); font-size: 13.5px; overflow-wrap: anywhere; }
+.surnom:empty { display: none; }
+.membre-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
 .btn-danse { flex: none; white-space: nowrap; }
 .enfants .enfant-ligne { margin-top: 6px; }
 .enfants .btn-danse { min-height: 34px; padding: 0 9px; font-size: 12.5px; }

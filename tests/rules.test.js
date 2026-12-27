@@ -65,6 +65,16 @@ test('seule la présidente change les rôles et valide les accès', async () => 
   await assertSucceeds(updateDoc(doc(as('membre'), 'users', 'membre'), { nom: 'Nouveau nom', telephone: '0600000000' }));
 });
 
+test('surnom : rempli par la présidence seulement', async () => {
+  await assertSucceeds(updateDoc(doc(as('presidente'), 'users', 'danseur'), { surnom: 'Titi' }));
+  await assertSucceeds(updateDoc(doc(as('vice'), 'users', 'danseur'), { surnom: '' }));
+  await assertFails(updateDoc(doc(as('presidente'), 'users', 'danseur'), { surnom: 'x'.repeat(31) }));
+  await assertFails(updateDoc(doc(as('danseur'), 'users', 'danseur'), { surnom: 'Moi' }));
+  await assertFails(updateDoc(doc(as('secretaire'), 'users', 'danseur'), { surnom: 'Titi' }));
+  await updateDoc(doc(as('presidente'), 'users', 'danseur'), { surnom: 'Titi' });
+  await assertSucceeds(updateDoc(doc(as('danseur'), 'users', 'danseur'), { nom: 'Nouveau nom' }));
+});
+
 test('la Gmail des Bergers est administratrice', async () => {
   const db = as('owner', OWNER);
   await assertSucceeds(setDoc(doc(db, 'users', 'owner'), { nom: 'Bergers', email: OWNER, photo: '', statut: 'actif', roles: ['presidente'], creeLe: 1 }));
