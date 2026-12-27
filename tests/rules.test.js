@@ -486,3 +486,30 @@ test('caisses : la trésorerie gère, les personnes choisies encaissent tant que
   await assertSucceeds(deleteDoc(vente('tresoriere', 'kvice', 'a')));
   await assertSucceeds(deleteDoc(doc(as('tresoriere'), 'caisses', 'kvice')));
 });
+
+test('boîte à idées : la commission Événementiel ajoute, chacun gère ses idées, le bureau lit', async () => {
+  const idee = (uid, o = {}) => ({ evId: 'e9', evTitre: 'Fête', evDebut: 3, texte: 'Initiation aux échasses', cat: 'animation', par: uid, parNom: uid, le: 1, ...o });
+  const ref = (uid, id) => doc(as(uid), 'idees', id);
+  // Tant que la commission n'est pas reconnue, ses membres n'ont aucun accès.
+  await assertFails(setDoc(ref('commis', 'i1'), idee('commis')));
+  await assertSucceeds(setDoc(doc(as('vice'), 'besoinsConf', 'main'), { comm: 'c1' }));
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'users', 'autreComm'), { nom: 'A', statut: 'actif', roles: ['membre'], commissions: ['c2'] }));
+  await assertSucceeds(setDoc(ref('commis', 'i1'), idee('commis')));
+  await assertSucceeds(setDoc(ref('presidente', 'i2'), idee('presidente')));
+  for (const u of ['membre', 'danseur', 'autreComm', 'bureau', 'secretaire', 'tresoriere', 'attente']) await assertFails(setDoc(ref(u, 'x' + u), idee(u)));
+  await assertFails(setDoc(ref('commis', 'i3'), idee('vice')));
+  await assertFails(setDoc(ref('commis', 'i3'), idee('commis', { texte: '' })));
+  await assertFails(setDoc(ref('commis', 'i3'), idee('commis', { texte: 'x'.repeat(501) })));
+  await assertFails(setDoc(ref('commis', 'i3'), idee('commis', { cat: 'zzz' })));
+  const liste = (u) => getDocs(query(collection(as(u), 'idees'), where('evId', '==', 'e9')));
+  for (const u of ['commis', 'bureau', 'secretaire', 'tresoriere', 'vice']) await assertSucceeds(liste(u));
+  for (const u of ['membre', 'danseur', 'autreComm', 'attente']) await assertFails(liste(u));
+  await assertSucceeds(updateDoc(ref('commis', 'i1'), { texte: 'Course en sac', cat: 'autre', majLe: 2 }));
+  await assertFails(updateDoc(ref('commis', 'i1'), { par: 'vice' }));
+  await assertFails(updateDoc(ref('commis', 'i2'), { texte: 'Autre' }));
+  await assertFails(deleteDoc(ref('commis', 'i2')));
+  await assertFails(deleteDoc(ref('secretaire', 'i1')));
+  await assertSucceeds(updateDoc(ref('vice', 'i1'), { texte: 'Course en sac à deux' }));
+  await assertSucceeds(deleteDoc(ref('commis', 'i1')));
+  await assertSucceeds(deleteDoc(ref('presidente', 'i2')));
+});
