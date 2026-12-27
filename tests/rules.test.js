@@ -516,3 +516,18 @@ test('boîte à idées : la commission Événementiel ajoute, chacun gère ses i
   await assertSucceeds(deleteDoc(ref('commis', 'i1')));
   await assertSucceeds(deleteDoc(ref('presidente', 'i2')));
 });
+
+test('membres d’une commission : noms lus par le bureau et la commission, jamais les fiches complètes', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    for (const c of ['c1', 'c2']) await setDoc(doc(ctx.firestore(), 'commissionsMembres', c), { membres: [{ id: 'commis', nom: 'commis' }] });
+  });
+  const ref = (u, c) => doc(as(u), 'commissionsMembres', c);
+  for (const u of ['commis', 'bureau', 'secretaire', 'tresoriere', 'vice', 'presidente']) await assertSucceeds(getDoc(ref(u, 'c1')));
+  for (const u of ['membre', 'danseur', 'attente']) await assertFails(getDoc(ref(u, 'c1')));
+  await assertFails(getDoc(ref('commis', 'c2')));
+  for (const u of ['commis', 'presidente']) await assertFails(setDoc(ref(u, 'c1'), { membres: [] }));
+  // Même requête que l'appli : ouverte au bureau et aux danseurs, fermée aux simples membres (e-mails, téléphones).
+  const fiches = (u) => getDocs(query(collection(as(u), 'users'), where('commissions', 'array-contains', 'c1')));
+  for (const u of ['bureau', 'danseur']) await assertSucceeds(fiches(u));
+  await assertFails(fiches('commis'));
+});

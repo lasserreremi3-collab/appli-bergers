@@ -208,6 +208,13 @@ service cloud.firestore {
         && request.resource.data.takers.diff(resource.data.takers).affectedKeys().hasOnly([request.auth.uid]));
     }
 
+    // Noms des membres de chaque commission (Rémi, 27 déc.), sans e-mail ni téléphone : écrits par la synchro,
+    // lus par le bureau et par les membres de cette commission.
+    match /commissionsMembres/{comm} {
+      allow read: if isBureau() || (isActive() && myCommissions().hasAny([comm]));
+      allow write: if false;
+    }
+
     // Boîte à idées de la commission Événementiel (Rémi, 27 déc.), une seule liste : la commission Événementiel et la présidence ajoutent ;
     // chacun modifie ou retire ses propres idées, la présidence toutes. Le bureau lit.
     match /idees/{id} {
