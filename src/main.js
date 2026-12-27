@@ -1885,9 +1885,31 @@ async function screenCommissions(param) {
     <section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher dans la commission…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
     <div id="vue-bureau" class="vue-col">${contenuDossier(drive, param, false)}</div>
+    ${comm.id === param ? '<div id="comm-membres"></div>' : ''}
   `, { back: true });
   brancherRecherche(drive, sousArbre(drive, param));
+  if (comm.id === param) remplirMembresCommission(comm);
   if (comm.id === param && commAReparations(comm.titre)) remplirReparations(comm);
+}
+// Membres de la commission, tout en bas de sa page, comme dans Folk'ondres (demande de Rémi, 27 déc.).
+// Les fiches users (e-mail, téléphone, enfants) restent fermées aux simples membres : ils lisent la copie
+// des noms seuls, commissionsMembres/<id>, tenue à jour par scripts/sync-commissions.mjs.
+async function membresCommission(id) {
+  if (voitTout()) {
+    const s = await getDocs(query(collection(db, 'users'), where('commissions', 'array-contains', id)));
+    return s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((m) => m.statut === 'actif').map((m) => ({ id: m.id, nom: m.nom }));
+  }
+  const s = await getDoc(doc(db, 'commissionsMembres', id));
+  return s.exists() ? s.data().membres || [] : null;
+}
+async function remplirMembresCommission(comm) {
+  const l = await membresCommission(comm.id).catch(() => null);
+  const box = document.getElementById('comm-membres');
+  if (!box) return;
+  const noms = (l || []).filter((m) => m.nom).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  box.innerHTML = `<section class="bloc"><h3 class="bloc-titre">👥 Membres de la commission ${esc(comm.titre)}${noms.length ? ` <span class="chip-nom">${noms.length}</span>` : ''}</h3>
+    ${noms.length ? `<div class="chips">${noms.map((m) => `<span class="chip-nom chip-pers${m.id === state.user.uid ? ' moi' : ''}">👤 ${esc(m.nom)}</span>`).join('')}</div>`
+      : `<div class="vide">${l ? 'Personne n’est encore dans cette commission.' : 'La liste des membres n’est pas disponible pour l’instant.'}</div>`}</section>`;
 }
 
 // ---------- Moniteur : mémo des danses et placement des présents ----------
