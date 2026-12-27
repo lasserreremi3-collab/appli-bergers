@@ -1039,7 +1039,7 @@ async function screenProjet(id) {
   id = decodeURIComponent(id || '');
   const e = await trouverProjet(id);
   if (!e) { layout('Introuvable', '<p>Cet événement n’existe plus.</p><a class="btn" href="#evenements">← Événements</a>', { back: true }); return; }
-  const [taches, besoins, tuileCaisses, tuileIdees] = await Promise.all([loadTaches(id), loadBesoins(id), caisse.tuile(id), idees.tuile(id)]);
+  const [taches, besoins, tuileCaisses] = await Promise.all([loadTaches(id), loadBesoins(id), caisse.tuile(id)]);
   const membres = isSecretariat() ? (await loadMembres().catch(() => [])).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr')) : [];
   const moi = state.user.uid, st = etatProjet(e), type = typeDe(e) || 'evenement';
   const faites = taches.filter((t) => t.statut === 'fait').length;
@@ -1073,7 +1073,7 @@ async function screenProjet(id) {
       <span class="ph-jx ${st.cls}">${st.txt}</span>
     </section>
     <div class="row wrap projet-actions">${e.externe ? `<button class="btn secondaire petit" data-action="resume-evt" data-id="${esc(e.id)}">📄 Voir la fiche</button>` : `<a class="btn secondaire petit" href="#evenement/${esc(e.id)}">📄 Voir la fiche</a>`}${!e.externe && canAgenda(e.type) ? `<a class="btn secondaire petit" href="#editer/${esc(e.id)}">✏️ Modifier l’événement</a>` : ''}${type === 'evenement' ? boutonDupliquer(e) : ''}${isSecretariat() ? '<button class="btn petit" data-action="tache-form">➕ Ajouter une tâche</button>' : ''}</div>
-    ${tuileCaisses}${tuileIdees}
+    ${tuileCaisses}
     <section class="bloc">
       <div class="row between wrap"><h3 class="bloc-titre">📋 Tâches</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${faites} sur ${taches.length} faites</span>${taches.length ? '<button class="btn secondaire petit" data-action="tache-export">📊 Export Excel</button>' : ''}</div></div>
       ${taches.length ? `<div class="bar"><div style="width:${pct}%"></div></div>
@@ -4165,7 +4165,7 @@ const decorSaison = () => (themeDuJour() === 'noel' ? `<div class="guirlande" ar
 // ---------- Caisses des événements (src/caisse.js) ----------
 const caisse = creerCaisse({ db, state, esc, toast, safe, fenetre, fermerFenetre, layout, pageHead, canTreso, loadMembres, trouverProjet, toDate, proposerPdf });
 const duplication = creerDuplication({ db, state, esc, toast, safe, fenetre, fermerFenetre, toDate, loadEvents, loadTaches, loadBesoins, typeDe, canAgenda, canTreso, gereBes });
-const idees = creerIdees({ db, state, esc, toast, safe, fenetre, fermerFenetre, layout, pageHead, confettis, toDate, loadEvents, trouverProjet, estProjet, etatProjet, datesProjet, chargerCommEvt, isBureau, isPresidence, mesCommissions });
+const idees = creerIdees({ db, state, esc, toast, safe, fenetre, fermerFenetre, layout, pageHead, confettis, toDate, chargerCommEvt, isBureau, isPresidence, mesCommissions });
 async function render() {
   appliquerTheme();
   const seq = ++renderSeq;
@@ -4177,7 +4177,7 @@ async function render() {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), evenements: screenEvenements, projet: () => screenProjet(param), editer: () => screenEditer(param),
       membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, echasses: () => screenEchasses(param), costumes: () => screenInventaire('costumes', param), 'costumes-garcon': () => screenInventaire('costumesGarcon', param), vetements: () => screenVetements(param), analyse: screenAnalyse, tresorerie: screenTresorerie, caisses: () => caisse.screenCaisses(param), caisse: () => caisse.screenCaisse(param), profil: screenProfil,
-      entraineur: () => screenEntraineur(param), convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param), idees: () => idees.screenIdees(param)
+      entraineur: () => screenEntraineur(param), convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param), idees: () => idees.screenIdees()
     };
     if (seq !== renderSeq) return;
     await (screens[route] || screenAccueil)();

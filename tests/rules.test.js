@@ -488,7 +488,7 @@ test('caisses : la trésorerie gère, les personnes choisies encaissent tant que
 });
 
 test('boîte à idées : la commission Événementiel ajoute, chacun gère ses idées, le bureau lit', async () => {
-  const idee = (uid, o = {}) => ({ evId: 'e9', evTitre: 'Fête', evDebut: 3, texte: 'Initiation aux échasses', cat: 'animation', par: uid, parNom: uid, le: 1, ...o });
+  const idee = (uid, o = {}) => ({ texte: 'Initiation aux échasses', cat: 'animation', par: uid, parNom: uid, le: 1, ...o });
   const ref = (uid, id) => doc(as(uid), 'idees', id);
   // Tant que la commission n'est pas reconnue, ses membres n'ont aucun accès.
   await assertFails(setDoc(ref('commis', 'i1'), idee('commis')));
@@ -501,7 +501,10 @@ test('boîte à idées : la commission Événementiel ajoute, chacun gère ses i
   await assertFails(setDoc(ref('commis', 'i3'), idee('commis', { texte: '' })));
   await assertFails(setDoc(ref('commis', 'i3'), idee('commis', { texte: 'x'.repeat(501) })));
   await assertFails(setDoc(ref('commis', 'i3'), idee('commis', { cat: 'zzz' })));
-  const liste = (u) => getDocs(query(collection(as(u), 'idees'), where('evId', '==', 'e9')));
+  // Une idée de la première version (rattachée à un événement) reste modifiable.
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'idees', 'vieille'), idee('commis', { evId: 'e9', evTitre: 'Fête', evDebut: 3 })));
+  await assertSucceeds(updateDoc(ref('commis', 'vieille'), { texte: 'Bal folk', majLe: 2 }));
+  const liste = (u) => getDocs(collection(as(u), 'idees'));
   for (const u of ['commis', 'bureau', 'secretaire', 'tresoriere', 'vice']) await assertSucceeds(liste(u));
   for (const u of ['membre', 'danseur', 'autreComm', 'attente']) await assertFails(liste(u));
   await assertSucceeds(updateDoc(ref('commis', 'i1'), { texte: 'Course en sac', cat: 'autre', majLe: 2 }));

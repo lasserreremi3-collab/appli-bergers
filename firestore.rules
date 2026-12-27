@@ -208,7 +208,7 @@ service cloud.firestore {
         && request.resource.data.takers.diff(resource.data.takers).affectedKeys().hasOnly([request.auth.uid]));
     }
 
-    // Boîte à idées des événements (Rémi, 27 déc.) : la commission Événementiel et la présidence ajoutent ;
+    // Boîte à idées de la commission Événementiel (Rémi, 27 déc.), une seule liste : la commission Événementiel et la présidence ajoutent ;
     // chacun modifie ou retire ses propres idées, la présidence toutes. Le bureau lit.
     match /idees/{id} {
       function ideeValide() {
@@ -218,10 +218,8 @@ service cloud.firestore {
       function gereIdee() { return isPresidence() || (dansCommEvt() && resource.data.par == request.auth.uid); }
       allow read: if isBureau() || dansCommEvt();
       allow create: if (isPresidence() || dansCommEvt()) && ideeValide()
-        && request.resource.data.keys().hasOnly(['evId', 'evTitre', 'evDebut', 'texte', 'cat', 'par', 'parNom', 'le'])
+        && request.resource.data.keys().hasOnly(['texte', 'cat', 'par', 'parNom', 'le'])
         && request.resource.data.par == request.auth.uid
-        && request.resource.data.evId is string && request.resource.data.evId.size() > 0 && request.resource.data.evId.size() <= 300
-        && request.resource.data.evTitre is string && request.resource.data.evTitre.size() <= 200
         && request.resource.data.parNom is string && request.resource.data.parNom.size() <= 80;
       allow update: if gereIdee() && ideeValide()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['texte', 'cat', 'majLe']);
