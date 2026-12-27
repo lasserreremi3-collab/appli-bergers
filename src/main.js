@@ -499,9 +499,15 @@ const btnDanseEnfant = (uid, en) => { const v = danseEnfant(en) === 'echasses' ?
 function nomsAJour(pres, membres) {
   (membres || []).forEach((m) => {
     if (pres[m.id] && m.nom) pres[m.id].nom = m.nom;
+    if (pres[m.id]) pres[m.id].surnom = m.surnom || '';
     (m.enfants || []).forEach((en) => { const p = pres[m.id + '__' + en.id]; if (p && en.prenom) p.nom = en.prenom + (p.enfant && !p.manuel ? ' (enfant de ' + (m.nom || '') + ')' : ''); if (p) p.categorie = danseEnfant(en); });
   });
 }
+// Surnom (Rémi, 27 déc.) : rempli par la présidence dans la page Membres, il remplace le nom complet sur les programmes
+// du moniteur (mémo, fiche du rendez-vous, PDF). Sans surnom, le nom habituel reste affiché.
+const nomCourt = (p) => (p && (p.surnom || p.nom)) || '';
+const SURNOM_MAX = 30;
+const libSurnom = (m) => (m.surnom ? `« ${esc(m.surnom)} »` : '');
 async function loadMembres() {
   const snap = await getDocs(query(collection(db, 'users'), where('statut', '==', 'actif')));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -868,7 +874,7 @@ async function screenEvenement(id) {
     ${mesEnfants().length ? `<div class="card">${zoneEnfants(e)}</div>` : ''}
     ${zoneManuels(e) ? `<div class="card">${zoneManuels(e)}</div>` : ''}
     ${memo && ((memo.danses || []).length || memo.note) ? `<div class="card memo-vue"><strong class="card-titre">🎯 Programme du moniteur</strong>${memo.note ? `<p style="margin:0;white-space:pre-line">${esc(memo.note)}</p>` : ''}
-      ${(memo.danses || []).map((d, i) => `<div class="memo-danse"><b>${i + 1}. ${esc(d.nom)}${d.genre === 'echasses' ? ' · 🦩 Échasses' : d.genre === 'sol' ? ' · 💃 Au sol' : d.genre === 'mixte' ? ' · 👟 Mixte échasses + sol (au sol)' : ''}</b>${d.notes ? `<span class="muted">${esc(d.notes)}</span>` : ''}${formationHtml(d, (u) => (pres[u] && pres[u].nom) || (d.noms && d.noms[u]) || '?', (u) => ((pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂')) || ((d.danseurs || []).length ? `<span class="memo-noms">${(d.danseurs || []).map((u) => `<span class="chip-nom">${(pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂'} ${esc((pres[u] && pres[u].nom) || (d.noms && d.noms[u]) || '?')}</span>`).join('')}</span>` : '')}</div>`).join('')}</div>` : ''}
+      ${(memo.danses || []).map((d, i) => `<div class="memo-danse"><b>${i + 1}. ${esc(d.nom)}${d.genre === 'echasses' ? ' · 🦩 Échasses' : d.genre === 'sol' ? ' · 💃 Au sol' : d.genre === 'mixte' ? ' · 👟 Mixte échasses + sol (au sol)' : ''}</b>${d.notes ? `<span class="muted">${esc(d.notes)}</span>` : ''}${formationHtml(d, (u) => nomCourt(pres[u]) || (d.noms && d.noms[u]) || '?', (u) => ((pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂')) || ((d.danseurs || []).length ? `<span class="memo-noms">${(d.danseurs || []).map((u) => `<span class="chip-nom">${(pres[u] || {}).categorie === 'echasses' ? '🦩' : (pres[u] || {}).categorie === 'sol' ? '💃' : '🙂'} ${esc(nomCourt(pres[u]) || (d.noms && d.noms[u]) || '?')}</span>`).join('')}</span>` : '')}</div>`).join('')}</div>` : ''}
     ${avecDanseurs ? `<div class="card">
       <strong class="card-titre">💃 Danseurs présents</strong>
       ${e.besoinEchasses ? `<div class="row between"><span>🦩 Échasses</span><b>${nEch} / ${e.besoinEchasses}</b></div><div class="bar"><div style="width:${pct(nEch, e.besoinEchasses)}%"></div></div>` : ''}
@@ -1247,8 +1253,8 @@ async function screenMembres() {
     : `<div class="enfants muted">👶 ${m.enfants.map((en) => `${DANSE_ENF[danseEnfant(en)][0]} ${esc(en.prenom)}`).join(' · ')}</div>`;
   const ligne = (m) => `<div class="item">
       ${m.photo ? `<img class="avatar" src="${safeUrl(m.photo)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${initiales(m.nom)}</span>`}
-      <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="badges">${roleBadgesCourts(m.roles, true) || '<span class="muted">Sans rôle</span>'}</div>${enfantsDe(m)}${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}</div>
-      ${isPresidente() ? `<a class="btn secondaire petit" href="#roles/${esc(m.id)}">✨ Rôles</a>` : ''}
+      <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="surnom" data-surnom-de="${esc(m.id)}">${libSurnom(m)}</div><div class="badges">${roleBadgesCourts(m.roles, true) || '<span class="muted">Sans rôle</span>'}</div>${enfantsDe(m)}${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}</div>
+      ${isPresidente() ? `<div class="membre-actions"><a class="btn secondaire petit" href="#roles/${esc(m.id)}">✨ Rôles</a><button type="button" class="btn secondaire petit" data-action="surnom" data-uid="${esc(m.id)}">🏷️ Surnom</button></div>` : ''}
     </div>`;
   layout('Membres', `
     ${pageHead('Le groupe', '👥', 'Membres', `${membres.length} membre${membres.length > 1 ? 's' : ''} actif${membres.length > 1 ? 's' : ''}${nbEnf ? ` et ${nbEnf} enfant${nbEnf > 1 ? 's' : ''}` : ''}.${isPresidente() ? ' Vous seule pouvez changer les rôles.' : ''}`)}
@@ -2140,6 +2146,8 @@ async function screenMemo(id) {
   const rolesDe = Object.fromEntries(membres.map((x) => [x.id, x.roles || []]));
   // Enfants inscrits : seulement leur prénom pour le moniteur (demande de Rémi), sans « enfant de … ».
   Object.values(pres).forEach((p) => { if (p.enfant || /\(enfant de /.test(p.nom || '')) p.nom = String(p.nom || '').replace(/\s*\(enfant de [^)]*\)\s*$/, ''); });
+  // Le mémo et son PDF affichent le surnom quand il y en a un (Rémi, 27 déc.).
+  Object.values(pres).forEach((p) => { p.nom = nomCourt(p); });
   const dE = danseDe(e);
   Object.entries(pres).forEach(([uid, p]) => { const r = rolesDe[uid]; if (r) p.categorie = dE ? (r.includes(dE) ? dE : r.includes('musicien') ? 'musicien' : 'autre') : r.includes('echasses') ? 'echasses' : r.includes('sol') ? 'sol' : r.includes('musicien') ? 'musicien' : 'autre'; });
   // Rendez-vous « échasses uniquement » ou « sol uniquement » : les enfants de l'autre danse n'apparaissent pas.
@@ -2209,7 +2217,7 @@ async function screenMemo(id) {
     return `<div class="formation"><span class="muted">Formation :</span>
       <div class="chips">${[[0, 'Sans meneur'], [1, '🚩 1 meneur · 1 file'], [2, '🚩🚩 2 meneurs · 2 files'], [3, '🚩🚩🚩 3 meneurs · 3 files']].map(([k, l]) => `<button type="button" class="chip ${n === k ? 'on' : ''}" data-f="${k}" data-grp="${grp}">${l}</button>`).join('')}</div>
       ${n ? `<div class="grid2">${[0, 1, 2].slice(0, n).map((i) => `<label class="field">🚩 Meneur de la file ${i + 1}<select data-tete="${i}" data-grp="${grp}"><option value="">— choisir —</option>${x.danseurs.map((u) => `<option value="${esc(u)}" ${f.files[i].meneur === u ? 'selected' : ''}>${emoDe(u)} ${esc(nomDe(u))}${emoNiveau((infos[u] || {}).niveau) ? ' ' + emoNiveau((infos[u] || {}).niveau) : ''}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
-      ${n >= 2 && reste.length ? `<span class="muted">Qui va derrière quel meneur ?</span>${reste.map((u) => `<div class="row between file-choix"><span>${emoDe(u)} ${esc(nomDe(u))}</span><span class="chips">${[0, 1, 2].slice(0, n).map((i) => `<button type="button" class="chip ${(x.file || {})[u] === i ? 'on' : ''}" data-fi="${i}" data-fu="${esc(u)}" data-grp="${grp}">File ${i + 1}${f.files[i].meneur ? ' · ' + esc(nomDe(f.files[i].meneur).split(' ')[0]) : ''}</button>`).join('')}</span></div>`).join('')}` : ''}
+      ${n >= 2 && reste.length ? `<span class="muted">Qui va derrière quel meneur ?</span>${reste.map((u) => `<div class="row between file-choix"><span>${emoDe(u)} ${esc(nomDe(u))}</span><span class="chips">${[0, 1, 2].slice(0, n).map((i) => `<button type="button" class="chip ${(x.file || {})[u] === i ? 'on' : ''}" data-fi="${i}" data-fu="${esc(u)}" data-grp="${grp}">File ${i + 1}${f.files[i].meneur ? ' · ' + esc((pres[f.files[i].meneur] || {}).surnom || nomDe(f.files[i].meneur).split(' ')[0]) : ''}</button>`).join('')}</span></div>`).join('')}` : ''}
       ${n ? filesHtml(x, nomDe, emoDe, true, grp) : ''}
       ${!n && x.couple && x.danseurs.length ? couplesHtml(x.danseurs, nomDe, emoDe) + '<span class="muted">Sans meneur, les couples suivent l’ordre où vous avez touché les prénoms.</span>' : ''}
       ${n ? '<span class="muted">Dans une file, l’ordre suit l’ordre où vous les mettez dans la file. Choisissez la place de chacun avec le numéro ou les flèches ↑ ↓.</span>' : ''}</div>`;
@@ -4037,6 +4045,30 @@ const actions = {
     document.querySelectorAll(`[data-action="enfant-danse"][data-uid="${CSS.escape(uid)}"][data-id="${CSS.escape(id)}"]`).forEach((b) => {
       b.closest('.enfant-ligne').querySelector('.danse-enf').textContent = DANSE_ENF[v][0];
       b.outerHTML = btnDanseEnfant(uid, { ...en, categorie: v });
+    });
+  }),
+  surnom: (el) => safe(async () => {
+    const { uid } = el.dataset, membres = await loadMembres(), m = membres.find((x) => x.id === uid);
+    if (!m) { toast('Ce membre n’est plus dans la liste.'); render(); return; }
+    fenetre('🏷️ Surnom', `<form id="form-surnom" class="vue-col">
+      <p style="margin:0"><b>${esc(m.nom)}</b></p>
+      <label class="field">Surnom<input name="surnom" maxlength="${SURNOM_MAX}" value="${esc(m.surnom || '')}" autocomplete="off" placeholder="ex. Titi"></label>
+      <p class="muted" style="margin:0">Il remplace le nom complet sur les programmes du moniteur et leurs PDF. Laissez vide pour garder le nom complet.</p>
+      <button class="btn" type="submit">Enregistrer</button></form>`);
+    document.getElementById('form-surnom').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const surnom = String(new FormData(ev.target).get('surnom') || '').trim().replace(/\s+/g, ' ');
+      // Deux personnes avec le même surnom seraient impossibles à distinguer sur le programme.
+      const pris = surnom && membres.find((x) => x.id !== uid && String(x.surnom || '').toLowerCase() === surnom.toLowerCase());
+      if (pris) { toast(`« ${surnom} » est déjà le surnom de ${pris.nom}.`); return; }
+      safe(async () => {
+        await updateDoc(doc(db, 'users', uid), { surnom });
+        if (uid === state.user.uid) await loadProfil();
+        // Mise à jour sur place : un membre peut être dans plusieurs groupes.
+        document.querySelectorAll(`[data-surnom-de="${CSS.escape(uid)}"]`).forEach((x) => { x.innerHTML = libSurnom({ surnom }); });
+        fermerFenetre();
+        toast(surnom ? `🏷️ ${m.nom} : « ${surnom} »` : `🏷️ ${m.nom} : nom complet`);
+      });
     });
   }),
   'enfant-suppr': (el) => { const p = state.profil || {}, en = (p.enfants || []).find((x) => x.id === el.dataset.id); if (en && confirm(`Retirer ${en.prenom} de vos enfants ?`)) safe(async () => { await updateDoc(doc(db, 'users', state.user.uid), { enfants: (p.enfants || []).filter((x) => x.id !== en.id) }); await loadProfil(); render(); }); },
