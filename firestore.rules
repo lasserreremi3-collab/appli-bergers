@@ -59,6 +59,7 @@ service cloud.firestore {
       allow update: if (isPresidente()
           && validRoles(request.resource.data.roles)
           && request.resource.data.statut in ['en_attente', 'actif', 'refuse']
+          && request.resource.data.get('surnom', '') is string && request.resource.data.get('surnom', '').size() <= 30
           && (!('commissions' in request.resource.data) || (request.resource.data.commissions is list && request.resource.data.commissions.size() <= 20)))
         || (signedIn() && request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nom', 'telephone', 'photo', 'enfants'])
