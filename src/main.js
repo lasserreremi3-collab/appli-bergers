@@ -11,6 +11,7 @@ import { getMessaging, getToken, isSupported as messagingPossible } from 'fireba
 import { firebaseConfig, OWNER_EMAIL } from './config.js';
 import { creerCaisse } from './caisse.js';
 import { creerDuplication } from './dupliquer.js';
+import { creerIdees } from './idees.js';
 
 // ---------- Firebase ----------
 const useEmulators = import.meta.env.VITE_USE_EMULATORS === '1';
@@ -266,7 +267,7 @@ function pageHead(surtitre, emoji, titre, texte, extra = '') {
 
 function layout(titre, contenu, { back } = {}) {
   const route = location.hash.split('/')[0] || '#accueil';
-  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || location.hash === '#caisses' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#echasses' || route === '#costumes' || route === '#costumes-garcon' ? '#commissions' : route === '#vetements' ? (location.hash.includes('suivi') ? '#bureau' : '#accueil') : route === '#memo' ? '#entraineur' : route === '#projet' || route === '#caisse' || route === '#caisses' ? '#evenements' : route;
+  const current = route === '#evenement' || route === '#editer' ? '#agenda' : route === '#roles' ? '#membres' : route === '#cotisations' || route === '#adherents' || route === '#analyse' || route === '#tresorerie' || location.hash === '#caisses' || route === '#convocations' || route === '#contrats' ? '#bureau' : route === '#idees' || route === '#echasses' || route === '#costumes' || route === '#costumes-garcon' ? '#commissions' : route === '#vetements' ? (location.hash.includes('suivi') ? '#bureau' : '#accueil') : route === '#memo' ? '#entraineur' : route === '#projet' || route === '#caisse' || route === '#caisses' ? '#evenements' : route;
   const items = NAV.filter((n) => !n.voir || n.voir());
   const p = state.profil || {};
   const avatar = p.photo ? `<img src="${safeUrl(p.photo)}" alt="" referrerpolicy="no-referrer">` : initiales(p.nom || state.user.email);
@@ -1038,7 +1039,7 @@ async function screenProjet(id) {
   id = decodeURIComponent(id || '');
   const e = await trouverProjet(id);
   if (!e) { layout('Introuvable', '<p>Cet événement n’existe plus.</p><a class="btn" href="#evenements">← Événements</a>', { back: true }); return; }
-  const [taches, besoins, tuileCaisses] = await Promise.all([loadTaches(id), loadBesoins(id), caisse.tuile(id)]);
+  const [taches, besoins, tuileCaisses, tuileIdees] = await Promise.all([loadTaches(id), loadBesoins(id), caisse.tuile(id), idees.tuile(id)]);
   const membres = isSecretariat() ? (await loadMembres().catch(() => [])).sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr')) : [];
   const moi = state.user.uid, st = etatProjet(e), type = typeDe(e) || 'evenement';
   const faites = taches.filter((t) => t.statut === 'fait').length;
@@ -1072,7 +1073,7 @@ async function screenProjet(id) {
       <span class="ph-jx ${st.cls}">${st.txt}</span>
     </section>
     <div class="row wrap projet-actions">${e.externe ? `<button class="btn secondaire petit" data-action="resume-evt" data-id="${esc(e.id)}">📄 Voir la fiche</button>` : `<a class="btn secondaire petit" href="#evenement/${esc(e.id)}">📄 Voir la fiche</a>`}${!e.externe && canAgenda(e.type) ? `<a class="btn secondaire petit" href="#editer/${esc(e.id)}">✏️ Modifier l’événement</a>` : ''}${type === 'evenement' ? boutonDupliquer(e) : ''}${isSecretariat() ? '<button class="btn petit" data-action="tache-form">➕ Ajouter une tâche</button>' : ''}</div>
-    ${tuileCaisses}
+    ${tuileCaisses}${tuileIdees}
     <section class="bloc">
       <div class="row between wrap"><h3 class="bloc-titre">📋 Tâches</h3><div class="row wrap" style="gap:8px"><span class="chip-nom">${faites} sur ${taches.length} faites</span>${taches.length ? '<button class="btn secondaire petit" data-action="tache-export">📊 Export Excel</button>' : ''}</div></div>
       ${taches.length ? `<div class="bar"><div style="width:${pct}%"></div></div>
@@ -1873,6 +1874,7 @@ async function screenCommissions(param) {
     </section>
     <nav class="fil" aria-label="Fil d’Ariane"><a href="#commissions">🧩 Commissions</a> › <a href="#commissions/${esc(comm.id)}">${esc(comm.titre)}</a>${fil.map((f) => ` › <a href="#commissions/${esc(f.c || f.i)}">${esc(f.n)}</a>`).join('')}</nav>
     ${comm.id === param && /costume|couture|tenue/i.test(comm.titre) ? `<a class="treso-carte ech-carte" href="#costumes/${esc(comm.id)}"><span class="pole-ico" aria-hidden="true">👗</span><span class="grow"><strong>Les costumes</strong><span class="muted">fille ou garçon : disponibles ou attribués, et à qui</span></span><span class="fleche">→</span></a>` : ''}${comm.id === param && /mat[ée]riel/i.test(comm.titre) ? `<a class="treso-carte ech-carte" href="#echasses/${esc(comm.id)}"><span class="pole-ico" aria-hidden="true">🦩</span><span class="grow"><strong>Les échasses</strong><span class="muted">disponibles ou attribuées, et à qui</span></span><span class="fleche">→</span></a>` : ''}
+    ${comm.id === param && estCommEvt(comm.titre) ? idees.carte() : ''}
     ${comm.id === param && commAReparations(comm.titre) ? '<div id="rep-zone"><p class="muted">Chargement des réparations…</p></div>' : ''}
     <section class="bloc"><label class="field recherche"><input id="recherche-doc" placeholder="🔎 Rechercher dans la commission…" aria-label="Rechercher un document"></label></section>
     <div id="resultats" class="liste" hidden></div>
@@ -3488,7 +3490,7 @@ async function journaliser(quoi, id, rep, enfant) {
 // ---------- Présidence : qui utilise l'appli et ce qu'on y fait le plus (demande de Rémi) ----------
 // Gratuit : chaque personne a un document par jour (usage/<jour>__<uid>) avec ses compteurs de pages et d'actions.
 // Les compteurs sont regroupés et envoyés au plus toutes les 30 secondes (ou quand on quitte l'appli) : très peu d'écritures.
-const PAGES_NOM = { accueil: '🏠 Accueil', agenda: '🗓️ Agenda', evenement: '📄 Fiche d’un rendez-vous', evenements: '🎉 Événements', projet: '✅ Tâches d’un événement', editer: '✏️ Créer / modifier un rendez-vous', membres: '👥 Membres', roles: '✨ Rôles', bureau: '🗂️ Espace Bureau', cotisations: '💶 Cotisations', adherents: '📋 Liste des membres', tresorerie: '💰 Trésorerie', caisses: '🧾 Caisses d’un événement', caisse: '🧾 Encaisser', profil: '🙂 Mon profil', entraineur: '🎯 Moniteur', memo: '🎵 Mémo des danses', convocations: '📨 Convocations', contrats: '📝 Contrats', commissions: '🧩 Commissions', analyse: '📈 Utilisation de l’appli' };
+const PAGES_NOM = { accueil: '🏠 Accueil', agenda: '🗓️ Agenda', evenement: '📄 Fiche d’un rendez-vous', evenements: '🎉 Événements', projet: '✅ Tâches d’un événement', editer: '✏️ Créer / modifier un rendez-vous', membres: '👥 Membres', roles: '✨ Rôles', bureau: '🗂️ Espace Bureau', cotisations: '💶 Cotisations', adherents: '📋 Liste des membres', tresorerie: '💰 Trésorerie', caisses: '🧾 Caisses d’un événement', caisse: '🧾 Encaisser', profil: '🙂 Mon profil', entraineur: '🎯 Moniteur', memo: '🎵 Mémo des danses', convocations: '📨 Convocations', contrats: '📝 Contrats', commissions: '🧩 Commissions', idees: '💡 Boîte à idées', analyse: '📈 Utilisation de l’appli' };
 const ACTIONS_NOM = {
   repondre: '✅ Répondre à un rendez-vous', reunion: '📣 Répondre à une réunion', 'resume-evt': '👀 Ouvrir le résumé d’un rendez-vous', 'open-event': '👀 Ouvrir un rendez-vous',
   'tache-moi': '⭐ Prendre une tâche', 'tache-fait': '✔️ Finir une tâche', 'tache-retirer': '↩️ Se retirer d’une tâche', 'ajout-rapide': '➕ Ajout rapide dans l’agenda',
@@ -4163,6 +4165,7 @@ const decorSaison = () => (themeDuJour() === 'noel' ? `<div class="guirlande" ar
 // ---------- Caisses des événements (src/caisse.js) ----------
 const caisse = creerCaisse({ db, state, esc, toast, safe, fenetre, fermerFenetre, layout, pageHead, canTreso, loadMembres, trouverProjet, toDate, proposerPdf });
 const duplication = creerDuplication({ db, state, esc, toast, safe, fenetre, fermerFenetre, toDate, loadEvents, loadTaches, loadBesoins, typeDe, canAgenda, canTreso, gereBes });
+const idees = creerIdees({ db, state, esc, toast, safe, fenetre, fermerFenetre, layout, pageHead, confettis, toDate, loadEvents, trouverProjet, estProjet, etatProjet, datesProjet, chargerCommEvt, isBureau, isPresidence, mesCommissions });
 async function render() {
   appliquerTheme();
   const seq = ++renderSeq;
@@ -4174,7 +4177,7 @@ async function render() {
     const screens = {
       accueil: screenAccueil, agenda: screenAgenda, evenement: () => screenEvenement(param), evenements: screenEvenements, projet: () => screenProjet(param), editer: () => screenEditer(param),
       membres: screenMembres, roles: () => screenRoles(param), bureau: () => screenBureau(param), cotisations: screenCotisations, adherents: screenAdherents, echasses: () => screenEchasses(param), costumes: () => screenInventaire('costumes', param), 'costumes-garcon': () => screenInventaire('costumesGarcon', param), vetements: () => screenVetements(param), analyse: screenAnalyse, tresorerie: screenTresorerie, caisses: () => caisse.screenCaisses(param), caisse: () => caisse.screenCaisse(param), profil: screenProfil,
-      entraineur: () => screenEntraineur(param), convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param)
+      entraineur: () => screenEntraineur(param), convocations: screenConvocations, contrats: screenContrats, memo: () => screenMemo(param), commissions: () => screenCommissions(param), idees: () => idees.screenIdees(param)
     };
     if (seq !== renderSeq) return;
     await (screens[route] || screenAccueil)();
