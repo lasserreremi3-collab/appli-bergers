@@ -498,6 +498,8 @@ const danseEnfant = (en) => (en.categorie === 'echasses' ? 'echasses' : 'sol');
 const DANSE_ENF = { echasses: ['🦩', 'Échasses'], sol: ['💃', 'Au sol'] };
 // Bouton pour passer un enfant du sol aux échasses, ou l'inverse : seulement la présidence, dans la page Membres (Rémi, 27 déc.).
 const btnDanseEnfant = (uid, en) => { const v = danseEnfant(en) === 'echasses' ? 'sol' : 'echasses'; return `<button type="button" class="btn secondaire petit btn-danse" data-action="enfant-danse" data-uid="${esc(uid)}" data-id="${esc(en.id)}" data-v="${v}" aria-label="Passer ${esc(en.prenom)} en ${DANSE_ENF[v][1].toLowerCase()}">🔄 Passer en ${DANSE_ENF[v][0]}</button>`; };
+// Un enfant peut aussi être musicien (Rémi, 28 déc.), en plus de sa danse : il apparaît alors dans les deux groupes de la page Membres.
+const btnMusicienEnfant = (uid, en) => `<button type="button" class="btn secondaire petit btn-danse" data-action="enfant-musicien" data-uid="${esc(uid)}" data-id="${esc(en.id)}" data-v="${en.musicien ? 0 : 1}">🎵 ${en.musicien ? 'Retirer des musiciens' : 'Aussi musicien'}</button>`;
 function nomsAJour(pres, membres) {
   (membres || []).forEach((m) => {
     if (pres[m.id] && m.nom) pres[m.id].nom = m.nom;
@@ -1236,7 +1238,7 @@ const membresOuverts = new Set();
 const prenoms = (l) => {
   const mots = l.map((m) => String(m.nom || '?').trim().split(/\s+/)), n = {};
   mots.forEach(([p]) => { n[p.toLowerCase()] = (n[p.toLowerCase()] || 0) + 1; });
-  return mots.map((w) => (n[w[0].toLowerCase()] > 1 && w.length > 1 ? `${w[0]} ${w[w.length - 1][0].toUpperCase()}.` : w[0])).join(', ');
+  return mots.map((w, i) => (l[i].enfantDe ? `${l[i].nom} 👶` : n[w[0].toLowerCase()] > 1 && w.length > 1 ? `${w[0]} ${w[w.length - 1][0].toUpperCase()}.` : w[0])).join(', ');
 };
 async function screenMembres() {
   if (!isPresidence()) { location.hash = '#accueil'; return; }
@@ -1268,14 +1270,23 @@ async function screenMembres() {
   const nbEnf = membres.reduce((n, m) => n + (m.enfants || []).length, 0);
   groupes.push(['autres', '🙂', 'Autres', '#586074', (m) => (m.roles || []).length > 0 && !tous.some((f) => f(m))]);
   const parNom = (x, y) => String(x.nom || '').localeCompare(String(y.nom || ''), 'fr');
-  const affectes = groupes.map(([id, emoji, titre, couleur, f]) => ({ id, emoji, titre, couleur, l: membres.filter(f).sort(parNom) })).filter((g) => g.l.length);
+  // Chaque enfant compte aussi à titre individuel dans le groupe de sa danse, et chez les musiciens (demande de Rémi, 28 déc.).
+  const enfants = membres.flatMap((m) => (m.enfants || []).map((en) => ({ nom: en.prenom || '?', enfantDe: m, en })));
+  const enfantsDuGroupe = { echasses: (x) => danseEnfant(x.en) === 'echasses', sol: (x) => danseEnfant(x.en) === 'sol', musiciens: (x) => !!x.en.musicien };
+  const affectes = groupes.map(([id, emoji, titre, couleur, f]) => ({ id, emoji, titre, couleur, l: [...membres.filter(f), ...(enfantsDuGroupe[id] ? enfants.filter(enfantsDuGroupe[id]) : [])].sort(parNom) })).filter((g) => g.l.length);
   const pers = (n) => `${n} personne${n > 1 ? 's' : ''}`;
   const enfantsDe = (m) => !(m.enfants || []).length ? '' : isPresidente()
-    ? `<div class="enfants muted">${m.enfants.map((en) => `<div class="enfant-ligne"><span class="grow">👶 <span class="danse-enf">${DANSE_ENF[danseEnfant(en)][0]}</span> ${esc(en.prenom)}</span>${btnDanseEnfant(m.id, en)}</div>`).join('')}</div>`
-    : `<div class="enfants muted">👶 ${m.enfants.map((en) => `${DANSE_ENF[danseEnfant(en)][0]} ${esc(en.prenom)}`).join(' · ')}</div>`;
-  const ligne = (m) => `<div class="item">
+    ? `<div class="enfants muted">${m.enfants.map((en) => `<div class="enfant-ligne"><span class="grow">👶 <span class="danse-enf">${DANSE_ENF[danseEnfant(en)][0]}${en.musicien ? '🎵' : ''}</span> ${esc(en.prenom)}</span>${btnDanseEnfant(m.id, en)}</div>`).join('')}</div>`
+    : `<div class="enfants muted">👶 ${m.enfants.map((en) => `${DANSE_ENF[danseEnfant(en)][0]}${en.musicien ? '🎵' : ''} ${esc(en.prenom)}`).join(' · ')}</div>`;
+  const ligneEnfant = ({ enfantDe: m, en }) => `<div class="item">
+      <span class="avatar" aria-hidden="true">👶</span>
+      <div class="grow"><div>${esc(en.prenom)}</div><div class="muted">Enfant de ${esc(m.nom)}</div><div class="badges">${roleBadgesCourts([danseEnfant(en), ...(en.musicien ? ['musicien'] : [])], true)}</div>${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}
+      ${isPresidente() ? `<div class="enfant-actions">${btnDanseEnfant(m.id, en)}${btnMusicienEnfant(m.id, en)}</div>` : ''}</div>
+    </div>`;
+  // Dans les groupes de danse et de musique, les enfants ont leur propre ligne : on ne les répète pas sous leur parent.
+  const ligne = (m, avecEnfants = true) => m.enfantDe ? ligneEnfant(m) : `<div class="item">
       ${m.photo ? `<img class="avatar" src="${safeUrl(m.photo)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${initiales(m.nom)}</span>`}
-      <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="surnom" data-surnom-de="${esc(m.id)}">${libSurnom(m)}</div><div class="badges">${roleBadgesCourts(m.roles, true) || '<span class="muted">Sans rôle</span>'}</div>${enfantsDe(m)}${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}</div>
+      <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="surnom" data-surnom-de="${esc(m.id)}">${libSurnom(m)}</div><div class="badges">${roleBadgesCourts(m.roles, true) || '<span class="muted">Sans rôle</span>'}</div>${avecEnfants ? enfantsDe(m) : ''}${m.telephone ? `<a class="muted tel" href="tel:${esc(m.telephone)}">📞 ${esc(m.telephone)}</a>` : ''}</div>
       ${isPresidente() ? `<div class="membre-actions"><a class="btn secondaire petit" href="#roles/${esc(m.id)}">✨ Rôles</a><button type="button" class="btn secondaire petit" data-action="surnom" data-uid="${esc(m.id)}">🏷️ Surnom</button></div>` : ''}
     </div>`;
   layout('Membres', `
@@ -1286,7 +1297,7 @@ async function screenMembres() {
         <span class="avatar">${initiales(m.nom)}</span>
         <div class="grow"><div class="ellipsis">${esc(m.nom)}</div><div class="muted ellipsis">${esc(m.email)}</div></div>
         <a class="btn petit" href="#roles/${esc(m.id)}">Examiner</a>
-      </div>`).join('')}${sansRole.sort(parNom).map(ligne).join('')}</div>` : '<p class="muted" style="margin:0">Tout le monde a un rôle. 👍</p>'}
+      </div>`).join('')}${sansRole.sort(parNom).map((m) => ligne(m)).join('')}</div>` : '<p class="muted" style="margin:0">Tout le monde a un rôle. 👍</p>'}
     </section>
     <section class="bloc">
       <div class="mg-tete"><h3 class="bloc-titre">Membres affectés</h3><span class="muted">${pers(membres.length - sansRole.length)}</span></div>
@@ -1294,7 +1305,7 @@ async function screenMembres() {
       <div class="mg-puces">${affectes.map((g) => `<button type="button" class="mg-puce" style="--mg:${g.couleur}" data-mg="${esc(g.id)}"><span aria-hidden="true">${g.emoji}</span>${esc(g.titre)}<b>${g.l.length}</b></button>`).join('')}</div>
       <div id="groupes">${affectes.map((g) => `<details class="mg-carte" style="--mg:${g.couleur}" data-mg-carte="${esc(g.id)}"${membresOuverts.has(g.id) ? ' open' : ''}>
         <summary><span class="grow"><span class="mg-titre"><span aria-hidden="true">${g.emoji}</span> ${esc(g.titre)}</span><span class="mg-noms">${esc(prenoms(g.l))}</span></span><b class="mg-nb">${g.l.length}</b></summary>
-        <div class="liste">${g.l.map(ligne).join('')}</div></details>`).join('')}</div>
+        <div class="liste">${g.l.map((m) => ligne(m, !enfantsDuGroupe[g.id])).join('')}</div></details>`).join('')}</div>
       <p class="muted" id="mg-rien" hidden style="margin:0">Aucun membre trouvé.</p>
     </section>
   `);
@@ -1320,6 +1331,22 @@ async function screenMembres() {
     document.getElementById('mg-rien').hidden = cartes.some((c) => !c.hidden);
   };
   champ.addEventListener('input', filtrer);
+}
+// Change la fiche d'un enfant depuis la page Membres. La fiche est relue juste avant : le parent a pu ajouter un enfant
+// entre-temps. L'identifiant ne change pas, donc les réponses restent.
+async function modifierEnfant({ uid, id }, champs, message) {
+  const ref = doc(db, 'users', uid), s = await getDoc(ref);
+  const enfants = (s.exists() && s.data().enfants) || [], en = enfants.find((x) => x.id === id);
+  if (!en) { toast('Cet enfant n’est plus dans la liste.'); render(); return; }
+  await updateDoc(ref, { enfants: enfants.map((x) => (x.id === id ? { ...x, ...champs } : x)) });
+  toast(message(en));
+  if (uid === state.user.uid) await loadProfil();
+  // L'enfant change de groupe : on refait la page en gardant la recherche et la position.
+  const y = window.scrollY, avant = document.getElementById('recherche'), q = avant ? avant.value : '';
+  await render();
+  const champ = document.getElementById('recherche');
+  if (champ && q) { champ.value = q; champ.dispatchEvent(new Event('input')); }
+  window.scrollTo(0, y);
 }
 
 async function screenRoles(uid) {
@@ -3581,7 +3608,7 @@ const ACTIONS_NOM = {
   'del-event': '🗑️ Supprimer un rendez-vous', dupliquer: '📄 Dupliquer un rendez-vous', 'notifs-on': '🔔 Activer les notifications', 'voir-lettre': '📄 Lire une convocation', 'tache-export': '⬇️ Exporter les tâches',
   'part-extraire': '📤 Extraire la participation', 'part-csv': '⬇️ Fichier de participation', musiciens: '🎶 Demander des musiciens', 'treso-form': '💰 Saisir une opération',
   'form-memo': '💾 Enregistrer un mémo', 'form-tache': '✅ Créer une tâche', 'form-cv': '📨 Faire une convocation', 'form-ct': '📝 Enregistrer un contrat', 'form-treso': '💰 Enregistrer une opération',
-  'form-enfant': '👧 Ajouter un enfant', 'enfant-danse': '🔄 Changer la danse d’un enfant', 'form-ext': '✏️ Modifier un rendez-vous d’agenda', 'adh-form': '📋 Ajouter un membre au fichier', 'adh-cotis': '💶 Cocher une cotisation (fichier)', cotis: '💶 Cocher une cotisation'
+  'form-enfant': '👧 Ajouter un enfant', 'enfant-danse': '🔄 Changer la danse d’un enfant', 'enfant-musicien': '🎵 Mettre un enfant dans les musiciens', 'form-ext': '✏️ Modifier un rendez-vous d’agenda', 'adh-form': '📋 Ajouter un membre au fichier', 'adh-cotis': '💶 Cocher une cotisation (fichier)', cotis: '💶 Cocher une cotisation'
 };
 const suivi = { pages: {}, actions: {}, n: 0, minuteur: null, page: '' };
 const jourLocal = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -4088,20 +4115,8 @@ const actions = {
     if (!e) { location.hash = '#evenement/' + el.dataset.id; return; }
     fenetre(`${TYPE_EMOJI[e.type] || ''} ${TYPES[e.type] || 'Événement'}`, resumeEvt(e));
   },
-  'enfant-danse': (el) => safe(async () => {
-    // Relit la fiche juste avant : le parent a pu ajouter un enfant entre-temps. L'identifiant ne change pas, donc les réponses restent.
-    const { uid, id, v } = el.dataset, ref = doc(db, 'users', uid), s = await getDoc(ref);
-    const enfants = (s.exists() && s.data().enfants) || [], en = enfants.find((x) => x.id === id);
-    if (!en) { toast('Cet enfant n’est plus dans la liste.'); render(); return; }
-    await updateDoc(ref, { enfants: enfants.map((x) => (x.id === id ? { ...x, categorie: v } : x)) });
-    toast(`${DANSE_ENF[v][0]} ${en.prenom} : ${DANSE_ENF[v][1].toLowerCase()}, réponses gardées`);
-    if (uid === state.user.uid) await loadProfil();
-    // Mise à jour sur place, sans remonter en haut de la liste (un parent peut être dans plusieurs groupes).
-    document.querySelectorAll(`[data-action="enfant-danse"][data-uid="${CSS.escape(uid)}"][data-id="${CSS.escape(id)}"]`).forEach((b) => {
-      b.closest('.enfant-ligne').querySelector('.danse-enf').textContent = DANSE_ENF[v][0];
-      b.outerHTML = btnDanseEnfant(uid, { ...en, categorie: v });
-    });
-  }),
+  'enfant-danse': (el) => safe(() => modifierEnfant(el.dataset, { categorie: el.dataset.v }, (en) => `${DANSE_ENF[el.dataset.v][0]} ${en.prenom} : ${DANSE_ENF[el.dataset.v][1].toLowerCase()}, réponses gardées`)),
+  'enfant-musicien': (el) => safe(() => modifierEnfant(el.dataset, { musicien: el.dataset.v === '1' }, (en) => `🎵 ${en.prenom} ${el.dataset.v === '1' ? 'est aussi dans les musiciens' : 'n’est plus dans les musiciens'}`)),
   surnom: (el) => safe(async () => {
     const { uid } = el.dataset, membres = await loadMembres(), m = membres.find((x) => x.id === uid);
     if (!m) { toast('Ce membre n’est plus dans la liste.'); render(); return; }
